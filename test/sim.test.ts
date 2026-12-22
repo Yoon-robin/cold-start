@@ -1,0 +1,288 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { compareSections, loadBest, saveResult } from '../src/ui/store.ts';
+import { createCar, stepCar, type Surface } from '../src/sim/car.ts';
+import { Course, Drive, SPLIT, SPRINT } from '../src/sim/drive.ts';
+import { Caller, isTooFast, paceOf, speakNote, speakNumber } from '../src/sim/notes.ts';
+import { CELL } from '../src/sim/forest.ts';
+import { Road, RAIL_LAT } from '../src/sim/road.ts';
+import { findMark } from '../src/sim/trace.ts';
+import { botInput } from './bot.ts';
+
+const flat: Surface = { mu: 0.64, drag: 0, riseAhead: 0, riseRight: 0, load: 1 };
+const idle = { steer: 0, throttle: 0, brake: 0, handbrake: false };
+const seeds = [1, 7, 42, 261222, 999983, 31337];
+
+test('같은 코드는 같은 길, 다른 코드는 다른 길', () => {
+  const [a, b, c] = [5, 5, 6].map((seed) => { const r = new Road(seed); r.extend(3000); return r; });
+  assert.deepEqual(a.samples, b.samples);
+  assert.notDeepEqual(a.samples, c.samples);
+});
+
+test('길은 이어지고, 스스로를 가로지르지 않고, 기울기가 지나치지 않다', () => {
+  for (const seed of seeds) {
+    const road = new Road(seed);
+    road.extend(20000);
+    for (let i = 1; i < road.samples.length; i++) {
+      const a = road.samples[i - 1], b = road.samples[i];
+      assert.ok(Math.abs(Math.hypot(b.x - a.x, b.z - a.z) - 2) < 1e-6);
+      assert.ok(b.z < a.z, `seed ${seed} s ${b.s}`);
+      assert.ok(Math.abs(b.y - a.y) / 2 < 0.11);
+    }
+  }
+});
+
+test('길 위의 자리를 되찾는다', () => {
+  const road = new Road(42);
+  road.extend(3000);
+  for (let s = 10; s < 2900; s += 7.3) for (const lat of [-4, 0, 3.5]) {
+    const p = road.at(s);
+    const spot = road.locate(p.x + Math.cos(p.psi) * lat, p.z + Math.sin(p.psi) * lat, Math.round((s + 80) / 2) + 5);
+    assert.ok(Math.abs(spot.s - s) < 0.35 && Math.abs(spot.lat - lat) < 0.12, `${s} ${lat} → ${spot.s} ${spot.lat}`);
+  }
+});
+
+test('헤어핀, 터널, 빙판이 모두 나온다', () => {
+  const road = new Road(261222);
+  road.extend(12000);
+  const kinds = new Set(road.notes.map((n) => (n.kind === 'corner' ? `corner${n.grade}` : n.kind)));
+  for (const kind of ['corner0', 'corner1', 'corner3', 'corner6', 'ice', 'tunnel']) assert.ok(kinds.has(kind), kind);
+});
+
+test('직선 가속과 제동이 눈길답다', () => {
+  const car = createCar(0, 0, 0);
+  let t = 0;
+  while (car.vx < 100 / 3.6 && t < 30) { stepCar(car, { ...idle, throttle: 1 }, flat, true, 1 / 240); t += 1 / 240; }
+  assert.ok(t > 7 && t < 14, `0-100 ${t.toFixed(1)}s`);
+  const from = car.z;
+  while (car.vx > 0.5) stepCar(car, { ...idle, brake: 1 }, flat, true, 1 / 240);
+  const stopping = from - car.z;
+  assert.ok(stopping > 50 && stopping < 95, `제동 ${stopping.toFixed(0)}m`);
+});
+
+test('오른쪽으로 꺾으면 오른쪽으로 돌고, 어떤 조작에도 값이 터지지 않는다', () => {
+  for (const hasAssist of [true, false]) {
+    const car = createCar(0, 0, 0);
+    car.vx = 15;
+    for (let i = 0; i < 240; i++) stepCar(car, { ...idle, steer: 1, throttle: 0.3 }, flat, hasAssist, 1 / 240);
+    assert.ok(car.psi > 0.3 && car.x > 1);
+    let r = 1;
+    for (let i = 0; i < 20000; i++) {
+      r = (r * 16807) % 2147483647;
+      stepCar(car, { steer: (r % 3) - 1, throttle: r % 2, brake: Number(r % 5 === 0), handbrake: r % 7 === 0 }, flat, hasAssist, 1 / 240);
+    }
+    for (const v of Object.values(car)) assert.ok(Number.isFinite(v));
+    assert.ok(Math.hypot(car.vx, car.vy) < 70);
+  }
+});
+
+test('키보드로 가속과 핸들을 끝까지 눌러도, 보조가 켜져 있으면 뒤가 흐르되 돌아 버리지 않는다', () => {
+  const slide = (kmh: number, hasAssist: boolean) => {
+    const car = createCar(0, 0, 0);
+    car.vx = kmh / 3.6;
+    car.gear = 2;
+    let most = 0;
+    for (let i = 0; i < 480; i++) {
+      stepCar(car, { ...idle, steer: 1, throttle: 1 }, flat, hasAssist, 1 / 240);
+      most = Math.max(most, Math.abs(Math.atan2(car.vy, car.vx)) * (180 / Math.PI));
+    }
+    return most;
+  };
+  for (const kmh of [40, 60, 80]) {
+    const helped = slide(kmh, true);
+    assert.ok(helped > 12 && helped < 25, `${kmh} km/h ${helped}`);
+    assert.ok(slide(kmh, false) > helped + 10);
+  }
+});
+
+test('손을 놓으면 서 있고, 브레이크를 계속 밟으면 후진한다', () => {
+  const car = createCar(0, 0, 0);
+  for (let i = 0; i < 240; i++) stepCar(car, idle, { ...flat, riseAhead: 0.08 }, true, 1 / 240);
+  assert.equal(car.vx, 0);
+  for (let i = 0; i < 480; i++) stepCar(car, { ...idle, brake: 1 }, flat, true, 1 / 240);
+  assert.ok(car.vx < -1);
+});
+
+test('시험 운전자가 스프린트를 완주하고 구간 기록이 맞다', () => {
+  for (const seed of seeds) {
+    const drive = new Drive('sprint', new Course(seed));
+    while (!drive.outcome && drive.time < 400) drive.step(botInput(drive), 1 / 60);
+    assert.deepEqual(drive.outcome, { kind: 'finish' }, `seed ${seed}: ${JSON.stringify(drive.outcome)} at ${drive.distance.toFixed(0)}m lat ${drive.spot.lat.toFixed(1)}`);
+    assert.equal(drive.splits.length, SPRINT / SPLIT);
+    assert.ok(drive.splits.every((t, i) => t - (drive.splits[i - 1] ?? 0) > SPLIT / 50), `${drive.splits}`);
+    assert.equal(drive.splits.at(-1), drive.time);
+    assert.ok(drive.time > 110 && drive.time < 260, `${seed}: ${drive.time.toFixed(1)}s`);
+  }
+});
+
+test('핸들을 놓고 밟기만 하면 사고가 나거나 눈둑에 박힌다', () => {
+  for (const seed of seeds) {
+    const drive = new Drive('endless', new Course(seed));
+    for (let i = 0; i < 60 * 90 && !drive.outcome; i++) drive.step({ ...idle, throttle: 1 }, 1 / 60);
+    assert.ok(drive.outcome?.kind === 'crash' || drive.speed < 0.5, `seed ${seed} lat ${drive.spot.lat} s ${drive.spot.s} v ${drive.speed}`);
+    assert.ok(drive.distance < 1500);
+  }
+});
+
+test('난간에 살짝 닿으면 튕기고, 난간을 넘지 않는다', () => {
+  const drive = new Drive('endless', new Course(42));
+  drive.road.extend(3000);
+  const p = drive.road.samples.find((q) => q.rail === 1 && q.s > 100 && Math.abs(q.k) < 0.004);
+  assert.ok(p);
+  Object.assign(drive.car, { x: p.x, z: p.z, psi: p.psi + 0.25, vx: 16 });
+  drive.spot = { s: p.s, lat: 0, index: drive.road.samples.indexOf(p) };
+  let touched = false;
+  for (let i = 0; i < 90; i++) { drive.step(idle, 1 / 60); touched ||= drive.impacts.some((h) => h.what === 'rail'); }
+  assert.ok(touched);
+  assert.equal(drive.outcome, null);
+  assert.ok(drive.spot.lat < RAIL_LAT);
+});
+
+test('코드라이버는 모든 노트를 제때 부른다', () => {
+  assert.deepEqual([40, 100, 120, 250].map(speakNumber), ['사십', '백', '백이십', '이백오십']);
+  const road = new Road(42);
+  road.extend(4000);
+  const caller = new Caller();
+  let called = 0;
+  for (let s = 0; s < 3000; s += 0.5) {
+    const line = caller.next(road, s, 20);
+    if (!line) continue;
+    const gap = road.notes[called].s - s;
+    assert.ok(gap > 60, `${s} m에서 부른 "${line}"은 겨우 ${gap.toFixed(0)} m 앞`);
+    called += line.match(/좌|우|빙판|터널/g)!.length;
+  }
+  const due = road.notes.filter((n) => n.s < 3000).length;
+  assert.ok(called >= due && called <= due + 4, `${called} / ${due}`);
+});
+
+test('좌우와 급한 정도를 바르게 읽는다', () => {
+  const corner = { kind: 'corner', s: 0, end: 30, isLong: false } as const;
+  assert.equal(speakNote({ ...corner, side: -1, grade: 0 }), '좌 헤어핀');
+  assert.equal(speakNote({ ...corner, side: 1, grade: 4, isLong: true }), '우 사 길게');
+});
+
+test('먼저 달린 사람이 길을 늘려 놔도, 다시 달릴 때 눈에 보이는 나무에 부딪힌다', () => {
+  const course = new Course(77);
+  course.road.extend(4000);
+  const drive = new Drive('endless', course);
+  const p = course.road.samples.find((q) => q.s > 200 && !q.tunnel)!;
+  const tree = [-2, -1, 0, 1, 2].flatMap((i) => course.forest.cell(Math.floor(p.x / CELL) + i, Math.floor(p.z / CELL))).find((t) => t.radius > 0)!;
+  Object.assign(drive.car, { x: tree.x, z: tree.z + 6, psi: 0, vx: 15 });
+  drive.spot = { s: p.s, lat: 10, index: course.road.samples.indexOf(p) };
+  let hasHit = false;
+  for (let i = 0; i < 60 && !hasHit; i++) { drive.step(idle, 1 / 60); hasHit = drive.impacts.some((h) => h.what === 'tree'); }
+  assert.ok(hasHit);
+});
+
+test('출발선 뒤의 땅은 길을 얼마나 늘려도 절벽이 되지 않는다', () => {
+  const road = new Road(42);
+  for (const far of [700, 9000]) {
+    road.extend(far);
+    assert.ok(Math.abs(road.hill(0, 125) - road.hill(0, 110)) < 6, `${far} m: ${road.hill(0, 110)} → ${road.hill(0, 125)}`);
+  }
+});
+
+test('자취를 되짚으면 그때 차가 있던 자리가 나온다', () => {
+  const drive = new Drive('sprint', new Course(42));
+  const seen: { time: number; s: number; lat: number; psi: number }[] = [];
+  while (!drive.outcome && drive.time < 40) {
+    drive.step(botInput(drive), 1 / 60);
+    seen.push({ time: drive.time, s: drive.spot.s, lat: drive.spot.lat, psi: drive.car.psi });
+  }
+  assert.ok(seen.length > 2000);
+  for (const { time, s, lat, psi } of seen.slice(10, -40)) {
+    const mark = findMark(drive.trace, time)!;
+    assert.ok(Math.abs(mark.s - s) < 0.4 && Math.abs(mark.lat - lat) < 0.15 && Math.abs(drive.road.at(s).psi + mark.turn - psi) < 0.06, `${time}초: ${mark.s} ${mark.lat} ↔ ${s} ${lat}`);
+  }
+  assert.equal(findMark(drive.trace, drive.time + 1), null);
+  assert.equal(findMark([], 0), null);
+  const far = new Drive('endless', new Course(42));
+  for (let i = 0; i < 300; i++) far.step(botInput(far), 1 / 60);
+  assert.ok(far.distance > 10 && far.trace.length === 0);
+});
+
+test('최고 기록과 함께 그 자취를 남기고, 시간이 안 맞는 자취는 버린다', () => {
+  const splits = [30, 60, 90, 120, 150, 180], trace = Array.from({ length: 180 * 4 * 3 }, (_, i) => i);
+  assert.equal(saveResult(6, 'sprint', splits, 3000, trace), true);
+  assert.deepEqual(loadBest(6).trace, trace);
+  assert.equal(saveResult(6, 'sprint', splits.map((t) => t + 5), 3000, [1, 2, 3]), false);
+  assert.equal(saveResult(6, 'endless', [], 4000), true);
+  assert.deepEqual(loadBest(6).trace, trace);
+  assert.equal(saveResult(6, 'sprint', splits.map((t) => t - 5), 3000, trace), true);
+  assert.deepEqual(loadBest(6), { sprint: splits.map((t) => t - 5), endless: 4000, trace: [] });
+});
+
+test('저장소가 막혀도 이 창에서는 기록을 기억한다', () => {
+  // node에는 쓸 수 있는 localStorage가 없어서 막힌 브라우저와 같아요.
+  assert.equal(saveResult(5, 'endless', [], 100), true);
+  assert.equal(saveResult(5, 'endless', [], 50), false);
+  assert.equal(loadBest(5).endless, 100);
+});
+
+test('사고가 나면 시동이 꺼지고 그 자리에 선다', () => {
+  const drive = seeds.map((seed) => {
+    const wild = new Drive('sprint', new Course(seed));
+    while (!wild.outcome && wild.time < 20) wild.step({ ...idle, steer: wild.distance > 40 ? 1 : 0, throttle: 1 }, 1 / 60);
+    return wild;
+  }).find((wild) => wild.outcome?.kind === 'crash');
+  assert.ok(drive, '사고가 난 길이 하나는 있어야 해요');
+  const { x, z } = drive.car, { time, topSpeed } = drive;
+  for (let i = 0; i < 300; i++) drive.step({ steer: 1, throttle: 1, brake: 0, handbrake: false }, 1 / 60);
+  assert.ok(drive.speed < 0.01 && drive.car.rpm < 10);
+  assert.deepEqual([drive.car.x, drive.car.z, drive.time, drive.topSpeed], [x, z, time, topSpeed]);
+});
+
+test('끝까지 달리는 길은 갈수록 급한 굽이와 빙판이 늘어난다', () => {
+  const count = (from: number, to: number) => {
+    let hard = 0;
+    for (let seed = 1; seed <= 24; seed++) {
+      const { road } = new Course(seed);
+      road.extend(to);
+      hard += road.notes.filter((n) => n.s >= from && n.s < to && (n.kind === 'ice' || (n.kind === 'corner' && n.grade <= 2))).length;
+    }
+    return hard;
+  };
+  assert.ok(count(9000, 11000) > count(2000, 4000) * 1.25);
+});
+
+test('구간 비교는 그 구간에서만 벌고 잃은 시간을 보여 준다', () => {
+  const gaps = compareSections([30, 58, 90], [31, 60, 90, 120, 150, 180]);
+  assert.deepEqual(gaps, [-1, -1, 2]);
+  assert.deepEqual(compareSections([], [31, 60, 90, 120, 150, 180]), []);
+});
+
+test('권장 속도로 굽이에 닿으면 표지판이 빨개지지 않고, 10 km/h 넘기면 빨개진다', () => {
+  for (const grade of [0, 1, 2, 3, 4, 5, 6] as const) {
+    const note = { kind: 'corner', s: 0, end: 40, side: 1, grade, isLong: false } as const;
+    const pace = paceOf(note);
+    assert.equal(isTooFast(note, 0, pace / 3.6), false, `${grade}: ${pace} km/h`);
+    assert.equal(isTooFast(note, 0, (pace + 10) / 3.6), true, `${grade}: ${pace + 10} km/h`);
+  }
+});
+
+test('"끝까지"에서는 눈보라가 뒤따라와서, 서 있으면 곧 잡히고 조심조심 달려도 언젠가 끝난다', () => {
+  const nudge = { ...idle, throttle: 1 };
+  const parked = new Drive('endless', new Course(42));
+  for (let i = 0; i < 600; i++) parked.step(idle, 1 / 60);
+  assert.ok(parked.lead > 249, '출발하기 전에는 다가오지 않아요');
+  parked.step(nudge, 1 / 60);
+  while (!parked.outcome && parked.time < 60) parked.step(idle, 1 / 60);
+  assert.deepEqual(parked.outcome, { kind: 'crash', cause: 'storm' });
+  assert.ok(parked.time > 15, `${parked.time}초`);
+
+  const careful = new Drive('endless', new Course(42));
+  while (!careful.outcome && careful.time < 900) { careful.step(botInput(careful, 0.3), 1 / 60); assert.ok(careful.lead < 251); }
+  assert.deepEqual(careful.outcome, { kind: 'crash', cause: 'storm' });
+  assert.ok(careful.distance > 3000 && careful.distance < 9000, `${careful.distance} m`);
+
+  const sprint = new Drive('sprint', new Course(42));
+  sprint.step(nudge, 1 / 60);
+  for (let i = 0; i < 60 * 60; i++) sprint.step(idle, 1 / 60);
+  assert.deepEqual([sprint.outcome, sprint.chase], [null, 0]);
+});
+
+test('코드라이버는 눈보라가 바짝 붙을 때마다 한 번만 알린다', () => {
+  const caller = new Caller();
+  const said = [250, 120, 85, 60, 110, 80, 200, 88].map((lead) => Boolean(caller.warn(lead)));
+  assert.deepEqual(said, [false, false, true, false, false, false, false, true]);
+});

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05080c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Cold Start">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Cold Start</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 30 28H2z' fill='%23f7c600' stroke='%23c8161d' stroke-width='3' stroke-linejoin='round'/%3E%3Cpath d='M13 25v-6l5-3-3-5' fill='none' stroke='%23111' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+  <canvas id="stage" aria-label="눈 내리는 밤 고갯길, 운전석에서 본 모습"></canvas>
+
+  <section id="hud" hidden>
+    <div class="trip">
+      <div id="time">0:00.00</div>
+      <div id="far"></div>
+      <div class="track"><i id="bar"></i></div>
+      <div id="lead" hidden></div>
+      <div id="delta" hidden></div>
+    </div>
+    <div class="notes">
+      <div id="note" class="note" hidden><svg viewBox="0 0 64 64" aria-hidden="true"></svg><div><b class="word"></b><span class="gap"></span></div></div>
+      <div id="after" class="note small" hidden><svg viewBox="0 0 64 64" aria-hidden="true"></svg><b class="word"></b></div>
+    </div>
+    <div class="speed">
+      <div class="dial"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10.6 37.4a19 19 0 1 1 26.8 0" pathLength="100"/><path id="rev" d="M10.6 37.4a19 19 0 1 1 26.8 0" pathLength="100"/></svg><b id="gear">1</b></div>
+      <b id="kmh">0</b><span>km/h</span>
+    </div>
+    <p id="hint" role="status" hidden></p>
+    <p id="recording" hidden>녹화 중</p>
+    <button id="pauseButton" class="round" aria-label="일시정지"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg></button>
+  </section>
+
+  <div id="touch" aria-hidden="true">
+    <div><button data-pedal="left" tabindex="-1"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><button data-pedal="right" tabindex="-1"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
+    <div><button data-pedal="handbrake" tabindex="-1">핸드<br>브레이크</button><button data-pedal="brake" tabindex="-1">브레이크</button><button data-pedal="gas" tabindex="-1">가속</button></div>
+  </div>
+
+  <main id="menu">
+    <div class="sign">
+      <header>
+        <h1>Cold Start</h1>
+        <div class="route" title="같은 번호는 언제나 같은 길이에요"><small>지방도</small><b id="code"></b></div>
+      </header>
+      <svg id="map" viewBox="0 0 460 96" role="img" aria-label="출발에서 정상까지 가는 길의 모양"></svg>
+      <button class="way" data-mode="sprint">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 35V7M9 18 20 7l11 11"/></svg>
+        <span class="to">정상</span><span class="km">3 km</span><small id="bestSprint"></small>
+      </button>
+      <button class="way" data-mode="endless">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M12 35V22a9 9 0 0 1 9-9h11M23 4l10 9-10 9"/></svg>
+        <span class="to">끝까지</span><span class="km">갈 수 있는 데까지</span><small id="bestEndless"></small>
+      </button>
+    </div>
+    <nav class="under">
+      <button id="today">오늘의 길</button><button id="another">다른 길</button><button id="share">길 링크 복사</button><button id="openSettings">설정</button>
+    </nav>
+    <p class="keys">
+      <span><kbd>W</kbd><kbd>S</kbd> 가속·브레이크</span> <span><kbd>A</kbd><kbd>D</kbd> 핸들</span> <span><kbd>Space</kbd> 핸드브레이크</span>
+      <span><kbd>C</kbd> 시점</span> <span><kbd>M</kbd> 소리</span> <span><kbd>Esc</kbd> 멈춤</span> <span><kbd>R</kbd> 처음부터</span>
+    </p>
+    <p class="keys forPad">
+      <span><kbd>RT</kbd><kbd>LT</kbd> 가속·브레이크</span> <span><kbd>왼쪽 스틱</kbd> 핸들</span> <span><kbd>B</kbd> 핸드브레이크</span>
+      <span><kbd>Y</kbd> 시점</span> <span><kbd>Start</kbd> 멈춤</span> <span><kbd>X</kbd> 처음부터</span>
+    </p>
+  </main>
+
+  <section id="result" class="panel" aria-live="polite" hidden aria-labelledby="resultTitle">
+    <h2 id="resultTitle"></h2>
+    <p id="resultMain"></p>
+    <p id="resultMore"></p>
+    <ol id="sections" aria-label="구간마다 이전 기록과의 차이(초)" hidden></ol>
+    <div class="row"><button id="again" class="go">다시 달리기 <kbd>R</kbd></button><button id="leave">메뉴로</button></div>
+  </section>
+
+  <dialog id="pause" aria-labelledby="pauseTitle">
+    <header><h2 id="pauseTitle">잠깐 멈춤</h2><button id="closeSettings">닫기</button></header>
+    <div class="row" id="pauseRow"><button id="resume" class="go">이어서 달리기</button><button id="restart">처음부터</button><button id="quit">메뉴로</button></div>
+    <div class="row tools"><button id="record">녹화 시작</button><button id="full">전체 화면</button></div>
+    <p id="homeNote" hidden>공유 단추에서 ‘홈 화면에 추가’를 누르면 전체 화면으로 열려요.</p>
+    <form id="settings">
+      <h3>화면</h3>
+      <label><span>화질</span><select name="quality"><option value="high">높음</option><option value="low">낮음</option></select></label>
+      <label><span>시점</span><select name="view"><option value="cabin">운전석</option><option value="hood">보닛</option></select></label>
+      <label><span>시야 넓이<small>넓을수록 차 안이 많이 보이고 빠르게 느껴져요</small></span><input type="range" name="sight" min="46" max="76" step="2"></label>
+      <label><span>렌즈 느낌<small>빠를 때 바깥이 흐르고 가장자리가 살짝 휘어요</small></span><input type="checkbox" name="hasLens"></label>
+      <label><span>화면 흔들림</span><input type="checkbox" name="hasShake"></label>
+      <h3>소리</h3>
+      <label><span>전체</span><input type="range" name="volume" min="0" max="1" step="0.05"></label>
+      <label><span>엔진</span><input type="range" name="engine" min="0" max="1" step="0.05"></label>
+      <label><span>바람·눈길</span><input type="range" name="road" min="0" max="1" step="0.05"></label>
+      <label><span>음악</span><input type="range" name="music" min="0" max="1" step="0.05"></label>
+      <div class="music"><span id="song">내 음악 파일 듣기</span><button type="button" id="pickSongs">고르기</button><button type="button" id="play" hidden>멈춤</button><button type="button" id="nextSong" hidden>다음 곡</button><input type="file" id="songs" accept="audio/*" multiple hidden></div>
+      <h3>운전</h3>
+      <label><span>코드라이버 목소리<small id="voiceNote"></small></span><input type="checkbox" name="hasVoice"></label>
+      <label><span>운전 보조<small>바퀴 헛돎을 줄이고, 미끄러질 때 핸들을 맞춰 줘요</small></span><input type="checkbox" name="hasAssist"></label>
+    </form>
+    <p class="keys more">
+      <span><kbd>끌기</kbd> 둘러보기</span> <span><kbd>H</kbd> 글 숨기기</span> <span><kbd>F</kbd> 전체 화면</span> <span><kbd>V</kbd> 녹화</span>
+      <span><kbd>K</kbd> 음악</span> <span><kbd>[</kbd><kbd>]</kbd> 곡 바꾸기</span> <span><kbd>E</kbd> 와이퍼</span> <span><kbd>B</kbd> 렌즈</span>
+    </p>
+  </dialog>
+
+  <p id="toast" role="status" popover="manual"></p>
+  <div id="loading"><span>눈길을 까는 중</span></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

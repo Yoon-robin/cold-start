@@ -1,0 +1,63 @@
+const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'];
+const WIDTH = 1920, HEIGHT = 1080;
+
+/** score는 그 판의 기록이에요("정상"은 시간, "끝까지"는 거리). */
+export interface Caption { code: number; score: string; kmh: number }
+
+/** 달리는 화면과 소리를 1920 × 1080 영상으로 남겨요. 화면 크기가 바뀌어도 끊기지 않게 따로 둔 캔버스에 옮겨 그려요. */
+export class Recorder {
+  static readonly type = typeof MediaRecorder === 'undefined' ? undefined : TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+  private readonly canvas = Object.assign(document.createElement('canvas'), { width: WIDTH, height: HEIGHT });
+  private readonly pen = this.canvas.getContext('2d', { alpha: false })!;
+  private recorder: MediaRecorder | null = null;
+  private chunks: Blob[] = [];
+
+  get isOn(): boolean { return this.recorder !== null; }
+
+  start(sound: MediaStream): void {
+    const stream = this.canvas.captureStream(30);
+    for (const track of sound.getAudioTracks()) stream.addTrack(track);
+    this.chunks = [];
+    this.recorder = new MediaRecorder(stream, { mimeType: Recorder.type, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 192_000 });
+    this.recorder.ondataavailable = ({ data }) => { if (data.size) this.chunks.push(data); };
+    this.recorder.start(1000);
+  }
+
+  /** 게임이 멈춘 동안은 영상에 넣지 않아요. */
+  hold(isHeld: boolean): void {
+    if (isHeld && this.recorder?.state === 'recording') this.recorder.pause();
+    else if (!isHeld && this.recorder?.state === 'paused') this.recorder.resume();
+  }
+
+  /** 화면을 그린 바로 뒤에 불러야 해요. 그 순간이 지나면 WebGL 캔버스가 비워져요. */
+  draw(stage: HTMLCanvasElement, { code, score, kmh }: Caption): void {
+    const { pen } = this;
+    const scale = Math.max(WIDTH / stage.width, HEIGHT / stage.height), w = stage.width * scale, h = stage.height * scale;
+    pen.drawImage(stage, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h);
+    pen.shadowColor = '#000c'; pen.shadowBlur = 12; pen.fillStyle = '#f1f6f3'; pen.textBaseline = 'alphabetic';
+    const write = (text: string, x: number, y: number, size: number) => { pen.font = `800 ${size}px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; pen.fillText(text, x, y); };
+    pen.textAlign = 'left';
+    write(score, 64, 104, 48);
+    write(String(Math.round(kmh)), 64, HEIGHT - 64, 108);
+    pen.textAlign = 'right';
+    write(`Cold Start ${code}`, WIDTH - 64, HEIGHT - 64, 34);
+    pen.shadowBlur = 0;
+  }
+
+  /** 녹화를 끝내고 영상 파일을 돌려줘요. */
+  stop(): Promise<File> {
+    const { recorder } = this;
+    if (!recorder) return Promise.reject(new Error('녹화하고 있지 않아요'));
+    this.recorder = null;
+    return new Promise((done) => {
+      recorder.onstop = () => {
+        const type = recorder.mimeType.split(';')[0];
+        done(new File(this.chunks, `cold-start-${new Date().toLocaleString('sv').replace(/\D/g, '').slice(2)}.${type.endsWith('mp4') ? 'mp4' : 'webm'}`, { type }));
+        this.chunks = [];
+      };
+      recorder.stop();
+      // 소리 줄기는 게임이 계속 쓰니 그림 줄기만 닫아요.
+      for (const track of recorder.stream.getVideoTracks()) track.stop();
+    });
+  }
+}

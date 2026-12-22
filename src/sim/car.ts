@@ -1,0 +1,174 @@
+import { clamp, lerp } from './random.ts';
+
+/** 뒷바퀴굴림 세단. 앞이 +vx, 오른쪽이 +vy, 오른쪽으로 도는 각속도가 +r. */
+export const CAR = {
+  mass: 1240, inertia: 1750, front: 1.22, rear: 1.36, height: 0.5,
+  halfWidth: 0.86, halfLength: 2.2, wheelRadius: 0.31,
+  gears: [3.65, 2.2, 1.52, 1.14, 0.88], final: 4.3, idle: 850, redline: 6700,
+} as const;
+const G = 9.81;
+
+export interface Controls { steer: number; throttle: number; brake: number; handbrake: boolean }
+export interface Surface {
+  mu: number;
+  /** 깊은 눈이 붙잡는 힘(m/s² 매 m/s) */
+  drag: number;
+  /** 차 앞쪽·오른쪽으로 갈 때 땅이 높아지는 비율 */
+  riseAhead: number; riseRight: number;
+  /** 고갯마루에서 가벼워지는 하중 배율 */
+  load: number;
+}
+
+export interface Car {
+  x: number; z: number; psi: number;
+  vx: number; vy: number; r: number;
+  steer: number; hand: number;
+  throttle: number; gear: number; shift: number; rpm: number; wheelspin: number;
+  /** 뒷바퀴와 앞바퀴의 미끄럼 정도 0..1+ (소리·눈보라용) */
+  slipRear: number; slipFront: number;
+  ax: number; ay: number;
+}
+
+export function createCar(x: number, z: number, psi: number): Car {
+  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
+}
+
+function torque(rpm: number): number {
+  const t = rpm / 1000;
+  return clamp(95 + 52 * t - 6 * t * t, 60, 208) * (rpm > CAR.redline ? 0 : 1);
+}
+
+// 눈길 타이어: 봉우리가 넓고, 넘어서도 천천히 떨어져서 미끄러진 채로 조종할 수 있어요.
+const lateral = (slip: number) => Math.sin(1.38 * Math.atan(8.5 * slip));
+
+const approach = (from: number, to: number, step: number) => from + clamp(to - from, -step, step);
+
+export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: boolean, dt: number): void {
+  const speed = Math.hypot(car.vx, car.vy);
+  const roll = clamp(speed / 4, 0, 1);
+
+  // 조향: 손은 천천히 감고, 빠를수록 적게 꺾여요. 앞바퀴는 캐스터 때문에 가는 쪽을 따라가려 해요.
+  const target = clamp(input.steer, -1, 1);
+  const quick = Math.abs(target) < Math.abs(car.hand) || target * car.hand < 0 ? 6.5 : 3.6;
+  car.hand = approach(car.hand, target, quick * dt);
+  // 그 속도에서 접지력으로 돌 수 있는 만큼에, 타이어가 가장 잘 버티는 미끄럼각만 더해요.
+  const base = CAR.front + CAR.rear;
+  const limit = Math.min(0.56, (base * ground.mu * G) / Math.max(speed * speed, 1) + (hasAssist ? 0.13 : 0.19));
+  const drift = car.vx > 2 ? Math.atan2(car.vy, car.vx) : 0;
+  const wanted = clamp(car.hand * limit + drift * (hasAssist ? 0.82 : 0.45) * roll, -0.66, 0.66);
+  car.steer = approach(car.steer, wanted, 5 * dt);
+
+  const weight = CAR.mass * G * ground.load;
+  const shift = clamp((CAR.mass * car.ax * CAR.height) / base, -weight * 0.2, weight * 0.2);
+  const loadF = (weight * CAR.rear) / base - shift;
+  const loadR = (weight * CAR.front) / base + shift;
+  const gripF = ground.mu * loadF, gripR = ground.mu * loadR;
+
+  // 변속기와 엔진
+  const isReverse = car.gear < 0;
+  let gas = input.throttle, stop = input.brake;
+  // 뒤로 미끄러지는 중이면 먼저 브레이크로 세우고 나서 후진해요.
+  if (Math.abs(car.vx) < 0.6 && stop > 0.1 && gas < 0.1) car.gear = -1;
+  else if (isReverse && (gas > 0.1 || car.vx > 0.8)) car.gear = 0;
+  if (car.gear < 0) { gas = input.brake; stop = 0; }
+  car.throttle = approach(car.throttle, gas, 6 * dt);
+  const ratio = (car.gear < 0 ? 3.4 : CAR.gears[car.gear]) * CAR.final;
+  const wheelRpm = (Math.abs(car.vx) / CAR.wheelRadius) * ratio * 9.549;
+  // 출발할 때는 바퀴가 따라올 때까지 클러치를 미끄러뜨려 회전수를 붙잡아요.
+  const targetRpm = Math.max(CAR.idle + car.throttle * 1500, wheelRpm) * (1 + car.wheelspin * 0.55);
+  car.rpm += (Math.min(targetRpm, CAR.redline + 150) - car.rpm) * Math.min(1, 14 * dt);
+  car.shift = Math.max(0, car.shift - dt);
+  if (car.gear >= 0 && car.shift === 0) {
+    if (wheelRpm > 5900 && car.gear < CAR.gears.length - 1) { car.gear++; car.shift = 0.24; }
+    else if (car.gear > 0) {
+      const lower = (wheelRpm * CAR.gears[car.gear - 1]) / CAR.gears[car.gear];
+      if (lower < (car.throttle > 0.5 ? 4700 : 3400)) { car.gear--; car.shift = 0.16; }
+    }
+  }
+  const clutch = car.shift > 0 ? 0.1 : 1;
+  let drive = ((torque(car.rpm) * car.throttle * ratio) / CAR.wheelRadius) * clutch * 0.88;
+  if (hasAssist) {
+    // 접지력을 살짝 넘기는 데까지만 허락해요. 크게 미끄러지면 더 줄여요.
+    // 키보드는 가속이 늘 끝까지라, 핸들을 꺾은 만큼 덜어서 뒷바퀴가 옆으로 버틸 힘을 남겨요.
+    const allowed = gripR * (1 - 0.3 * Math.abs(car.hand) * roll) * lerp(0.97, 0.7, clamp((Math.abs(drift) - 0.25) / 0.45, 0, 1));
+    drive = Math.min(drive, allowed);
+  }
+  if (car.gear < 0) drive *= car.vx < -7 ? 0 : -0.8;
+  const engineBrake = (1 - car.throttle) * (260 + car.rpm * 0.11) * Math.sign(car.vx) * clamp(Math.abs(car.vx), 0, 1);
+
+  const grab = clamp(car.vx / 0.4, -1, 1);
+  const brakeForce = stop * ground.mu * weight * 0.93;
+  let forceF = -brakeForce * 0.62 * grab;
+  let forceR = drive - engineBrake - brakeForce * 0.38 * grab;
+  if (input.handbrake) forceR = -gripR * 0.85 * grab;
+  const useF = clamp(Math.abs(forceF) / gripF, 0, 1.4), useR = clamp(Math.abs(forceR) / gripR, 0, 2.2);
+  car.wheelspin += (clamp(drive / gripR - 1, 0, 1) - car.wheelspin) * Math.min(1, 9 * dt);
+  forceF = clamp(forceF, -gripF, gripF);
+  forceR = clamp(forceR, -gripR, gripR);
+
+  // 옆힘: 앞뒤로 쓴 만큼 옆으로 버틸 힘이 줄어요(마찰원).
+  const along = Math.max(Math.abs(car.vx), 1.6);
+  const dir = car.vx >= 0 ? 1 : -1;
+  const slipF = Math.atan2(car.vy + CAR.front * car.r, along) - car.steer * dir * roll;
+  const slipR = Math.atan2(car.vy - CAR.rear * car.r, along);
+  const sideF = -gripF * lateral(slipF) * Math.sqrt(Math.max(0.2, 1 - Math.min(1, useF) ** 2));
+  const sideR = -gripR * lateral(slipR) * (input.handbrake ? 0.38 : Math.sqrt(Math.max(0.24, 1 - Math.min(1, useR) ** 2 * 0.86)));
+  car.slipFront = Math.abs(slipF) * roll;
+  car.slipRear = Math.abs(slipR) * roll + car.wheelspin * 0.5 + (input.handbrake ? 0.4 * roll : 0);
+
+  const cos = Math.cos(car.steer), sin = Math.sin(car.steer);
+  const resist = 0.42 * car.vx * Math.abs(car.vx) + car.vx * (12 + ground.drag * CAR.mass);
+  const pushX = forceF * cos - sideF * sin + forceR - resist;
+  const pushY = forceF * sin + sideF * cos + sideR - car.vy * ground.drag * CAR.mass;
+  car.ax = pushX / CAR.mass;
+  car.ay = pushY / CAR.mass;
+  let moment = CAR.front * (forceF * sin + sideF * cos) - CAR.rear * sideR;
+  if (hasAssist) {
+    // 손이 원하는 만큼만 돌게 거들어요. 핸드브레이크로 일부러 미끄러뜨릴 때는 놓아줘요.
+    const most = (ground.mu * G) / Math.max(speed, 3);
+    const wantedTurn = clamp((car.vx * car.hand * limit) / base, -most, most);
+    moment += (wantedTurn - car.r) * (input.handbrake ? 400 : 4200) * roll;
+  }
+
+  // 서 있을 때는 비탈에서도 마찰로 버텨요.
+  const holds = speed < 0.35 && gas < 0.05 && stop < 0.05 && Math.hypot(ground.riseAhead, ground.riseRight) < 0.3;
+  const dvx = car.ax - G * ground.riseAhead + car.vy * car.r;
+  const dvy = car.ay - G * ground.riseRight - car.vx * car.r;
+  car.vx += dvx * dt;
+  car.vy += dvy * dt;
+  car.r += (moment / CAR.inertia) * dt;
+  if (speed < 2) {
+    // 아주 느릴 때는 바퀴가 구르는 대로만 움직여요. 옆 떨림이 없어져요.
+    const calm = Math.min(1, 9 * dt) * (1 - speed / 2);
+    car.vy -= car.vy * calm;
+    car.r += ((car.vx * Math.tan(car.steer)) / base - car.r) * calm;
+  }
+  if (holds) { car.vx = 0; car.vy = 0; car.r = 0; }
+
+  car.psi += car.r * dt;
+  const s = Math.sin(car.psi), c = Math.cos(car.psi);
+  car.x += (car.vx * s + car.vy * c) * dt;
+  car.z += (-car.vx * c + car.vy * s) * dt;
+}
+
+/** 차체의 한 점(앞 fx, 오른쪽 fy)이 법선 n(세계 좌표)을 가진 단단한 것에 부딪힘. 부딪힌 속도를 돌려줘요. */
+export function hit(car: Car, fx: number, fy: number, nx: number, nz: number, depth: number, bounce: number, scrape: number): number {
+  const s = Math.sin(car.psi), c = Math.cos(car.psi);
+  // 겹친 만큼은 여러 걸음에 나눠 밀어내요. 한 번에 옮기면 순간 이동처럼 보여요.
+  const push = Math.min(depth, 0.03);
+  car.x += nx * push;
+  car.z += nz * push;
+  const ahead = nx * s - nz * c, right = nx * c + nz * s;
+  const px = car.vx - car.r * fy, py = car.vy + car.r * fx;
+  const closing = px * ahead + py * right;
+  if (closing >= 0) return 0;
+  const arm = fx * right - fy * ahead;
+  const inverse = 1 / CAR.mass + (arm * arm) / CAR.inertia;
+  const jolt = (-(1 + bounce) * closing) / inverse;
+  const slide = px * -right + py * ahead;
+  const rub = clamp((-slide * CAR.mass) / 3, -scrape * jolt, scrape * jolt);
+  car.vx += (jolt * ahead - rub * right) / CAR.mass;
+  car.vy += (jolt * right + rub * ahead) / CAR.mass;
+  car.r = clamp(car.r + (jolt * arm * 0.7) / CAR.inertia, -2.4, 2.4);
+  return -closing;
+}

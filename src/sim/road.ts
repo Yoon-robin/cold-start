@@ -1,0 +1,259 @@
+import { clamp, createRng, lerp, noise1, noise2, smoothstep, type Rng } from './random.ts';
+
+// 좌표: y가 위, 길은 -z 쪽으로 나아가요. psi는 위에서 볼 때 시계 방향(오른쪽 굽음)이 +예요.
+// psi를 ±78° 안에 묶어 두면 z가 늘 줄어들어요. 그래서 길이 스스로를 가로지르지 않고,
+// 땅 높이를 구할 때 가까운 표본을 z로 바로 찾을 수 있어요.
+
+export const STEP = 2;
+export const RAIL_LAT = 4.75;
+export const TUNNEL_WALL = 4.9;
+export const START = -80;
+export const LAMP_GAP = 32;
+/** 가로등 기둥이 길 가운데에서 떨어진 거리. 나무만큼 물러서야 미끄러진 차가 돌아올 틈이 있어요. */
+export const POLE_LAT = 7.6;
+/** 길가 반사 봉의 간격과, 길 가운데에서 떨어진 거리 */
+export const POST_GAP = 16, POST_LAT = 5.15;
+export const TUNNEL_LAMP_GAP = 12;
+const MAX_PSI = (78 * Math.PI) / 180;
+
+export type Side = -1 | 1;
+/** 0은 헤어핀, 1(아주 급함)부터 6(거의 직선)까지 */
+export type Grade = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export type Note =
+  | { kind: 'corner'; s: number; end: number; side: Side; grade: Grade; isLong: boolean }
+  | { kind: 'ice'; s: number; end: number }
+  | { kind: 'tunnel'; s: number; end: number };
+
+export interface Sample {
+  s: number; x: number; y: number; z: number; psi: number;
+  /** 곡률(1/m), 오른쪽이 + */
+  k: number;
+  bank: number;
+  /** 산비탈 기울기. +면 오른쪽이 높아요. */
+  slope: number;
+  ice: number;
+  tunnel: number;
+  isLit: boolean;
+  rail: Side | 0;
+  /** 자작나무 비율 0..1 */
+  birch: number;
+}
+
+export interface Spot { s: number; lat: number; index: number }
+
+export const GRADE_RADIUS: Record<Grade, number> = { 0: 14, 1: 21, 2: 31, 3: 46, 4: 68, 5: 100, 6: 155 };
+
+const lateralRise = (lat: number, slope: number) => {
+  const out = Math.max(0, Math.abs(lat) - 5);
+  const signed = Math.sign(lat) * slope;
+  return signed * 34 * Math.tanh(out / 34) * (signed > 0 ? 1.25 : 1);
+};
+
+/** 길 가운데에서 lat만큼 떨어진 곳의 단면 높이(눈둑 포함) */
+export function crossSection(lat: number, p: Sample): number {
+  const a = Math.abs(lat);
+  const open = 1 - p.tunnel;
+  const rut = -0.035 * Math.exp(-(((a - 0.85) / 0.33) ** 2)) * open;
+  const size = 0.42 + 0.2 * noise1(p.s / 5 + (lat > 0 ? 400 : 0), 77);
+  const berm = size * Math.exp(-(((a - 5.15) / 0.62) ** 2)) * open;
+  return -lat * p.bank * smoothstep(8, 4, a) - 0.012 * a + rut + berm;
+}
+
+/** 가로등은 난간 맞은편에 서요. */
+export const lampSide = (p: Sample): Side => (p.rail ? (-p.rail as Side) : 1);
+
+export class Road {
+  readonly seed: number;
+  readonly samples: Sample[] = [];
+  readonly notes: Note[] = [];
+  private readonly rng: Rng;
+  private x = 0;
+  private y = 0;
+  private z = 0;
+  private psi = 0;
+  private lastSide: Side = 1;
+  private untilTunnel: number;
+  private tunnelFrom = Infinity;
+  private tunnelTo = -Infinity;
+
+  constructor(seed: number) {
+    this.seed = seed;
+    this.rng = createRng(seed);
+    this.untilTunnel = 650 + this.rng() * 450;
+    this.z = -START;
+    this.emit(() => 0, -START + 70);
+  }
+
+  get end(): number { return this.samples[this.samples.length - 1].s; }
+
+  /** s까지, 그리고 z까지 길을 이어요. */
+  extend(s: number, z = Infinity): void {
+    while (this.end < s || this.samples[this.samples.length - 1].z > z) this.addPiece();
+  }
+
+  at(s: number): Sample {
+    const f = clamp((s - START) / STEP, 0, this.samples.length - 1.001);
+    const i = Math.floor(f), t = f - i;
+    const a = this.samples[i], b = this.samples[i + 1];
+    return {
+      s, x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t), psi: lerp(a.psi, b.psi, t),
+      k: lerp(a.k, b.k, t), bank: lerp(a.bank, b.bank, t), slope: lerp(a.slope, b.slope, t),
+      ice: lerp(a.ice, b.ice, t), tunnel: lerp(a.tunnel, b.tunnel, t),
+      isLit: a.isLit, rail: a.rail, birch: a.birch,
+    };
+  }
+
+  /** hint 표본 근처에서 (x, z)에 가장 가까운 길 위의 자리 */
+  locate(x: number, z: number, hint: number): Spot {
+    let best = 0, bestD = Infinity;
+    const lo = Math.max(0, hint - 12), hi = Math.min(this.samples.length - 1, hint + 12);
+    for (let i = lo; i <= hi; i++) {
+      const p = this.samples[i];
+      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    const p = this.samples[best];
+    const dx = x - p.x, dz = z - p.z;
+    const along = dx * Math.sin(p.psi) - dz * Math.cos(p.psi);
+    const across = dx * Math.cos(p.psi) + dz * Math.sin(p.psi);
+    // 굽은 길에서는 안쪽이 짧아요.
+    const s = p.s + clamp(along / Math.max(0.3, 1 - across * p.k), -STEP, STEP);
+    const q = this.at(s);
+    return { s, index: best, lat: (x - q.x) * Math.cos(q.psi) + (z - q.z) * Math.sin(q.psi) };
+  }
+
+  /** 길 바깥 산비탈의 높이. 가까운 표본들이 저마다 예측한 높이를 거리로 섞어요. */
+  hill(x: number, z: number): number { return this.survey(x, z).y; }
+
+  /** 산비탈 높이, 길까지의 거리, 가장 가까운 길이 터널인 정도 */
+  survey(x: number, z: number): { y: number; gap: number; tunnel: number } {
+    const reach = 36;
+    const list = this.samples;
+    let lo = 0, hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].z > z + reach) lo = mid + 1; else hi = mid;
+    }
+    let sum = 0, total = 0, nearest = Infinity, tunnel = 0;
+    for (let i = lo; i < list.length && list[i].z > z - reach; i += 2) {
+      const p = list[i];
+      const dx = x - p.x, dz = z - p.z;
+      const d2 = dx * dx + dz * dz;
+      const lat = dx * Math.cos(p.psi) + dz * Math.sin(p.psi);
+      const edge = 1 - (dz / reach) ** 2;
+      const w = (edge * edge) / (d2 + 1) ** 3;
+      const mound = p.tunnel > 0 ? p.tunnel * 13 * smoothstep(8.5, 12.5, Math.abs(lat)) : 0;
+      sum += w * (p.y + lateralRise(lat, p.slope) + mound);
+      total += w;
+      if (d2 < nearest) { nearest = d2; tunnel = p.tunnel; }
+    }
+    if (total === 0) return { y: list[z > list[0].z ? 0 : list.length - 1].y, gap: Infinity, tunnel: 0 };
+    const gap = Math.sqrt(nearest);
+    const rough = clamp((gap - 5) / 12, 0, 1);
+    const y = sum / total + rough * (noise2(x / 13, z / 13, this.seed) * 1.5 + noise2(x / 4, z / 4, this.seed + 1) * 0.35);
+    return { y, gap, tunnel };
+  }
+
+  /** 차가 밟는 높이. 화면의 길 메시도 같은 함수를 써요. */
+  height(x: number, z: number, spot: Spot): number {
+    const p = this.at(spot.s);
+    const a = Math.abs(spot.lat);
+    const road = p.y + crossSection(spot.lat, p);
+    if (a < 5.4 || p.tunnel > 0.5) return road;
+    return lerp(road, this.hill(x, z), smoothstep(5.4, 7.6, a));
+  }
+
+  private addPiece(): void {
+    const { rng } = this;
+    const from = this.end;
+    const hard = clamp(from / 2200, 0, 1);
+    // 정상(3 km)을 지난 뒤로는 갈수록 굽이가 급해지고 쉴 곳이 줄고 빙판이 잦아져요.
+    const late = smoothstep(3000, 7000, from);
+
+    if (from > this.untilTunnel) {
+      this.untilTunnel = from + 1000 + rng() * 900;
+      this.addTunnel();
+      return;
+    }
+
+    const weights = [0.09 * hard + 0.09 * late, 0.12 * hard + 0.1 * late, 0.1 + 0.1 * hard, 0.2, 0.24, 0.2 - 0.08 * hard, 0.16 - 0.1 * hard];
+    let pick = rng() * weights.reduce((a, b) => a + b);
+    let grade = 6 as Grade;
+    for (let g = 0; g < 7; g++) if ((pick -= weights[g]) < 0) { grade = g as Grade; break; }
+
+    let side: Side = rng() < 0.72 ? (-this.lastSide as Side) : this.lastSide;
+    let angle = grade === 0 ? 2 + rng() * 0.6 : 0.35 + rng() * (grade < 3 ? 1.1 : 0.85);
+    const room = (dir: Side) => MAX_PSI - dir * this.psi;
+    if (room(side) < 0.35) side = -side as Side;
+    if (grade === 0 && room(side) < 1.9) {
+      // 헤어핀을 돌 각도가 모자라면 반대쪽을 보고, 그래도 모자라면 급커브로 낮춰요.
+      if (room(-side as Side) >= 1.9) side = -side as Side; else grade = 1;
+    }
+    angle = Math.min(angle, room(side));
+    this.addCorner(side, grade, angle);
+
+    const isLinked = rng() < 0.25 + 0.15 * hard + 0.15 * late;
+    const length = isLinked ? 8 + rng() * 14 : 35 + rng() * (110 - 40 * hard - 20 * late);
+    const icy = from > 450 && length > 45 - 8 * late && rng() < 0.3 + 0.35 * late;
+    const start = this.end;
+    this.emit(() => 0, length);
+    if (icy) this.addIce(start + 8, Math.min(length - 12, 26 + rng() * 20));
+  }
+
+  private addCorner(side: Side, grade: Grade, angle: number): void {
+    const k = 1 / GRADE_RADIUS[grade];
+    const ramp = Math.min(GRADE_RADIUS[grade] * 0.45, 18, angle / k);
+    const hold = Math.max(0, angle / k - ramp);
+    const total = ramp * 2 + hold;
+    const s = this.end;
+    this.notes.push({ kind: 'corner', s, end: s + total, side, grade, isLong: grade > 0 && total > 78 });
+    this.emit((d) => side * k * clamp(Math.min(d, total - d) / ramp, 0, 1), total);
+    this.lastSide = side;
+  }
+
+  private addTunnel(): void {
+    const s = this.end + 6;
+    const length = 150 + this.rng() * 130;
+    this.tunnelFrom = s;
+    this.tunnelTo = s + length;
+    this.notes.push({ kind: 'tunnel', s, end: s + length });
+    const side: Side = this.psi > 0 ? -1 : 1;
+    const angle = Math.min(0.5 + this.rng() * 0.3, Math.abs(this.psi) + 0.4);
+    this.emit(() => 0, 40);
+    this.addCorner(side, 5, angle);
+    this.emit(() => 0, Math.max(20, s + length - this.end + 30));
+  }
+
+  private addIce(from: number, length: number): void {
+    this.notes.push({ kind: 'ice', s: from, end: from + length });
+    for (const p of this.samples) {
+      if (p.s < from - 4 || p.s > from + length + 4) continue;
+      p.ice = smoothstep(from - 4, from + 4, p.s) * (1 - smoothstep(from + length - 4, from + length + 4, p.s));
+    }
+  }
+
+  private emit(curvature: (d: number) => number, length: number): void {
+    const count = Math.max(1, Math.round(length / STEP));
+    for (let i = 0; i < count; i++) {
+      const s = START + this.samples.length * STEP;
+      const k = curvature(i * STEP);
+      const { seed } = this;
+      const grade = 0.02 + 0.05 * noise1(s / 150, seed + 2) + 0.028 * noise1(s / 38, seed + 3);
+      const slope = clamp(noise1(s / 210, seed + 4) * 1.5, -0.75, 0.75);
+      const tunnel = s >= this.tunnelFrom && s <= this.tunnelTo ? 1 : 0;
+      const isLit = !tunnel && s > -60 && (s < 90 || noise1(s / 170, seed + 5) > 0.42);
+      this.samples.push({
+        s, k, slope, tunnel, isLit, ice: 0,
+        x: this.x, y: this.y, z: this.z, psi: this.psi,
+        bank: clamp(k * 1.4, -0.055, 0.055) * (1 - tunnel),
+        rail: tunnel || Math.abs(slope) < 0.22 ? 0 : slope > 0 ? -1 : 1,
+        birch: smoothstep(-0.05, 0.3, noise1(s / 260, seed + 6)),
+      });
+      const mid = this.psi + (k * STEP) / 2;
+      this.x += Math.sin(mid) * STEP;
+      this.z -= Math.cos(mid) * STEP;
+      this.y += grade * STEP * smoothstep(20, 120, s);
+      this.psi += k * STEP;
+    }
+  }
+}
