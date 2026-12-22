@@ -126,7 +126,7 @@ dialog header { display: flex; align-items: center; justify-content: space-betwe
   #hint { font-size: 16px; bottom: 34%; }
   #far, #lead { font-size: 13px; white-space: nowrap; } #lead:not([hidden]) + #delta { margin-top: 18px; }
   .way { padding-inline: 16px; column-gap: 12px; } .way .to { font-size: 25px; } .way .km { font-size: 15px; }
-  #touch > div { gap: 7px; } #touch button { width: 16.4vw; max-width: 76px; height: 68px; font-size: 12px; }
+  #touch button { width: 20vw; max-width: 84px; height: 78px; }
 }
 @media (max-height: 560px) {
   #menu { gap: 9px; justify-content: flex-start; } .sign header { padding: 11px 20px 9px; } h1 { font-size: 36px; } .way { padding: 8px 20px; } .way .to { font-size: 22px; } .way svg { width: 32px; }

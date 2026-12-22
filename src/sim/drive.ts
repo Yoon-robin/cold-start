@@ -112,7 +112,7 @@ export class Drive {
     const deep = smoothstep(3.9, 5.6, a) * (1 - p.tunnel);
     // 끝까지 달릴 때는 새로 쌓이는 눈이 길을 점점 미끄럽게 해요.
     const fresh = this.mode === 'endless' ? this.storm * 0.07 : 0;
-    const packed = lerp(0.64 - fresh, 0.86, p.tunnel);
+    const packed = lerp(0.7 - fresh, 0.86, p.tunnel);
     const grade = (at: number) => (road.at(at + 3).y - road.at(at - 3).y) / 6;
     const crest = (grade(this.spot.s + 4) - grade(this.spot.s - 4)) / 8;
     // 갓길 비탈에 빠져도 천천히 기어오를 수 있게, 느릴 때는 눈을 파고들어요.

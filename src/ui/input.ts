@@ -2,11 +2,11 @@ import type { Controls } from '../sim/car.ts';
 import { clamp } from '../sim/random.ts';
 
 export type Action = 'pause' | 'restart' | 'view' | 'mute' | 'confirm' | 'back' | 'previous' | 'next' | 'less' | 'more' | 'hud' | 'full' | 'record' | 'wiper' | 'lens' | 'play' | 'nextSong' | 'previousSong';
-type Pedal = 'left' | 'right' | 'gas' | 'brake' | 'handbrake';
+type Pedal = 'left' | 'right' | 'gas' | 'brake';
 
 const KEYS: Record<string, Pedal> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', Space: 'handbrake',
+  KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake',
 };
 const ACTIONS: Record<string, Action> = { Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'view', KeyM: 'mute', Enter: 'confirm', ArrowUp: 'previous', ArrowDown: 'next',
   KeyH: 'hud', KeyF: 'full', KeyV: 'record', KeyE: 'wiper', KeyB: 'lens', KeyK: 'play', BracketRight: 'nextSong', BracketLeft: 'previousSong',
@@ -46,7 +46,7 @@ export class Input {
       // 설정 칸에서도 ↑↓는 칸을 옮겨요. 브라우저에 맡기면 화질 같은 값이 말없이 바뀌어요. 값은 ←→로 바꿔요.
       const isMove = e.code === 'ArrowUp' || e.code === 'ArrowDown';
       if (KEYS[e.code]) {
-        if ((isControl && !isMove) || (e.code === 'Space' && e.target instanceof HTMLButtonElement)) return;
+        if (isControl && !isMove) return;
         this.held.add(e.code);
         e.preventDefault();
       }
@@ -85,7 +85,7 @@ export class Input {
   read(): Controls {
     const is = (pedal: Pedal) => this.held.has(`touch-${pedal}`) || [...this.held].some((code) => KEYS[code] === pedal);
     const controls: Controls = {
-      steer: Number(is('right')) - Number(is('left')), throttle: Number(is('gas')), brake: Number(is('brake')), handbrake: is('handbrake'),
+      steer: Number(is('right')) - Number(is('left')), throttle: Number(is('gas')), brake: Number(is('brake')),
     };
     const pad = findPad();
     if (!pad) return controls;
@@ -93,7 +93,6 @@ export class Input {
     if (Math.abs(x) > 0.08) controls.steer = clamp(Math.sign(x) * ((Math.abs(x) - 0.08) / 0.92) ** 1.4, -1, 1);
     controls.throttle = Math.max(controls.throttle, pad.buttons[7].value);
     controls.brake = Math.max(controls.brake, pad.buttons[6].value);
-    controls.handbrake ||= pad.buttons[1].pressed || pad.buttons[5].pressed;
     return controls;
   }
 

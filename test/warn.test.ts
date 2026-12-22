@@ -15,8 +15,8 @@ function driveByWarning(seed: number): Drive {
     const aim = Math.atan2(Math.sin(want), Math.cos(want)) - car.r * 0.25;
     const [note] = findNext(road, spot.s, 1);
     const brake = Number(isTooFast(note, note.s - spot.s, speed));
-    late.push({ steer: Math.abs(aim) < 0.05 ? 0 : Math.sign(aim), throttle: 1 - brake, brake, handbrake: false });
-    drive.step(late.length > 15 ? late.shift()! : { steer: 0, throttle: 1, brake: 0, handbrake: false }, 1 / 60);
+    late.push({ steer: Math.abs(aim) < 0.05 ? 0 : Math.sign(aim), throttle: 1 - brake, brake });
+    drive.step(late.length > 15 ? late.shift()! : { steer: 0, throttle: 1, brake: 0 }, 1 / 60);
   }
   return drive;
 }

@@ -262,7 +262,7 @@ export class World {
     const isCabin = this.view === 'cabin';
     // 미끄러질 때는 차 앞이 아니라 가는 쪽을 봐요.
     const drift = car.vx > 3 ? Math.atan2(car.vy, car.vx) : 0;
-    this.look += (clamp(drift * 0.55 + car.steer * 0.22, -0.4, 0.4) - this.look) * Math.min(1, 5 * dt);
+    this.look += (clamp(drift * 0.8 + car.steer * 0.15, -0.6, 0.6) - this.look) * Math.min(1, 5 * dt);
     this.jolt *= Math.exp(-5 * dt);
     for (const axis of ['x', 'y'] as const) this.turned[axis] += (this.glance[axis] - this.turned[axis]) * Math.min(1, 12 * dt);
     const kick = this.jolt * this.shake;

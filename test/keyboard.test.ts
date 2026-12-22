@@ -11,8 +11,8 @@ function driveByKeys(seed: number): Drive {
     const want = botInput(drive, 0.3);
     // 사람은 차가 도는 기세를 보고 미리 손을 떼요.
     const aim = want.steer / 3.2 - drive.car.r * 0.3;
-    late.push({ steer: Math.abs(aim) < 0.05 ? 0 : Math.sign(aim), throttle: Number(want.throttle > 0.3), brake: Number(want.brake > 0.35), handbrake: false });
-    drive.step(late.length > 9 ? late.shift()! : { steer: 0, throttle: 1, brake: 0, handbrake: false }, 1 / 60);
+    late.push({ steer: Math.abs(aim) < 0.05 ? 0 : Math.sign(aim), throttle: Number(want.throttle > 0.3), brake: Number(want.brake > 0.35) });
+    drive.step(late.length > 9 ? late.shift()! : { steer: 0, throttle: 1, brake: 0 }, 1 / 60);
   }
   return drive;
 }

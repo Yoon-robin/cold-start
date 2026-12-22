@@ -17,5 +17,5 @@ export function botInput(drive: Drive, grip = 0.4): Controls {
     const corner = Math.sqrt((mu * 9.81) / Math.max(Math.abs(q.k), 1e-4));
     limit = Math.min(limit, Math.sqrt(corner * corner + 2 * 2.6 * d));
   }
-  return { steer: clamp(off * 3.2, -1, 1), throttle: clamp((limit - v) * 0.5, 0, 1), brake: clamp((v - limit) * 0.35, 0, 1), handbrake: false };
+  return { steer: clamp(off * 3.2, -1, 1), throttle: clamp((limit - v) * 0.5, 0, 1), brake: clamp((v - limit) * 0.35, 0, 1) };
 }

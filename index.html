@@ -38,7 +38,7 @@
 
   <div id="touch" aria-hidden="true">
     <div><button data-pedal="left" tabindex="-1"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><button data-pedal="right" tabindex="-1"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
-    <div><button data-pedal="handbrake" tabindex="-1">핸드<br>브레이크</button><button data-pedal="brake" tabindex="-1">브레이크</button><button data-pedal="gas" tabindex="-1">가속</button></div>
+    <div><button data-pedal="brake" tabindex="-1">브레이크</button><button data-pedal="gas" tabindex="-1">가속</button></div>
   </div>
 
   <main id="menu">
@@ -61,11 +61,11 @@
       <button id="today">오늘의 길</button><button id="another">다른 길</button><button id="share">길 링크 복사</button><button id="openSettings">설정</button>
     </nav>
     <p class="keys">
-      <span><kbd>W</kbd><kbd>S</kbd> 가속·브레이크</span> <span><kbd>A</kbd><kbd>D</kbd> 핸들</span> <span><kbd>Space</kbd> 핸드브레이크</span>
+      <span><kbd>W</kbd><kbd>S</kbd> 가속·브레이크</span> <span><kbd>A</kbd><kbd>D</kbd> 핸들</span>
       <span><kbd>C</kbd> 시점</span> <span><kbd>M</kbd> 소리</span> <span><kbd>Esc</kbd> 멈춤</span> <span><kbd>R</kbd> 처음부터</span>
     </p>
     <p class="keys forPad">
-      <span><kbd>RT</kbd><kbd>LT</kbd> 가속·브레이크</span> <span><kbd>왼쪽 스틱</kbd> 핸들</span> <span><kbd>B</kbd> 핸드브레이크</span>
+      <span><kbd>RT</kbd><kbd>LT</kbd> 가속·브레이크</span> <span><kbd>왼쪽 스틱</kbd> 핸들</span>
       <span><kbd>Y</kbd> 시점</span> <span><kbd>Start</kbd> 멈춤</span> <span><kbd>X</kbd> 처음부터</span>
     </p>
   </main>
@@ -98,7 +98,7 @@
       <div class="music"><span id="song">내 음악 파일 듣기</span><button type="button" id="pickSongs">고르기</button><button type="button" id="play" hidden>멈춤</button><button type="button" id="nextSong" hidden>다음 곡</button><input type="file" id="songs" accept="audio/*" multiple hidden></div>
       <h3>운전</h3>
       <label><span>코드라이버 목소리<small id="voiceNote"></small></span><input type="checkbox" name="hasVoice"></label>
-      <label><span>운전 보조<small>바퀴 헛돎을 줄이고, 미끄러질 때 핸들을 맞춰 줘요</small></span><input type="checkbox" name="hasAssist"></label>
+      <label><span>운전 보조<small>뒤가 흘러도 돌아 버리지 않게 잡아 줘요. 끄면 핸들을 반대로 꺾어 직접 잡아야 해요</small></span><input type="checkbox" name="hasAssist"></label>
     </form>
     <p class="keys more">
       <span><kbd>끌기</kbd> 둘러보기</span> <span><kbd>H</kbd> 글 숨기기</span> <span><kbd>F</kbd> 전체 화면</span> <span><kbd>V</kbd> 녹화</span>

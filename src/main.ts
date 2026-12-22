@@ -12,7 +12,7 @@ import { compareSections, loadBest, loadSettings, saveResult, saveSettings } fro
 import { World } from './view/world.ts';
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const COAST: Controls = { steer: 0, throttle: 0, brake: 0, handbrake: false };
+const COAST: Controls = { steer: 0, throttle: 0, brake: 0 };
 const CAUSE: Record<Cause, string> = { tree: '나무를 들이받았어요', lamp: '가로등을 들이받았어요', rail: '가드레일을 들이받았어요', wall: '터널 벽을 들이받았어요', lost: '길을 벗어났어요', storm: '눈보라에 따라잡혔어요' };
 
 type Screen = 'menu' | 'driving' | 'paused' | 'result';
@@ -57,7 +57,7 @@ function show(next: Screen): void {
   hud.isVisible = next === 'driving' || next === 'paused';
   document.documentElement.classList.toggle('driving', next === 'driving');
   if (next !== 'paused' && pauseBox.open) pauseBox.close();
-  // 초점이 단추에 남으면 핸드브레이크(Space)가 그 단추를 다시 눌러요. 창이 닫히며 초점을 되돌리니 그다음에 풀어요.
+  // 초점이 단추에 남으면 달리다 누른 Space나 Enter가 그 단추를 다시 눌러요. 창이 닫히며 초점을 되돌리니 그다음에 풀어요.
   if (next === 'driving' && document.activeElement instanceof HTMLElement) document.activeElement.blur();
   voice.stop();
 }

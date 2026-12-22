@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Course, Drive } from '../src/sim/drive.ts';
 import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, START, STEP } from '../src/sim/road.ts';
 
-const COAST = { steer: 0, throttle: 0, brake: 0, handbrake: false };
+const COAST = { steer: 0, throttle: 0, brake: 0 };
 const TICK = 1 / 240;
 
 function placeAt(course: Course, s: number, lat: number, speed: number): Drive {

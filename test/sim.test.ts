@@ -10,7 +10,7 @@ import { findMark } from '../src/sim/trace.ts';
 import { botInput } from './bot.ts';
 
 const flat: Surface = { mu: 0.64, drag: 0, riseAhead: 0, riseRight: 0, load: 1 };
-const idle = { steer: 0, throttle: 0, brake: 0, handbrake: false };
+const idle = { steer: 0, throttle: 0, brake: 0 };
 const seeds = [1, 7, 42, 261222, 999983, 31337];
 
 test('같은 코드는 같은 길, 다른 코드는 다른 길', () => {
@@ -69,29 +69,53 @@ test('오른쪽으로 꺾으면 오른쪽으로 돌고, 어떤 조작에도 값�
     let r = 1;
     for (let i = 0; i < 20000; i++) {
       r = (r * 16807) % 2147483647;
-      stepCar(car, { steer: (r % 3) - 1, throttle: r % 2, brake: Number(r % 5 === 0), handbrake: r % 7 === 0 }, flat, hasAssist, 1 / 240);
+      stepCar(car, { steer: (r % 3) - 1, throttle: r % 2, brake: Number(r % 5 === 0) }, flat, hasAssist, 1 / 240);
     }
     for (const v of Object.values(car)) assert.ok(Number.isFinite(v));
     assert.ok(Math.hypot(car.vx, car.vy) < 70);
   }
 });
 
-test('키보드로 가속과 핸들을 끝까지 눌러도, 보조가 켜져 있으면 뒤가 흐르되 돌아 버리지 않는다', () => {
-  const slide = (kmh: number, hasAssist: boolean) => {
-    const car = createCar(0, 0, 0);
-    car.vx = kmh / 3.6;
-    car.gear = 2;
-    let most = 0;
-    for (let i = 0; i < 480; i++) {
-      stepCar(car, { ...idle, steer: 1, throttle: 1 }, flat, hasAssist, 1 / 240);
-      most = Math.max(most, Math.abs(Math.atan2(car.vy, car.vx)) * (180 / Math.PI));
-    }
-    return most;
-  };
+/** 키를 [언제부터(초), 핸들, 가속] 차례로 눌렀을 때, 1/240초마다의 미끄럼각(도). 오른쪽 굽이에서 뒤가 바깥으로 흐르면 + */
+function slideBy(kmh: number, hasAssist: boolean, seconds: number, keys: [number, number, number][]): number[] {
+  const car = createCar(0, 0, 0);
+  car.vx = kmh / 3.6;
+  car.gear = 1;
+  return Array.from({ length: seconds * 240 }, (_, i) => {
+    const [, steer, throttle] = keys.findLast(([from]) => i / 240 >= from)!;
+    stepCar(car, { ...idle, steer, throttle }, flat, hasAssist, 1 / 240);
+    return -Math.atan2(car.vy, car.vx) * (180 / Math.PI);
+  });
+}
+
+test('밟고 꺾기만 해도 드리프트하고, 보조가 켜져 있으면 돌아 버리지 않는다', () => {
   for (const kmh of [40, 60, 80]) {
-    const helped = slide(kmh, true);
-    assert.ok(helped > 12 && helped < 25, `${kmh} km/h ${helped}`);
-    assert.ok(slide(kmh, false) > helped + 10);
+    const held = slideBy(kmh, true, 6, [[0, 1, 1]]), most = Math.max(...held);
+    assert.ok(held[1.5 * 240] > 18, `${kmh} km/h 1.5초 뒤 ${held[1.5 * 240]}`);
+    assert.ok(most > 28 && most < 48, `${kmh} km/h 가장 클 때 ${most}`);
+  }
+  assert.ok(Math.max(...slideBy(60, false, 6, [[0, 1, 1]])) > 60);
+});
+
+test('톡 누르거나 가속을 떼고 꺾으면 뒤가 크게 흐르지 않는다', () => {
+  for (const kmh of [40, 60, 80]) {
+    const tap = Math.max(...slideBy(kmh, true, 3, [[0, 1, 1], [0.2, 0, 1]])), coast = Math.max(...slideBy(kmh, true, 3, [[0, 1, 0]]));
+    assert.ok(tap < 7 && coast < 14, `${kmh} km/h 톡 ${tap}, 떼고 ${coast}`);
+  }
+});
+
+test('밟고 있으면 핸들을 놓아도 드리프트가 이어지고, 가속까지 놓으면 붙는다', () => {
+  for (const kmh of [40, 60]) {
+    const kept = slideBy(kmh, true, 3, [[0, 1, 1], [1, 0, 1]]), lifted = slideBy(kmh, true, 3, [[0, 1, 1], [1, 0, 0]]);
+    assert.ok(kept[2.5 * 240] > 12 && Math.max(...kept) < 40, `${kmh} km/h 밟고 ${kept[2.5 * 240]}`);
+    assert.ok(lifted[2.5 * 240] < 4, `${kmh} km/h 떼고 ${lifted[2.5 * 240]}`);
+  }
+});
+
+test('드리프트는 핸들을 반대로 꺾으면 보조가 꺼져 있어도 1초 안에 잡힌다', () => {
+  for (const hasAssist of [true, false]) for (const kmh of [40, 60, 80]) {
+    const angles = slideBy(kmh, hasAssist, 2, [[0, 1, 1], [1, -1, 1]]);
+    assert.ok(angles[240] > 11 && angles[2 * 240 - 1] < 3, `${hasAssist} ${kmh} km/h ${angles[240]} -> ${angles[2 * 240 - 1]}`);
   }
 });
 
@@ -227,7 +251,7 @@ test('사고가 나면 시동이 꺼지고 그 자리에 선다', () => {
   }).find((wild) => wild.outcome?.kind === 'crash');
   assert.ok(drive, '사고가 난 길이 하나는 있어야 해요');
   const { x, z } = drive.car, { time, topSpeed } = drive;
-  for (let i = 0; i < 300; i++) drive.step({ steer: 1, throttle: 1, brake: 0, handbrake: false }, 1 / 60);
+  for (let i = 0; i < 300; i++) drive.step({ steer: 1, throttle: 1, brake: 0 }, 1 / 60);
   assert.ok(drive.speed < 0.01 && drive.car.rpm < 10);
   assert.deepEqual([drive.car.x, drive.car.z, drive.time, drive.topSpeed], [x, z, time, topSpeed]);
 });

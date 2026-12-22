@@ -120,7 +120,7 @@ export class Sound {
     const snow = 1 - p.tunnel;
     set(this.tyre.gain.gain, clamp(v / 28, 0, 1) * (1.35 + deep * 0.7) * lerp(0.6, 1, snow) * (1 - p.ice * 0.75));
     set(this.tyre.filter.frequency, 130 + v * 5 + deep * 160 + p.tunnel * 120);
-    const slip = clamp((Math.max(car.slipRear, car.slipFront * 0.9) - 0.09) * 2, 0, 1) * clamp(v / 9, 0.25 * car.wheelspin, 1);
+    const slip = clamp((Math.max(car.slipRear, car.slipFront * 0.9) - 0.09) * 1.4, 0, 1) * clamp(v / 9, 0.25 * car.wheelspin, 1);
     set(this.slide.gain.gain, slip * (0.55 + deep * 0.25) * (1 - p.ice * 0.6));
     set(this.slide.filter.frequency, lerp(650, 1400, clamp(v / 30, 0, 1)) + p.ice * 900);
     // 서 있어도 히터 바람이 낮게 깔려요.

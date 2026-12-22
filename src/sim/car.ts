@@ -1,4 +1,4 @@
-import { clamp, lerp } from './random.ts';
+import { clamp, lerp, smoothstep } from './random.ts';
 
 /** 뒷바퀴굴림 세단. 앞이 +vx, 오른쪽이 +vy, 오른쪽으로 도는 각속도가 +r. */
 export const CAR = {
@@ -8,7 +8,13 @@ export const CAR = {
 } as const;
 const G = 9.81;
 
-export interface Controls { steer: number; throttle: number; brake: number; handbrake: boolean }
+/**
+ * 드리프트가 기본이에요. 핸들을 끝까지 꺾은 채 밟으면 power, 떼면 coast(rad)까지 흘러요.
+ * 뒤는 from에서 풀리기 시작해 to에서 다 풀려요. pull은 그 각으로 끄는 힘, calm은 빠를수록 도는 기세를 누르는 힘이에요.
+ */
+const SLIDE = { power: 0.72, coast: 0.1, from: 0.04, to: 0.22, pull: 4, calm: 0.25 } as const;
+
+export interface Controls { steer: number; throttle: number; brake: number }
 export interface Surface {
   mu: number;
   /** 깊은 눈이 붙잡는 힘(m/s² 매 m/s) */
@@ -49,14 +55,18 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
 
   // 조향: 손은 천천히 감고, 빠를수록 적게 꺾여요. 앞바퀴는 캐스터 때문에 가는 쪽을 따라가려 해요.
   const target = clamp(input.steer, -1, 1);
-  const quick = Math.abs(target) < Math.abs(car.hand) || target * car.hand < 0 ? 6.5 : 3.6;
+  const quick = Math.abs(target) < Math.abs(car.hand) || target * car.hand < 0 ? 9 : 5;
   car.hand = approach(car.hand, target, quick * dt);
   // 그 속도에서 접지력으로 돌 수 있는 만큼에, 타이어가 가장 잘 버티는 미끄럼각만 더해요.
   const base = CAR.front + CAR.rear;
   const limit = Math.min(0.56, (base * ground.mu * G) / Math.max(speed * speed, 1) + (hasAssist ? 0.13 : 0.19));
   const drift = car.vx > 2 ? Math.atan2(car.vy, car.vx) : 0;
-  const wanted = clamp(car.hand * limit + drift * (hasAssist ? 0.82 : 0.45) * roll, -0.66, 0.66);
-  car.steer = approach(car.steer, wanted, 5 * dt);
+  // 미끄러지는 쪽으로 맞대면, 그 각을 이길 만큼 앞바퀴가 더 꺾여요.
+  const lock = car.hand * drift > 0 ? Math.max(limit, Math.min(0.6, Math.abs(drift) * 0.75 + limit)) : limit;
+  // 밟은 채 핸들만 놓은 정도 0..1. 이때는 펴 주는 도움을 거둬서, 흐르던 각이 그대로 이어져요.
+  const cruise = car.throttle * (1 - Math.abs(car.hand));
+  const wanted = clamp(car.hand * lock + drift * (hasAssist ? lerp(0.82, 0.55, cruise) : 0.45) * roll, -0.75, 0.75);
+  car.steer = approach(car.steer, wanted, 8 * dt);
 
   const weight = CAR.mass * G * ground.load;
   const shift = clamp((CAR.mass * car.ax * CAR.height) / base, -weight * 0.2, weight * 0.2);
@@ -88,10 +98,8 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const clutch = car.shift > 0 ? 0.1 : 1;
   let drive = ((torque(car.rpm) * car.throttle * ratio) / CAR.wheelRadius) * clutch * 0.88;
   if (hasAssist) {
-    // 접지력을 살짝 넘기는 데까지만 허락해요. 크게 미끄러지면 더 줄여요.
-    // 키보드는 가속이 늘 끝까지라, 핸들을 꺾은 만큼 덜어서 뒷바퀴가 옆으로 버틸 힘을 남겨요.
-    const allowed = gripR * (1 - 0.3 * Math.abs(car.hand) * roll) * lerp(0.97, 0.7, clamp((Math.abs(drift) - 0.25) / 0.45, 0, 1));
-    drive = Math.min(drive, allowed);
+    // 접지력을 살짝 넘기는 데까지만 허락해요. 크게 미끄러질수록 덜어서, 드리프트하면 속도가 조금 빠지고 안쪽으로 더 돌아요.
+    drive = Math.min(drive, gripR * lerp(0.97, 0.7, clamp((Math.abs(drift) - 0.15) / 0.4, 0, 1)));
   }
   if (car.gear < 0) drive *= car.vx < -7 ? 0 : -0.8;
   const engineBrake = (1 - car.throttle) * (260 + car.rpm * 0.11) * Math.sign(car.vx) * clamp(Math.abs(car.vx), 0, 1);
@@ -100,7 +108,6 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const brakeForce = stop * ground.mu * weight * 0.93;
   let forceF = -brakeForce * 0.62 * grab;
   let forceR = drive - engineBrake - brakeForce * 0.38 * grab;
-  if (input.handbrake) forceR = -gripR * 0.85 * grab;
   const useF = clamp(Math.abs(forceF) / gripF, 0, 1.4), useR = clamp(Math.abs(forceR) / gripR, 0, 2.2);
   car.wheelspin += (clamp(drive / gripR - 1, 0, 1) - car.wheelspin) * Math.min(1, 9 * dt);
   forceF = clamp(forceF, -gripF, gripF);
@@ -112,9 +119,9 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const slipF = Math.atan2(car.vy + CAR.front * car.r, along) - car.steer * dir * roll;
   const slipR = Math.atan2(car.vy - CAR.rear * car.r, along);
   const sideF = -gripF * lateral(slipF) * Math.sqrt(Math.max(0.2, 1 - Math.min(1, useF) ** 2));
-  const sideR = -gripR * lateral(slipR) * (input.handbrake ? 0.38 : Math.sqrt(Math.max(0.24, 1 - Math.min(1, useR) ** 2 * 0.86)));
+  const sideR = -gripR * lateral(slipR) * Math.sqrt(Math.max(0.24, 1 - Math.min(1, useR) ** 2 * 0.86));
   car.slipFront = Math.abs(slipF) * roll;
-  car.slipRear = Math.abs(slipR) * roll + car.wheelspin * 0.5 + (input.handbrake ? 0.4 * roll : 0);
+  car.slipRear = Math.abs(slipR) * roll + car.wheelspin * 0.5;
 
   const cos = Math.cos(car.steer), sin = Math.sin(car.steer);
   const resist = 0.42 * car.vx * Math.abs(car.vx) + car.vx * (12 + ground.drag * CAR.mass);
@@ -123,12 +130,16 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   car.ax = pushX / CAR.mass;
   car.ay = pushY / CAR.mass;
   let moment = CAR.front * (forceF * sin + sideF * cos) - CAR.rear * sideR;
+  // 돌던 기세는 늘 조금 눌러 줘요. 보조가 켜져 있으면 핸들과 가속이 고른 각까지만 흘러요. 돌아 버리지 않아요.
+  const path = clamp(car.ay / Math.max(speed, 3), -1, 1);
+  let turn = SLIDE.calm * speed * (path - car.r) * (hasAssist ? 1 : 0.4);
   if (hasAssist) {
-    // 손이 원하는 만큼만 돌게 거들어요. 핸드브레이크로 일부러 미끄러뜨릴 때는 놓아줘요.
-    const most = (ground.mu * G) / Math.max(speed, 3);
-    const wantedTurn = clamp((car.vx * car.hand * limit) / base, -most, most);
-    moment += (wantedTurn - car.r) * (input.handbrake ? 400 : 4200) * roll;
+    // 톡 누르면 얌전하고, 버티면 뒤가 풀리면서 확 흘러요.
+    const loose = smoothstep(SLIDE.from, SLIDE.to, -drift * Math.sign(car.hand));
+    const goal = -car.hand * lerp(SLIDE.coast, SLIDE.power, car.throttle * loose) * smoothstep(4, 10, car.vx);
+    turn += SLIDE.pull * (1 - cruise) * (drift - goal);
   }
+  moment += CAR.inertia * turn * roll;
 
   // 서 있을 때는 비탈에서도 마찰로 버텨요.
   const holds = speed < 0.35 && gas < 0.05 && stop < 0.05 && Math.hypot(ground.riseAhead, ground.riseRight) < 0.3;

@@ -112,7 +112,7 @@ export class Hud {
     const { classList } = document.documentElement;
     const [go, back, again] = classList.contains('pad') ? ['RT를 당기면', 'LT를 당기고 있으면 후진 · X는 처음부터', 'X를 누르면']
       : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '오른쪽 위 멈춤 단추에서'] : ['W 또는 ↑ 를 누르면', 'S를 누르고 있으면 후진 · R은 처음부터', 'R을 누르면'];
-    const text = !drive.started ? `${go} 출발해요${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${this.isNew ? '\n표지판 숫자가 작을수록 급한 굽이예요\n빨개지면 브레이크를 밟아요' : mode === 'sprint' && best.trace.length ? '\n내 최고 기록의 차가 함께 달려요' : ''}`
+    const text = !drive.started ? `${go} 출발해요${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${this.isNew ? '\n밟은 채 꺾으면 미끄러지고, 반대로 꺾으면 잡혀요\n표지판이 빨개지면 브레이크를 밟아요' : mode === 'sprint' && best.trace.length ? '\n내 최고 기록의 차가 함께 달려요' : ''}`
       : this.stuck <= 1.6 ? '' : Math.abs(drive.spot.lat) > TOO_DEEP ? `숲에 깊이 빠졌어요\n${again} 처음부터 달려요` : back;
     if (this.hint.textContent !== text) this.hint.textContent = text;
     this.hint.hidden = !text;
