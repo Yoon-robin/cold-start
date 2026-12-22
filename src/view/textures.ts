@@ -30,7 +30,7 @@ function noise2(x: number, y: number, seed: number, period: number): number {
 interface Relief { size: number; height: (u: number, v: number) => number; color: (u: number, v: number, h: number) => [number, number, number, number]; strength: number }
 
 /** 높이 함수 하나에서 색(알파는 거칠기)과 법선을 같이 구워요. 가장자리가 이어져요. */
-function bake({ size, height, color, strength }: Relief): { map: THREE.DataTexture; normalMap: THREE.DataTexture } {
+function bake({ size, height, color, strength }: Relief, alpha: (h: number) => number = () => 1): { map: THREE.DataTexture; normalMap: THREE.DataTexture } {
   const heights = new Float32Array(size * size);
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) heights[j * size + i] = height(i / size, j / size);
   const colors = new Uint8Array(size * size * 4), normals = new Uint8Array(size * size * 4);
@@ -41,7 +41,7 @@ function bake({ size, height, color, strength }: Relief): { map: THREE.DataTextu
     for (let n = 0; n < 4; n++) colors[o + n] = clamp(c[n], 0, 1) * 255;
     const dx = (at(i - 1, j) - at(i + 1, j)) * strength, dy = (at(i, j - 1) - at(i, j + 1)) * strength;
     const l = 1 / Math.hypot(dx, dy, 1);
-    normals.set([(dx * l * 0.5 + 0.5) * 255, (dy * l * 0.5 + 0.5) * 255, (l * 0.5 + 0.5) * 255, 255], o);
+    normals.set([(dx * l * 0.5 + 0.5) * 255, (dy * l * 0.5 + 0.5) * 255, (l * 0.5 + 0.5) * 255, alpha(at(i, j)) * 255], o);
   }
   const finish = (data: Uint8Array, isColor: boolean) => {
     const t = new THREE.DataTexture(data, size, size);
@@ -100,97 +100,23 @@ export function bakeSnow(size: number) {
   });
 }
 
-/** 전나무 가지 한 장. 위쪽에 눈이 얹혀 있어요. */
-export function paintBough(): THREE.CanvasTexture {
-  return paint(512, 512, (g) => {
-    const rng = createRng(12);
-    const twigs: [number, number, number, number][] = [];
-    for (let i = 0; i < 26; i++) {
-      const t = i / 26;
-      const y = 500 - t * 470;
-      const reach = (1 - t) ** 0.8 * 215 + 24;
-      for (const side of [-1, 1]) twigs.push([256, y, 256 + side * reach * (0.8 + rng() * 0.3), y - reach * (0.42 + rng() * 0.2)]);
+/** 크고 작은 눈덩이가 겹친 모습. RG는 법선, A는 높이예요. 가장자리가 이어져요. */
+export function bakeClumps(size: number): THREE.DataTexture {
+  const rng = createRng(31), heights = new Float32Array(size * size);
+  for (let n = 0; n < 2600; n++) {
+    const r = 2 + 26 * rng() ** 5, x = rng() * size, y = rng() * size, flat = 0.55 + rng() * 0.45, squash = 0.7 + rng() * 0.6;
+    for (let j = Math.floor(y - r); j <= y + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) {
+      const d = 1 - ((i - x) ** 2 * squash + (j - y) ** 2 / squash) / (r * r);
+      if (d <= 0) continue;
+      const at = ((j + size) % size) * size + ((i + size) % size);
+      heights[at] = Math.max(heights[at], Math.sqrt(d) * r * flat);
     }
-    g.lineCap = 'round';
-    g.strokeStyle = '#2b211a';
-    g.lineWidth = 9;
-    g.beginPath(); g.moveTo(256, 512); g.lineTo(256, 30); g.stroke();
-    const needles = (x0: number, y0: number, x1: number, y1: number, length: number, tones: string[], density: number) => {
-      const n = Math.floor(Math.hypot(x1 - x0, y1 - y0) * density);
-      const turn = Math.atan2(y1 - y0, x1 - x0);
-      for (let i = 0; i < n; i++) {
-        const t = i / n;
-        const x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
-        const a = turn + (rng() < 0.5 ? -1 : 1) * (0.5 + rng() * 0.6);
-        const l = length * (0.7 + rng() * 0.5) * (1 - t * 0.35);
-        g.strokeStyle = tones[Math.floor(rng() * tones.length)];
-        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
-      }
-    };
-    g.lineWidth = 3.2;
-    for (const [x0, y0, x1, y1] of twigs) needles(x0, y0, x1, y1, 25, ['#16241d', '#1d3026', '#26392c', '#101c17'], 0.8);
-    g.lineWidth = 4;
-    for (const [x0, y0, x1, y1] of twigs) {
-      if (rng() < 0.2) continue;
-      const from = 0.2 + rng() * 0.25;
-      needles(x0 + (x1 - x0) * from, y0 + (y1 - y0) * from - 3, x1, y1 - 3, 17, ['#dfe7ee', '#c6d2dd', '#eef3f7', '#a9b8c6'], 0.62);
-    }
-    for (let i = 0; i < 80; i++) {
-      const [x0, y0, x1, y1] = twigs[Math.floor(rng() * twigs.length)];
-      const t = 0.15 + rng() * 0.8;
-      g.fillStyle = rng() < 0.5 ? '#e4ebf1' : '#cfdae4';
-      g.beginPath(); g.ellipse(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - 4, 8 + rng() * 14, 5 + rng() * 6, 0, 0, 7); g.fill();
-    }
-  });
-}
-
-/** 잎이 진 잔가지 */
-export function paintTwigs(): THREE.CanvasTexture {
-  return paint(512, 512, (g) => {
-    const rng = createRng(4);
-    g.lineCap = 'round';
-    const grow = (x: number, y: number, a: number, length: number, width: number, depth: number): void => {
-      const x1 = x + Math.cos(a) * length, y1 = y + Math.sin(a) * length;
-      g.strokeStyle = width > 5 ? '#8d8580' : '#4a3f3a';
-      g.lineWidth = Math.max(2, width);
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x1, y1); g.stroke();
-      if (depth && Math.abs(Math.cos(a)) > 0.25) {
-        g.strokeStyle = '#dbe4ec';
-        g.lineWidth = Math.max(1.6, width * 0.6);
-        g.beginPath(); g.moveTo(x, y - width * 0.5); g.lineTo(x1, y1 - width * 0.5); g.stroke();
-      }
-      if (!depth) return;
-      const n = depth > 3 ? 3 : 2;
-      for (let i = 0; i < n; i++) grow(x1, y1, a + (rng() - 0.5) * 1.35, length * (0.66 + rng() * 0.2), width * 0.62, depth - 1);
-    };
-    grow(256, 512, -Math.PI / 2, 120, 11, 6);
-  });
-}
-
-export function paintBark(isBirch: boolean): THREE.CanvasTexture {
-  const texture = paint(128, 512, (g) => {
-    const rng = createRng(isBirch ? 8 : 9);
-    g.fillStyle = isBirch ? '#d6d3cb' : '#4a3a2f';
-    g.fillRect(0, 0, 128, 512);
-    for (let i = 0; i < (isBirch ? 150 : 700); i++) {
-      const x = rng() * 128, y = rng() * 512;
-      if (isBirch) {
-        g.fillStyle = rng() < 0.3 ? '#1f1c1b' : `rgba(70,62,58,${0.2 + rng() * 0.5})`;
-        g.fillRect(x, y, 5 + rng() * 38, 1 + rng() * (rng() < 0.15 ? 9 : 3));
-      } else {
-        g.fillStyle = ['#2d221b', '#5d4a3c', '#392b22', '#6a5748'][Math.floor(rng() * 4)];
-        g.fillRect(x, y, 2 + rng() * 5, 12 + rng() * 44);
-      }
-    }
-    // 바람 맞은 쪽에 붙은 눈
-    const snow = g.createLinearGradient(0, 0, 60, 0);
-    snow.addColorStop(0, 'rgba(228,236,243,.85)');
-    snow.addColorStop(1, 'rgba(228,236,243,0)');
-    g.fillStyle = snow;
-    g.fillRect(0, 0, 60, 512);
-  });
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  return texture;
+  }
+  return bake({
+    size, strength: 1,
+    height: (u, v) => heights[Math.round(v * size) * size + Math.round(u * size)] * 0.42 + fbm(u, v, 24, 70, 4) * 2.4,
+    color: () => [0, 0, 0, 0],
+  }, (h) => clamp(0.32 + h / 13, 0, 1)).normalMap;
 }
 
 /** 할로겐 하향등 무늬: 위는 어둡게 잘리고, 가운데 아래가 가장 밝아요. */
@@ -205,9 +131,9 @@ export function paintBeam(): THREE.CanvasTexture {
       const cut = 0.05 + Math.max(0, x) * 0.16;
       const below = cut - y;
       const upper = smoothstep(-0.07, 0.045, below);
-      const fall = Math.exp(-Math.max(0, below) * 17) + 0.002;
+      const fall = Math.exp(-Math.max(0, below) * 9.5) + 0.002;
       // 차 바로 앞으로 떨어지는 빛은 거두어요. 보닛 시점에서 눈이 하얗게 타요.
-      const near = Math.exp(-Math.max(0, below - 0.09) * 13);
+      const near = Math.exp(-Math.max(0, below - 0.13) * 9);
       const streak = 1 + 0.07 * softNoise(x * 24, y * 5, 3);
       const light = (upper * fall * (spots * 0.72 + wide * 0.34) + wide * 0.13 * near * smoothstep(0.95, 0, Math.abs(y - 0.1))) * streak * smoothstep(1, 0.75, Math.hypot(x, y));
       const v = clamp(light, 0, 1) ** (1 / 2.2) * 255;

@@ -4,26 +4,39 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
-// 빠를수록 화면 바깥이 흘러요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
+/** 셔터가 열려 있는 시간(초). 길수록 빠를 때 더 흘러요. */
+const SHUTTER = 1 / 75;
+
+// 점마다 지난 프레임에 어디 있었는지 깊이로 되짚어, 셔터가 열린 동안 움직인 만큼 흐리게 해요.
+// 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
 const Rush = {
-  uniforms: { tDiffuse: { value: null }, uSpeed: { value: 0 }, uTurn: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uOpen: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uSpeed, uTurn; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack; uniform float uOpen; varying vec2 vUv;
     void main() {
       vec4 own = texture2D(tDiffuse, vUv);
-      vec2 c = vUv - .5;
-      vec2 flow = c * dot(c, c) * uSpeed + vec2(uTurn, 0.);
+      highp vec4 was = uBack * vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.);
+      vec2 flow = (vUv - (was.xy / was.w * .5 + .5)) * uOpen;
+      flow *= min(1., .05 / max(length(flow), 1e-5));
       vec4 sum = vec4(own.rgb, 1.) * .001;
       // 표본 사이가 줄무늬로 보이지 않게 점마다 조금씩 어긋나게 찍어요.
-      float shift = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5;
-      for (float i = -4.; i <= 4.; i++) {
-        vec4 s = texture2D(tDiffuse, vUv + flow * (i + shift) / 9.);
+      float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
+      for (float i = -3.; i <= 3.; i++) {
+        vec4 s = texture2D(tDiffuse, vUv + flow * (i + shift) / 7.);
         sum += vec4(s.rgb, 1.) * smoothstep(.4, .9, s.a);
       }
       gl_FragColor = vec4(mix(own.rgb, sum.rgb / sum.a, smoothstep(.4, .9, own.a)), 1.);
     }`,
 };
+
+/** 앞 단계가 그린 깊이를 함께 받는 단계 */
+class RushPass extends ShaderPass {
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, dt: number, isMasked: boolean): void {
+    this.uniforms.tDepth.value = readBuffer.depthTexture;
+    super.render(renderer, writeBuffer, readBuffer, dt, isMasked);
+  }
+}
 
 const Grade = {
   uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFade: { value: 1 }, uLens: { value: 1 } },
@@ -53,10 +66,14 @@ export class Post {
   readonly composer: EffectComposer;
   private readonly grade: ShaderPass;
   private readonly bloom: UnrealBloomPass;
-  private readonly rush = new ShaderPass(Rush);
+  private readonly rush = new RushPass(Rush);
+  private readonly camera: THREE.Camera;
+  /** 지난 프레임의 시점(세계 → 화면) */
+  private readonly before = new THREE.Matrix4();
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples: number) {
-    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
+    this.camera = camera;
+    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, depthTexture: new THREE.DepthTexture(4, 4) });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
     this.composer.addPass(this.rush);
@@ -72,15 +89,19 @@ export class Post {
   }
 
   /** 렌즈 느낌(흐름, 부풂)을 켜고 꺼요. */
-  setLens(isOn: boolean, hasRush: boolean): void {
+  setLens(isOn: boolean): void {
     this.grade.uniforms.uLens.value = Number(isOn);
-    this.rush.enabled = isOn && hasRush;
+    this.rush.enabled = isOn;
   }
 
-  /** speed는 m/s, turn은 도는 빠르기(rad/s) */
-  render(dt: number, fade: number, speed: number, turn: number): void {
-    this.rush.uniforms.uSpeed.value = speed * 0.013;
-    this.rush.uniforms.uTurn.value = turn * 0.011;
+  render(dt: number, fade: number): void {
+    const { camera, before } = this;
+    camera.updateMatrixWorld();
+    const now = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorld.clone().invert());
+    this.rush.uniforms.uBack.value.copy(now).invert().premultiply(before);
+    before.copy(now);
+    // 순간 이동한 프레임이나 오래 멈춘 뒤에는 흐름이 뜻이 없어요. 셰이더가 길이를 막아 줘요.
+    this.rush.uniforms.uOpen.value = SHUTTER / Math.max(dt, 0.004);
     this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 10;
     this.grade.uniforms.uFade.value = fade;
     this.composer.render(dt);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { noise2, smoothstep } from '../sim/random.ts';
 import type { Road } from '../sim/road.ts';
-import { bakeSnow } from './textures.ts';
+import { createSlope } from './snow.ts';
 
 const SIZE = 48;
 
@@ -15,9 +15,7 @@ export class Terrain {
 
   constructor(radius: number) {
     this.radius = radius;
-    const { map, normalMap } = bakeSnow(512);
-    this.material = new THREE.MeshStandardMaterial({ map, normalMap, vertexColors: true, roughness: 0.94 });
-    this.material.normalScale.set(0.5, 0.5);
+    this.material = createSlope();
   }
 
   /** 다른 길로 갈아타요. 질감은 그대로 써요. */
@@ -64,7 +62,7 @@ export class Terrain {
       const at = (Math.floor(i / (cells + 1)) + 1) * row + (i % (cells + 1)) + 1;
       const { y, gap, tunnel } = spots[at];
       // 길 메시 아래에서는 땅을 낮춰 비집고 올라오지 않게 해요. 터널은 벽에서 한 칸 떨어진 데까지 깊이 낮춰요.
-      p.setY(i, y - 0.9 * (1 - smoothstep(5.2, 8.6, gap)) - tunnel * 7 * (1 - smoothstep(8.5, 10.5, gap)));
+      p.setY(i, y - 0.9 * (1 - smoothstep(5.2, 7.9, gap)) - tunnel * 7 * (1 - smoothstep(8.5, 10.5, gap)));
       const gx = (spots[at + 1].y - spots[at - 1].y) / (2 * step), gz = (spots[at + row].y - spots[at - row].y) / (2 * step);
       const l = 1 / Math.hypot(gx, 1, gz);
       n.setXYZ(i, -gx * l, l, -gz * l);

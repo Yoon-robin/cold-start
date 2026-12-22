@@ -1,0 +1,226 @@
+import { hash, noise1 } from '../sim/random.ts';
+import { TUNNEL_LAMP_GAP, TUNNEL_WALL, type Road, type Sample } from '../sim/road.ts';
+import { frame, frost, iron, mound, rubber, sides, steel, type Frame, type Parts } from './fixtures.ts';
+import { font } from './roadPaint.ts';
+import { paint } from './textures.ts';
+
+const wall = TUNNEL_WALL;
+const spring = 2.7, rise = 3.2, segments = 24;
+
+function arch(i: number, width = 0) {
+  const angle = Math.PI * i / segments;
+  return [-Math.cos(angle) * (wall + width), spring + Math.sin(angle) * (rise + width)];
+}
+const profile = [
+  [-wall, -0.3], [-wall, 0.18], [-wall, 2.44],
+  ...Array.from({ length: segments + 1 }, (_, i) => arch(i)),
+  [wall, 2.44], [wall, 0.18], [wall, -0.3],
+];
+const distance = [0];
+for (let i = 1; i < profile.length; i++) {
+  const [x, y] = profile[i - 1];
+  distance.push(distance[i - 1] + Math.hypot(x - profile[i][0], y - profile[i][1]));
+}
+
+function lining(parts: Parts, rows: Sample[]) {
+  const { tunnel, concrete, metal, snow } = parts;
+  for (let j = 0; j < rows.length; j++) {
+    const p = rows[j], f = frame(p);
+    const light = 0.84 + 0.12 * noise1(p.s / 5, 93);
+    for (let i = 0; i < profile.length; i++) {
+      const [x, y] = profile[i], k = tunnel.size, n = profile.length;
+      tunnel.vertex(f(x, y), y > 2.5 ? 0xb1b2b2 : 0xe4e5de, p.s / TUNNEL_LAMP_GAP, distance[i] / distance[n - 1], light);
+      if (j && i) tunnel.join(k - n - 1, k - 1, k, k - n);
+    }
+    if (!j) continue;
+    const q = rows[j - 1], prev = frame(q);
+    for (const side of sides) {
+      const x = (d: number) => side * (wall - d);
+      const curb = [[0.81, -0.12], [0.81, 0.097], [0.767, 0.142], [0, 0.142]];
+      for (let i = 1; i < curb.length; i++) {
+        const [a, b] = curb[i - 1], [c, d] = curb[i];
+        concrete.quad(prev(x(a), b), f(x(a), b), f(x(c), d), prev(x(c), d), i === 2 ? 0xfffbdf : 0xb6aba1, q.s / 4, 0, (p.s - q.s) / 4, (d - b + a - c) / 4);
+      }
+      metal.quad(prev(x(0.23), 2.54), f(x(0.23), 2.54), f(x(0.23), 2.675), prev(x(0.23), 2.675), 0x696761);
+      metal.quad(prev(x(0), 2.54), f(x(0), 2.54), f(x(0.23), 2.54), prev(x(0.23), 2.54), 0x353432);
+      for (const h of [2.78, 2.91]) metal.rod(prev(x(0.075), h), f(x(0.075), h), 0.044, 0x3e3c38, 5);
+      metal.rod(prev(side * 3.38, 4.96), f(side * 3.38, 4.96), 0.049, iron, 5);
+      for (const [a, b, c, d] of [[0, 10.8, 7, 10.45], [7, 10.45, 14, 9.25]]) {
+        snow.quad(prev(side * a, b), prev(side * c, d), f(side * c, d), f(side * a, b), frost);
+      }
+    }
+  }
+}
+
+function fixture(parts: Parts, p: Sample) {
+  for (const side of sides) {
+    const f = frame(p, side * 3.31, 4.877), m = parts.metal;
+    const fit: Frame = (x, y, z) => f(0.885 * x + side * 0.465 * y, 0.885 * y - side * 0.465 * x, z);
+    m.box(fit, iron, 0, 0, 0, 0.395, 0.187, 1.47);
+    m.box(fit, steel, 0, -0.096, 0, 0.373, 0.057, 1.39);
+    m.box(fit, rubber, 0, -0.124, 0, 0.347, 0.023, 1.315);
+    const lamp = hash(p.s, side, 4);
+    const tint = lamp < 0.14 ? 0xc99461 : lamp < 0.55 ? 0xffd193 : 0xffe7b7;
+    for (const z of sides) {
+      parts.lamp.box(fit, tint, 0, -0.15, z * 0.31, 0.271, 0.047, 0.592);
+      m.box(fit, rubber, 0, -0.163, z * 0.563, 0.308, 0.041, 0.026);
+      m.box(fit, iron, 0, 0.113, z * 0.53, 0.072, 0.236, 0.065);
+    }
+  }
+}
+
+function fans(parts: Parts, p: Sample) {
+  const m = parts.metal;
+  for (const side of sides) {
+    const f = frame(p, side * 1.21, 5.063);
+    m.rod(f(0, 0, -1.49), f(0, 0, 1.49), 0.455, 0x9d9c94, 18);
+    for (const z of sides) {
+      m.rod(f(0, 0, z * 1.44), f(0, 0, z * 1.612), 0.46, steel, 18, 0.531);
+      m.rod(f(0, 0, z * 1.612), f(0, 0, z * 1.594), 0.532, 0xb2afa5, 18, 0.473);
+      m.rod(f(0, 0, z * 1.595), f(0, 0, z * 1.33), 0.475, 0x292b29, 18, 0.4);
+      parts.fence.disc(f(0, 0, z * 1.604), f(0, 0, z * 2), 0.476, 0xffffff, 18, 1, 0, 0, 1.58);
+      m.disc(f(0, 0, z * 1.345), f(0, 0, z * 2), 0.424, 0x131415, 18);
+      m.rod(f(0, 0, z * 1.361), f(0, 0, z * 1.52), 0.149, iron, 10, 0.114, true);
+      for (let j = 0; j < 9; j++) {
+        const a = j * 2 * Math.PI / 9;
+        const at = (t: number, r: number, d: number) => f(r * Math.cos(t), r * Math.sin(t), z * d);
+        m.quad(at(a, 0.127, 1.41), at(a + 0.27, 0.423, 1.395), at(a + 0.6, 0.425, 1.47), at(a + 0.41, 0.135, 1.48), 0x66645c);
+      }
+      m.box(f, iron, 0, -0.451, z * 0.864, 1.012, 0.063, 0.086);
+      m.rod(f(0, 0, z * 0.827), f(0, 0, z * 0.906), 0.474, iron, 16);
+      for (const x of sides) m.rod(f(x * 0.461, -0.469, z * 0.866), f(x * 0.48, 0.89, z * 0.866), 0.037, iron, 6);
+    }
+  }
+}
+
+function emergency(parts: Parts, p: Sample, phone: boolean) {
+  const side = phone ? 1 : -1;
+  const f = frame(p, side * (wall - 0.278), 2.095, p.psi + side * 0.66);
+  const { metal, sign } = parts;
+  metal.box(f, 0x2a342f, 0, 0, -0.07, 0.659, 0.697, 0.156);
+  sign.quad(f(-0.306, -0.32, 0.01), f(0.306, -0.32, 0.01), f(0.306, 0.32, 0.01), f(-0.306, 0.32, 0.01), 0xffffff, phone ? 0.002 : 0.252, 0.003, 0.246, 0.493);
+  metal.box(f, iron, 0, 0.408, -0.1, 0.067, 0.193, 0.078);
+  if (phone) {
+    const box = frame(p, wall + 0.104, 0.865, p.psi + Math.PI * 0.5);
+    metal.box(box, 0x962b1c, 0, 0, 0, 0.857, 1.234, 0.234);
+    metal.box(box, 0x441c17, 0, 0.141, 0.126, 0.715, 0.728, 0.039);
+    metal.box(box, 0x953425, 0, 0.14, 0.149, 0.665, 0.678, 0.035);
+    metal.box(box, steel, -0.227, 0.16, 0.179, 0.041, 0.18, 0.042);
+    parts.lamp.disc(box(0.199, 0.367, 0.176), box(0.199, 0.367, 1), 0.041, 0xea3016, 8);
+  }
+}
+
+export function interior(parts: Parts, road: Road, a: number, b: number, start: number) {
+  const rows = [road.at(a)];
+  for (let s = Math.floor(a / 2) * 2 + 2; s < b; s += 2) rows.push(road.at(s));
+  rows.push(road.at(b));
+  lining(parts, rows);
+  for (let s = Math.ceil(a / 4) * 4; s < b; s += 4) {
+    const p = road.at(s), f = frame(p);
+    for (const side of sides) {
+      const x = side * (wall - 0.135);
+      parts.metal.box(f, iron, x, 2.505, 0, 0.307, 0.058, 0.061);
+      parts.metal.box(f, steel, side * (wall - 0.126), 2.76, 0, 0.048, 0.452, 0.051);
+      parts.metal.box(f, iron, side * (wall - 0.4), 0.143, 0, 0.738, 0.009, 0.022);
+      if (s % 24 === 0) {
+        parts.metal.box(f, iron, x, 2.63, 0, 0.341, 0.368, 0.492);
+        parts.metal.box(f, 0x79786e, side * (wall - 0.311), 2.63, 0, 0.043, 0.308, 0.443);
+        parts.metal.rod(f(x, 2.8), f(side * 4.754, 3.329), 0.029, iron, 5);
+      }
+      if (s % 8 === 0) {
+        const left = side * 4.08 - 0.048, right = left + 0.096;
+        parts.sign.quad(f(left, 0.028, 0.056), f(right, 0.028, 0.056),
+          f(right, 0.111, 0.056), f(left, 0.111, 0.056), 0xffad38, 0.8, 0.76, 0.036, 0.06);
+      }
+    }
+    if (s % TUNNEL_LAMP_GAP === 0) fixture(parts, p);
+  }
+  for (let s = start + 42; s < b; s += 112) if (s >= a) fans(parts, road.at(s));
+  for (let s = start + 22; s < b; s += 48) if (s >= a) emergency(parts, road.at(s), (s - start - 22) % 96 === 0);
+}
+
+function rim(parts: Parts, f: Frame) {
+  const { concrete, metal } = parts;
+  for (let i = 0; i < segments; i++) {
+    const a = arch(i), b = arch(i + 1), c = arch(i + 1, 0.69), d = arch(i, 0.69);
+    const color = hash(i, 8, 6) < 0.32 ? 0xc3c1b6 : 0xe9e7e0;
+    const z = 0.392 + hash(i, 94, 2) * 0.024;
+    concrete.quad(f(a[0], a[1], z), f(b[0], b[1], z), f(c[0], c[1], z), f(d[0], d[1], z), color, 0, 0.03, 0.16, 0.18);
+    concrete.quad(f(a[0], a[1], -0.116), f(b[0], b[1], -0.116), f(b[0], b[1], z), f(a[0], a[1], z), 0xbcb9ad, 0, 0, 0.17, 0.14);
+    concrete.quad(f(d[0], d[1]), f(c[0], c[1]), f(c[0], c[1], z), f(d[0], d[1], z), 0xaca79a);
+    metal.rod(f(a[0], a[1], z), f(d[0], d[1], z), 0.013, 0x494439, 4);
+  }
+  for (const side of sides) {
+    for (let i = 0; i < 4; i++) {
+      const y = spring - (i + 1) * 0.79;
+      concrete.box(f, 0xe1ded6, side * (wall + 0.345), y + 0.386, 0.16, 0.69, 0.778, 0.487);
+    }
+    for (let i = 0; i < 8; i++) {
+      const y = i * 0.265 + 0.124, x = side * (wall + 0.35);
+      const a = y - side * 0.155, b = y + side * 0.155;
+      metal.quad(f(x - 0.272, a, 0.417), f(x + 0.272, b, 0.417),
+        f(x + 0.272, b + 0.262, 0.417), f(x - 0.272, a + 0.262, 0.417), i % 2 ? 0x302e27 : 0xfbb126);
+    }
+  }
+}
+
+export function portal(parts: Parts, p: Sample, exit: boolean) {
+  const f = frame(p, 0, 0, p.psi + (exit ? Math.PI : 0));
+  const { concrete, metal, snow } = parts;
+  const top = 9.83;
+  for (let i = 0; i < segments; i++) {
+    const [x, y] = arch(i), [r, t] = arch(i + 1), k = concrete.size;
+    for (const [u, v] of [[x, y], [r, t], [r, top], [x, top]]) concrete.vertex(f(u, v), 0xd0cfc9, u / 6, v / 5);
+    concrete.join(k, k + 1, k + 2, k + 3);
+  }
+  for (const side of sides) {
+    const x = side * wall, r = side * 15;
+    concrete.quad(f(x, -2), f(r, -2), f(r, top), f(x, top), 0xd0cfc9, x / 6, -0.4, (r - x) / 6, (top + 2) / 5);
+    concrete.quad(f(r, -2), f(r, -2, -1.4), f(r, top, -1.4), f(r, top), 0xbbbbb4, 0, 0, 0.24, 2.4);
+    concrete.box(f, 0xaaaaa8, side * 8.4, 4.4, 0.15, 0.71, 10.7, 0.507);
+    concrete.box(f, 0xcec9bf, side * 8.4, 9.37, 0.216, 1.035, 0.537, 0.648);
+    const xPipe = side * 8.01;
+    metal.rod(f(xPipe, -1, 0.287), f(xPipe, 9.454, 0.287), 0.095, 0x605f59, 8);
+    for (let y = 0.66; y < 9.4; y += 1.66) metal.rod(f(xPipe, y, 0.287), f(xPipe, y + 0.089, 0.287), 0.123, steel, 8);
+    mound(snow, f, side * 7.3, 0.153, 0.53, 2.365, 0.576, 1.38, frost, 13);
+  }
+  rim(parts, f);
+  concrete.box(f, 0xb9b8ad, 0, 9.617, -0.076, 30.17, 0.429, 1.488);
+  metal.box(f, 0x48433b, 0, 9.337, 0.214, 30, 0.087, 0.41);
+  // 갓돌을 따라 눈이 이어지고 물이 고인 곳에만 고드름이 뭉쳐요.
+  for (let i = 0; i <= 90; i++) {
+    const x = i / 3 - 15, h = 0.21 + 0.1 * noise1(x * 0.64, 71) + 0.053 * noise1(x * 2, 42);
+    const edge = 0.721 + 0.072 * noise1(x * 1.4, 13);
+    const k = snow.size;
+    snow.vertex(f(x, 9.756, edge), 0xb7bbc3);
+    snow.vertex(f(x, 9.824 + h * 0.65, edge - 0.028), frost);
+    snow.vertex(f(x, 9.84 + h, 0.246), frost);
+    snow.vertex(f(x, 9.95, -0.824), frost);
+    if (i) for (let j = k; j < k + 3; j++) snow.join(j - 4, j, j + 1, j - 3);
+  }
+  for (let i = 0; i < 60; i++) {
+    if (hash(i, 22, 23) > 0.37) continue;
+    const x = i * 0.5 - 14.89, length = 0.24 + 0.44 * hash(i, 4, 9);
+    const count = 2 + Math.floor(hash(i, 8, 9) * 6);
+    for (let j = 0; j < count; j++) {
+      const u = x + j * 0.05 + hash(i, j, 18) * 0.029, z = 0.611 + 0.044 * hash(i, j, 71);
+      const l = hash(i, j, 55) * length + 0.057;
+      snow.rod(f(u, 9.48, z), f(u + 0.009, 9.48 - l, z), 0.012 + l * 0.031, 0xbdd0d7, 4, 0.001);
+    }
+  }
+  metal.box(f, 0x433b31, 0, 7.655, 0.123, 6.43, 1.173, 0.285);
+  metal.box(f, 0xb0986a, 0, 7.655, 0.274, 6.299, 1.087, 0.073);
+  mound(snow, f, -0.42, 8.226, 0.187, 2.81, 0.145, 0.238);
+  return f;
+}
+
+export function nameplate(length: number) {
+  return paint(1024, 160, g => {
+    g.fillStyle = '#262a27'; g.fillRect(0, 0, 1024, 160);
+    g.strokeStyle = '#9e8864'; g.lineWidth = 3; g.strokeRect(5, 5, 1014, 150);
+    g.textBaseline = 'middle'; g.font = font(102); g.textAlign = 'center';
+    g.fillStyle = '#e9d5a3';
+    [...'옛길터널'].forEach((letter, i) => g.fillText(letter, 125 + i * 144, 87));
+    g.font = font(43); g.fillText(`연장 ${Math.round(length)}m`, 822, 92);
+  });
+}

@@ -21,6 +21,28 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
     }
   #endif`);
 
+// 눈밭은 빛을 거의 다 되비춰요. 전조등과 가로등이 비춘 눈이 둘레를 아래에서 은은하게 밝혀요.
+const LIGHTS = '#if defined( RE_IndirectDiffuse )';
+if (!THREE.ShaderChunk.lights_fragment_maps.includes(LIGHTS)) throw new Error('three.js의 조명 셰이더가 바뀌었어요');
+THREE.ShaderChunk.lights_fragment_maps = THREE.ShaderChunk.lights_fragment_maps.replace(LIGHTS, /* glsl */ `${LIGHTS}
+  #if defined( STANDARD )
+    float under = .5 - .5 * dot(geometryNormal, (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
+    #ifdef INDOORS
+      under *= .1;
+    #endif
+    #if NUM_SPOT_LIGHTS > 0
+      vec3 lit = spotLights[0].position - spotLights[0].direction * 13. - geometryPosition;
+      irradiance += spotLights[0].color * under * .0011 / (1. + dot(lit, lit) * .012);
+    #endif
+    #if NUM_POINT_LIGHTS > 0
+      for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+        if (pointLights[i].distance < ${LAMP_REACH.toFixed(1)}) continue;
+        vec3 foot = pointLights[i].position - (viewMatrix * vec4(0., 6.7, 0., 0.)).xyz - geometryPosition;
+        irradiance += pointLights[i].color * under * .016 / (1. + dot(foot, foot) * .02);
+      }
+    #endif
+  #endif`);
+
 /** 안개 번짐이 하늘에도 보이도록 하늘 자리에 세우는 검은 막 */
 export function createSky(): THREE.Mesh {
   const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 24, 12), new THREE.MeshStandardMaterial({ color: 0, roughness: 1, side: THREE.BackSide, depthWrite: false }));

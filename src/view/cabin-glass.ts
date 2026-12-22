@@ -1,0 +1,178 @@
+import * as THREE from 'three';
+import { createRng } from '../sim/random.ts';
+import type { Finishes } from './cabin-finish.ts';
+import { batch, dial, group, pad, part, range, skin, tube, type Point } from './cabin-parts.ts';
+import { paint } from './textures.ts';
+
+const PIVOTS = [-269, 218];
+const BASE = 900, RISE = 540, RUN = 678, PIVOT_Y = 886;
+const TILT = Math.atan2(RUN, RISE);
+const SPAN = Math.hypot(RISE, RUN);
+const OFFSET = (BASE - PIVOT_Y) / Math.cos(TILT);
+const PARK = 0.041;
+const ARC = 2.45;
+const LENGTH = 556;
+
+export function wipers(parent: THREE.Group, m: Finishes) {
+  return PIVOTS.map(x => {
+    const arm = group(parent, x, PIVOT_Y, -1032, TILT);
+    const blade = group(arm);
+    part(blade, m.trim, dial([[16, -28], [16, -21], [12, -18], [12, -12], [19, -10], [20, -3], [15, 2], [0, 2]], 16), 0x292c2e);
+    part(blade, m.trim, pad(103, 19, 14, 8, 3).translate(45, 0, -24), 0x191a1c);
+    part(blade, m.trim, new THREE.CylinderGeometry(6, 6, 22, 10).translate(89, 0, -24), 0x454749);
+    part(blade, m.trim, tube([[90, 0, -24], [125, -3, -31], [271, -4, -37], [297, -1, -35], [320, 0, -29]], 4.3, 6, 7), 0x2c3033);
+    part(blade, m.trim, pad(39, 12, 18, 4, 2).translate(318, 0, -23), 0x222527);
+    for (const x of [158, 318, 478]) {
+      const width = x === 318 ? 238 : 150;
+      const h = x === 318 ? 24 : 15;
+      const bridge = skin(range(8).map(t => {
+        const z = -9 - (h - 9) * (1 - (t * 2 - 1) ** 2);
+        return [[-3, 0], [-3, -4], [3, -4], [3, 0]].map(([y, d]): Point => [x + (t - 0.5) * width, y, z + d]);
+      }), true);
+      part(blade, m.trim, bridge, 0x333639);
+      for (const s of [-1, 1]) part(blade, m.trim, new THREE.BoxGeometry(8, 9, 7).translate(x + s * width / 2, 0, -10), 0x232529);
+    }
+    part(blade, m.trim, pad(LENGTH - 80, 7, 5, 2).translate(318, 0, -7), 0x18191a);
+    part(blade, m.trim, new THREE.BoxGeometry(LENGTH - 80, 2, 5).translate(318, 0, -3), 0x090a0b);
+    batch(blade);
+    return blade;
+  });
+}
+
+export const wiperAngle = (sweep: number) => PARK + sweep * ARC;
+
+export function bonnet(body: THREE.Group, m: Finishes) {
+  const rand = createRng(81);
+  const height = (x: number, t: number) => {
+    const v = Math.abs(x) / 800;
+    const ridge = Math.exp(-(((v - 0.51 - t * 0.12) * 11) ** 2));
+    const line = Math.exp(-(((v - 0.78) * 19) ** 2));
+    return 868 - 35 * v ** 2 - 49 * v ** 6 + 13 * ridge + 6 * line - 45 * t - 101 * t ** 5;
+  };
+  const paintwork = skin(range(68).map(u => {
+    const x = (u - 0.5) * 1620;
+    return range(15).map((t): Point => [x, height(x, t), -996 - t * 1170]);
+  }));
+  part(body, m.enamel, paintwork, 0x374f63);
+  part(body, m.enamel, pad(1620, 72, 112, 30, 8).translate(0, 848, -989), 0x171c21);
+  for (const s of [-1, 1]) {
+    const ridge = range(18).map((t): Point => [s * 648, height(648, t) + 0.4, -996 - 1170 * t]);
+    part(body, m.enamel, tube(ridge, 2.3, 5), 0x0b1016);
+    const snow = skin(range(57).map(t => {
+      const x = 590 + Math.sin(t * 13) * 28 + 22 * (rand() - 0.5);
+      const depth = 8 + 8 * Math.sin(11 * t + 1) + rand() * 9;
+      return [0, 0.08, 0.23, 0.47, 0.66, 0.89, 1].map((u): Point => {
+        const at = x + (800 - x) * u;
+        return [s * at, height(at, t) + Math.sin(u * Math.PI) * depth - 2, -996 - 1170 * t];
+      });
+    }));
+    part(body, m.snow, snow, 0xabbcc9);
+  }
+  for (const x of [-350, 350]) part(body, m.enamel, pad(29, 13, 24, 5, 3).translate(x, height(x, 0.22) + 3, -1254), 0x17181b);
+  const bank = skin(range(100).map(t => {
+    const x = 1580 * (t - 0.5), h = 9 + Math.sin(t * 17) * 3 + rand() * 4 + 26 * (x / 800) ** 6;
+    return [[-1000, 873], [-1033, 880 + h], [-1054, 877 + h * 0.91], [-1083 - rand() * 29, 857], [-1153, 823]].map(([z, y]): Point => [x, y, z]);
+  }));
+  part(body, m.snow, bank, 0xaebfcb);
+}
+
+function film() {
+  const rand = createRng(371);
+  return paint(1024, 512, g => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 512);
+    // 한 장의 적색 채널에는 닦인 자국, 녹색에는 먼지, 청색에는 비친 대시보드를 담아요.
+    g.globalCompositeOperation = 'lighter';
+    for (const x of PIVOTS) for (let i = 0; i < 210; i++) {
+      const a = 0.04 + rand() * 1.4;
+      g.beginPath();
+      const r = 80 + rand() * (LENGTH - 80);
+      g.ellipse((x + 800) * 0.64, 512 * (1 + OFFSET / SPAN), r * 0.64, r * 512 / SPAN, 0, -a - rand() * 1.1, -a);
+      g.strokeStyle = 'rgba(255,0,0,' + (0.03 + 0.31 * rand() ** 4) + ')';
+      g.lineWidth = rand() * 1.7 + 0.45;
+      g.stroke();
+    }
+    for (let i = 0; i < 4500; i++) {
+      g.fillStyle = 'rgba(0,255,0,'+(0.1 + rand() * 0.75)+')';
+      g.fillRect(rand() * 1024, rand() * 512, 0.5 + rand(), 0.4 + rand());
+    }
+    const glow = g.createLinearGradient(0, 324, 0, 512);
+    glow.addColorStop(0,'#000'); glow.addColorStop(0.55,'#000039'); glow.addColorStop(1,'#000075');
+    g.fillStyle = glow;
+    g.beginPath(); g.moveTo(0, 512); g.lineTo(0, 437); g.lineTo(110, 424);
+    g.bezierCurveTo(177, 352, 365, 359, 425, 423);
+    g.lineTo(1024, 445); g.lineTo(1024, 512); g.closePath(); g.fill();
+    g.strokeStyle = '#00004f'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(118, 431); g.bezierCurveTo(199, 363, 342, 368, 414, 428); g.stroke();
+    for (const x of [119, 612]) for (let i = 0; i < 4; i++) g.fillRect(x, 475 + i * 3, 280, 1);
+  });
+}
+
+export function windscreen(parent: THREE.Group, light: THREE.Color) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.FrontSide,
+    uniforms: {
+      uTime: { value: 0 }, uCycle: { value: 0 }, uWet: { value: 0.3 }, uLight: { value: light }, uFilm: { value: film() },
+      uSpan: { value: SPAN / 1000 }, uOffset: { value: OFFSET / 1000 },
+      uPivot: { value: new THREE.Vector2(...PIVOTS.map(x => x * 0.001)) }, uPark: { value: PARK }, uArc: { value: ARC }, uRadius: { value: LENGTH / 1000 },
+    },
+    vertexShader: `
+      uniform float uSpan, uOffset;
+      varying vec2 vPane;
+      void main() {
+        vPane = vec2(position.x, uv.y * uSpan + uOffset);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime, uCycle, uWet, uArc, uRadius, uPark, uSpan, uOffset;
+      uniform vec3 uLight;
+      uniform vec2 uPivot;
+      uniform sampler2D uFilm;
+      varying vec2 vPane;
+      vec3 hash(vec2 p) {
+        vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
+        q += dot(q, q.yxz + 33.33);
+        return fract((q.xxy + q.yzz) * q.zyx);
+      }
+      float dryFor(vec2 p) {
+        float age = 14.;
+        for (int i = 0; i < 2; i++) {
+          vec2 d = p - vec2(uPivot[i], 0.);
+          float r = length(d), q = (atan(d.y, d.x) - uPark) / uArc;
+          if (r < uRadius && r > .08 && q > 0. && q < 1.) {
+            float up = q * .55, down = .55 + (1. - q) * .55;
+            float since = uCycle > down ? uCycle - down : uCycle > up ? uCycle - up : uCycle + 3. - down;
+            age = min(age, since);
+          }
+        }
+        return age;
+      }
+      void main() {
+        float age = dryFor(vPane), a = 0.;
+        for (float k = 0.; k < 2.; k++) {
+          vec2 g = vPane * (k == 0. ? 46. : 88.);
+          vec3 h = hash(floor(g) + k * 57. + floor(uTime / 15.));
+          float isOn = step(h.z, uWet * age * .055);
+          vec2 d = fract(g) - .25 - h.xy * .5;
+          a += isOn * (1. - smoothstep(.05,.2,length(d * vec2(1., .8 + h.x * .5)))) * (.35 + h.y * .5);
+        }
+        vec2 uv = vec2(vPane.x / 1.6 + .5, (vPane.y - uOffset) / uSpan);
+        vec3 film = texture2D(uFilm, uv).rgb;
+        float side = .8 - .2*uv.y - abs(vPane.x);
+        float edge = min(side, min(uv.y,1.-uv.y)*uSpan);
+        float frost = 1.-smoothstep(.014,.078,edge + (hash(floor(vPane*680.)).x-.5)*.035);
+        float grime = dot(film.rg,vec2(.18,.24)) * (.25+uWet);
+        float reflection = film.b * .18;
+        a = max(a,frost * .38) + grime + reflection;
+        vec2 cell = fract(vPane*157.)-.5;
+        float dots = 1.-smoothstep(.22,.49,length(cell)+smoothstep(.019,.046,edge)*.5);
+        float mask = max(1.-smoothstep(.013,.016,edge),dots*.87);
+        vec3 color = mix(uLight, vec3(.002,.003,.005), mask);
+        gl_FragColor = vec4(color, max(mask,clamp(a,0.,.85)));
+      }`,
+  });
+  const pane = skin([0, 1].map(t => [-1, 1].map((s): Point =>
+    [s * (0.8 - 0.2 * t), (BASE + RISE * t) / 1000, -1 + RUN * t / 1000])));
+  pane.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
+  part(parent, mat, pane).renderOrder = 5;
+  return mat;
+}

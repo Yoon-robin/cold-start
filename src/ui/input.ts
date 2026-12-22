@@ -30,6 +30,8 @@ export class Input {
   private readonly held = new Set<string>();
   private readonly padHeld = new Set<number>();
   private isStickLook = false;
+  /** 눌린 키와 단추를 모두 놓아요. */
+  private release = () => {};
 
   constructor(touch: HTMLElement, stage: HTMLElement) {
     stage.addEventListener('pointerdown', (e) => stage.setPointerCapture(e.pointerId));
@@ -56,30 +58,36 @@ export class Input {
       if (this.onAction(action)) e.preventDefault();
     });
     addEventListener('keyup', (e) => this.held.delete(e.code));
-    addEventListener('blur', () => this.held.clear());
-    for (const group of touch.querySelectorAll<HTMLElement>(':scope > div')) this.follow(group);
+    this.follow(touch);
+    addEventListener('blur', () => this.release());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
   }
 
-  /** 손가락을 떼지 않고 옆 단추로 밀어도, 단추 사이를 눌러도 가장 가까운 단추가 눌려요. */
-  private follow(group: HTMLElement): void {
-    const buttons = [...group.querySelectorAll<HTMLElement>('[data-pedal]')], fingers = new Map<number, HTMLElement>();
-    const refresh = () => {
-      const pressed = new Set(fingers.values());
-      for (const button of buttons) {
-        const id = `touch-${button.dataset.pedal}`, isHeld = pressed.has(button);
-        button.classList.toggle('held', isHeld);
-        if (isHeld) this.held.add(id); else this.held.delete(id);
+  /**
+   * 손가락을 떼지 않고 옆 단추로 밀어도, 단추 사이를 눌러도 가장 가까운 단추가 눌려요.
+   * 아이폰은 통화나 알림이 끼어들면 손가락을 뗐다는 신호를 빠뜨릴 때가 있어요. 누른 손가락을 기억해 두면 단추가 눌린 채 남으니,
+   * 사건이 올 때마다 지금 화면에 닿아 있는 손가락만 보고 새로 정해요.
+   */
+  private follow(touch: HTMLElement): void {
+    const groups = [...touch.querySelectorAll<HTMLElement>(':scope > div')].map((area) => ({ area, buttons: [...area.querySelectorAll<HTMLElement>('[data-pedal]')] }));
+    const press = (fingers: readonly Touch[]) => {
+      for (const { area, buttons } of groups) {
+        const pressed = new Set(fingers.filter((f) => area.contains(f.target as Node)).map((f) => {
+          const distance = (button: HTMLElement) => { const { left, width } = button.getBoundingClientRect(); return Math.abs(left + width / 2 - f.clientX); };
+          return buttons.reduce((a, b) => (distance(b) < distance(a) ? b : a));
+        }));
+        for (const button of buttons) {
+          const id = `touch-${button.dataset.pedal}`, isHeld = pressed.has(button);
+          button.classList.toggle('held', isHeld);
+          if (isHeld) this.held.add(id); else this.held.delete(id);
+        }
       }
     };
-    const track = (e: PointerEvent) => {
-      const distance = (button: HTMLElement) => { const { left, width } = button.getBoundingClientRect(); return Math.abs(left + width / 2 - e.clientX); };
-      fingers.set(e.pointerId, buttons.reduce((a, b) => (distance(b) < distance(a) ? b : a)));
-      refresh();
-    };
-    group.addEventListener('pointerdown', (e) => { e.preventDefault(); group.setPointerCapture(e.pointerId); track(e); });
-    group.addEventListener('pointermove', (e) => { if (fingers.has(e.pointerId)) track(e); });
-    group.addEventListener('lostpointercapture', (e) => { fingers.delete(e.pointerId); refresh(); });
-    group.addEventListener('contextmenu', (e) => e.preventDefault());
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) addEventListener(type, (e) => press([...e.touches]), { capture: true, passive: true });
+    // 빠르게 두 번 눌러도 화면이 커지거나 글자가 골라지지 않게 해요.
+    touch.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+    touch.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.release = () => { this.held.clear(); press([]); };
   }
 
   read(): Controls {

@@ -48,7 +48,8 @@ export class Hud {
   private readonly bar = get('bar');
   private readonly kmh = get('kmh');
   private readonly gear = get('gear');
-  private readonly rev = get<SVGPathElement>('rev');
+  private readonly slide = get('slide');
+  private readonly rev = get('rev');
   private readonly note = get('note');
   private readonly after = get('after');
   private readonly hint = get('hint');
@@ -82,15 +83,17 @@ export class Hud {
     this.lead.textContent = `눈보라 ${Math.max(0, Math.round(drive.lead / 10) * 10)} m 뒤`;
     this.lead.classList.toggle('near', drive.lead < 100);
     this.kmh.textContent = String(Math.round(v * 3.6));
+    this.slide.hidden = drive.slide < 4;
+    if (!this.slide.hidden) this.slide.textContent = `드리프트 ${Math.round(drive.slideAngle * 57.3)}°  ${Math.round(drive.slide)} m`;
     this.gear.textContent = car.gear < 0 ? 'R' : String(car.gear + 1);
-    this.rev.style.strokeDashoffset = String(100 - Math.min(1, car.rpm / 7000) * 100);
-    this.rev.classList.toggle('red', car.rpm > 5900);
+    this.rev.style.setProperty('--rev', Math.min(1, car.rpm / 7000).toFixed(3));
 
     const [next, after] = findNext(drive.road, drive.spot.s, 2);
     if (next !== this.shown) { this.shown = next; this.paint(this.note, next); }
     if (after !== this.shownAfter) { this.shownAfter = after; this.paint(this.after, after); }
     const gap = next.s - drive.spot.s;
-    this.note.querySelector('.gap')!.textContent = `${gap > 5 ? `${Math.round(gap / 5) * 5} m` : '지금'}${next.kind === 'corner' ? ` · ${paceOf(next)} km/h` : ''}`;
+    this.note.querySelector('.gap')!.textContent = gap > 5 ? `${Math.round(gap / 5) * 5} m` : '지금';
+    this.note.querySelector('.pace')!.textContent = next.kind === 'corner' ? `${paceOf(next)} km/h` : '';
     this.note.classList.toggle('fast', isTooFast(next, gap, v));
 
     if (mode === 'sprint' && drive.splits.length > this.splits) {

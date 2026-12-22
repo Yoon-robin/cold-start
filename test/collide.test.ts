@@ -39,9 +39,12 @@ test('터널 입구 옆의 벽은 뚫고 지나갈 수 없다', () => {
     course.road.extend(2500);
     const tunnel = course.road.notes.find((n) => n.kind === 'tunnel')!;
     for (const lat of [-12, -8, 8, 12]) {
-      const fast = placeAt(course, tunnel.s - 5, lat, 20);
+      const fast = placeAt(course, tunnel.s - 5, lat, 30);
       for (let i = 0; i < 240 && !fast.outcome; i++) fast.step(COAST, TICK);
-      assert.equal(fast.outcome?.kind, 'crash', `길 ${seed}, 옆으로 ${lat} m`);
+      assert.deepEqual(fast.outcome, { kind: 'crash', cause: 'wall' }, `길 ${seed}, 옆으로 ${lat} m`);
+      const medium = placeAt(course, tunnel.s - 5, lat, 9.5);
+      for (let i = 0; i < 240; i++) medium.step(COAST, TICK);
+      assert.ok(!medium.outcome && medium.spot.s < tunnel.s && medium.speed < 7);
       const slow = placeAt(course, tunnel.s - 5, lat, 7);
       for (let i = 0; i < 480 && !slow.outcome; i++) slow.step({ ...COAST, throttle: 1 }, TICK);
       assert.ok(slow.outcome || slow.spot.s < tunnel.s + 1, `길 ${seed}, 옆으로 ${lat} m, 느리게 들어감 ${slow.spot.s - tunnel.s}`);
@@ -56,13 +59,89 @@ test('가로등은 뚫고 지나갈 수 없다', () => {
   assert.ok(lit.length >= 5);
   for (const p of lit.slice(0, 5)) {
     const lat = lampSide(p) * POLE_LAT;
-    const fast = placeAt(course, p.s - 5, lat, 16);
+    const fast = placeAt(course, p.s - 5, lat, 28);
     for (let i = 0; i < 240 && !fast.outcome; i++) fast.step(COAST, TICK);
     assert.deepEqual(fast.outcome, { kind: 'crash', cause: 'lamp' }, `${p.s} m의 가로등`);
+    const medium = placeAt(course, p.s - 5, lat, 9.5);
+    for (let i = 0; i < 240 && !medium.impacts.some((h) => h.what === 'lamp'); i++) medium.step(COAST, TICK);
+    assert.ok(!medium.outcome && medium.impacts.some((h) => h.what === 'lamp') && medium.speed < 7);
     const slow = placeAt(course, p.s - 5, lat, 4);
     for (let i = 0; i < 240 && !slow.outcome; i++) slow.step(COAST, TICK);
     assert.ok(!slow.outcome && slow.spot.s < p.s, `${p.s} m의 가로등, 느리게 ${slow.spot.s.toFixed(1)}`);
   }
+});
+
+test('나무에 시속 32 km를 넘게 들이받으면 끝나고, 그보다 느리면 감속하고 돈다', () => {
+  const course = new Course(1);
+  const tree = course.forest.cell(0, -1).find((t) => t.radius && t.x < 10 && t.z < -5)!;
+  for (const speed of [8.5, 9.5]) {
+    const d = placeAt(course, -tree.z - 2.21 - tree.radius, tree.x, speed);
+    d.step(COAST, TICK);
+    assert.ok(d.impacts.some((h) => h.what === 'tree'));
+    if (speed === 9.5) assert.deepEqual(d.outcome, { kind: 'crash', cause: 'tree' });
+    else assert.ok(!d.outcome && d.speed < speed * 0.8 && Math.abs(d.car.r) > 0.1);
+  }
+});
+
+test('저속으로 범퍼 한가운데에 기둥이 걸려도 밟으면 빠져나온다', () => {
+  for (const speed of [1, 4, 8]) {
+    const d = placeAt(new Course(1), LAMP_GAP - 2.3, POLE_LAT, speed);
+    let hits = 0;
+    for (let i = 0; i < 180; i++) {
+      d.step({ ...COAST, throttle: 1 }, 1 / 60);
+      hits += d.impacts.filter((h) => h.what === 'lamp').length;
+    }
+    assert.ok(!d.outcome && hits > 0 && hits <= 3 && d.spot.s > LAMP_GAP && d.speed > 1);
+  }
+});
+
+test('터널 벽에 비스듬히 스치면 속도를 잃고 계속 달리고, 깊이 꺾여 박으면 끝난다', () => {
+  const course = new Course(42);
+  course.road.extend(2500);
+  const s = course.road.notes.find((n) => n.kind === 'tunnel')!.s + 10;
+  const deep = placeAt(course, s, 2, 25);
+  deep.car.psi += 0.6;
+  for (let i = 0; i < 60 && !deep.outcome; i++) deep.step(COAST, TICK);
+  assert.deepEqual(deep.outcome, { kind: 'crash', cause: 'wall' });
+  const d = placeAt(course, s, 2, 25);
+  d.car.psi += 0.3;
+  let most = 0;
+  for (let i = 0; i < 120; i++) {
+    d.step(COAST, TICK);
+    for (const h of d.impacts) if (h.what === 'wall') most = Math.max(most, h.speed);
+    assert.ok(Math.abs(d.spot.lat) < 4.9);
+  }
+  assert.ok(!d.outcome && most > 4 && d.spot.s > s + 5 && d.speed > 5 && d.speed < 24);
+});
+
+test('굽이 바깥으로 흐르면 눈둑이 받아 주고 길 위보다 뒤처진다', () => {
+  for (const seed of [42, 34]) {
+    const course = new Course(seed);
+    const side = -Math.sign(course.road.at(92).k);
+    const road = placeAt(course, 92, 0, 14), wide = placeAt(course, 92, side * 3.65, 14);
+    let far = 0;
+    for (const d of [road, wide]) {
+      d.car.psi -= side * 0.28;
+      d.car.vy = side * 7.7;
+      for (let i = 0; i < 90; i++) {
+        d.step({ ...COAST, steer: -side }, 1 / 60);
+        if (d === wide) far = Math.max(far, side * d.spot.lat);
+        assert.ok(!d.outcome && d.impacts.every((h) => h.what === 'post'));
+      }
+    }
+    assert.ok(far > 4 && far < 5 && Math.abs(wide.spot.lat) < 2);
+    assert.ok(wide.speed > 5 && wide.speed < road.speed - 2 && wide.distance < road.distance - 3);
+  }
+});
+
+test('눈둑 너머 깊은 눈에서도 길을 너무 멀리 벗어나면 끝난다', () => {
+  const d = placeAt(new Course(1), 0, 3.5, 8);
+  d.car.psi = Math.PI / 2;
+  for (let i = 0; i < 60; i++) d.step({ ...COAST, throttle: 1 }, 1 / 60);
+  assert.ok(!d.outcome && d.spot.lat > 5 && d.speed < 9, `${d.outcome?.kind} ${d.spot.lat.toFixed(1)} m, ${d.speed.toFixed(1)} m/s`);
+  const lost = placeAt(new Course(1), 0, 26.1, 0);
+  lost.step(COAST, TICK);
+  assert.deepEqual(lost.outcome, { kind: 'crash', cause: 'lost' });
 });
 
 test('뒤로 미끄러질 때 브레이크를 밟으면 선다', () => {

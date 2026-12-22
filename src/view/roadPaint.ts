@@ -1,0 +1,268 @@
+import * as THREE from 'three';
+import { createRng } from '../sim/random.ts';
+import { paint } from './textures.ts';
+
+type Canvas = CanvasRenderingContext2D;
+export const font = (px: number) => `800 ${px}px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+
+function tile(w: number, h: number, draw: (g: Canvas) => void) {
+  const t = paint(w, h, draw);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+function grain(g: Canvas, amount: number) {
+  const { width, height } = g.canvas;
+  const pixels = g.getImageData(0, 0, width, height);
+  const rng = createRng(512);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const delta = (rng() - 0.5) * amount;
+    for (let c = i; c < i + 3; c++) pixels.data[c] += delta;
+  }
+  g.putImageData(pixels, 0, 0);
+}
+
+export function zinc() {
+  return tile(1024, 128, (g) => {
+    const rng = createRng(431);
+    const shade = g.createLinearGradient(0, 0, 0, 128);
+    const stops = [
+      [0, '#777977'], [0.14, '#c5cdd1'], [0.43, '#8e9397'], [0.51, '#65686a'],
+      [0.7, '#bec5ca'], [0.96, '#807969'], [1, '#51493d'],
+    ] as const;
+    for (const [y, c] of stops) shade.addColorStop(y, c);
+    g.fillStyle = shade; g.fillRect(0, 0, 1024, 128);
+    for (let i = 0; i < 9500; i++) {
+      const x = rng() * 1024, y = rng() * 128, a = rng() * 8 + 1;
+      g.fillStyle = rng() < 0.5 ? '#f3fcff21' : '#1c20251d';
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + a, y + rng() * 5); g.lineTo(x + a * 0.4, y - 4); g.fill();
+    }
+    for (let i = 0; i < 250; i++) {
+      const y = rng() * 128;
+      g.fillStyle = y > 95 ? '#3e281638' : '#ffffff18';
+      g.fillRect(rng() * 1024, y, rng() * 145, 0.25 + rng());
+    }
+    for (let i = 0; i < 84; i++) {
+      const x = i < 12 ? 16 + rng() * 42 : rng() * 1024, y = i < 12 ? 28 + (i % 2) * 69 : rng() * 128;
+      const l = rng() * rng() * 56 + 4;
+      const drip = g.createLinearGradient(x, y, x, y + l);
+      drip.addColorStop(0, i < 12 ? '#753412c7' : '#73442280'); drip.addColorStop(1, '#8a4c1d00');
+      g.fillStyle = drip; g.fillRect(x, y, rng() * 3 + 1, l);
+    }
+    grain(g, 34);
+  });
+}
+
+function concrete(g: Canvas, w: number, h: number) {
+  const rng = createRng(52);
+  g.fillStyle = '#898880'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 3400; i++) {
+    g.fillStyle = rng() < 0.5 ? '#302f260b' : '#e4e3db0c';
+    g.fillRect(rng() * w, rng() * h, 4 + rng() * 45, 2 + rng() * 30);
+  }
+  for (let y = 0; y < h; y += 128) {
+    g.fillStyle = '#32332d77'; g.fillRect(0, y, w, 2);
+    g.fillStyle = '#c1bdad'; g.fillRect(0, y + 2, w, 1);
+    for (let x = 0; x < w; x += 128) {
+      g.fillStyle = '#2422213a'; g.fillRect(x, y, 2, 128);
+      for (const dy of [18, 110]) {
+        g.fillStyle = '#b3afa6'; g.fillRect(x + 21, y + dy, 5, 5);
+        g.fillStyle = '#36342f'; g.fillRect(x + 21, y + dy, 5, 4);
+      }
+    }
+  }
+  g.fillStyle = '#302f29'; g.fillRect(0, 0, 5, h);
+  g.fillStyle = '#d6cdb8'; g.fillRect(5, 0, 2, h);
+}
+
+function streaks(g: Canvas, w: number, h: number) {
+  const rng = createRng(134);
+  for (let i = 0; i < 85; i++) {
+    const x = rng() * w, y = rng() * h, length = (rng() * 0.35 + 0.05) * h;
+    const drip = g.createLinearGradient(x, y, x, y + length);
+    drip.addColorStop(0, '#372e2360'); drip.addColorStop(1, '#26262200');
+    g.fillStyle = drip;
+    for (let j = 0; j < 8; j++) g.fillRect(x + rng() * 16, y - rng() * 3, rng() * 4 + 0.25, length * rng());
+  }
+}
+
+export function castWall() {
+  return tile(512, 512, g => {
+    concrete(g, 512, 512);
+    streaks(g, 512, 512);
+    grain(g, 47);
+  });
+}
+
+export function lining() {
+  const map = tile(768, 1024, g => {
+    concrete(g, 768, 1024);
+    const rng = createRng(598);
+    for (let side = 0; side < 2; side++) {
+      g.save();
+      if (side) { g.translate(0, 1024); g.scale(1, -1); }
+      g.fillStyle = '#54514a'; g.fillRect(0, 0, 768, 148);
+      for (let row = 0; row < 9; row++) for (let x = 0; x < 768; x += 24) {
+        g.fillStyle = row === 7 ? '#2b514e' : row === 6 ? '#69827a' : rng() < 0.08 ? '#a6a598' : '#c5c5b6';
+        g.fillRect(x + 1, 20 + row * 14, 23, 13);
+      }
+      for (const [y, color] of [[144, '#272728'], [149, '#b5afa0'], [215, '#3a3936'], [293, '#1c1c19']] as const) {
+        g.fillStyle = color; g.fillRect(0, y, 768, 4);
+      }
+      const shade = g.createLinearGradient(0, 18, 0, 165);
+      shade.addColorStop(0, '#1d1814ea'); shade.addColorStop(0.18, '#392d2180'); shade.addColorStop(0.65, '#39302200');
+      shade.addColorStop(0.87, '#281d1475'); shade.addColorStop(1, '#19191408');
+      g.fillStyle = shade; g.fillRect(0, 0, 768, 165);
+      streaks(g, 768, 360);
+      for (const y of [161, 176, 299]) {
+        const shadow = g.createLinearGradient(0, y - 12, 0, y + 6);
+        shadow.addColorStop(0, '#16100a00'); shadow.addColorStop(0.7, '#16100a78'); shadow.addColorStop(1, '#16100a00');
+        g.fillStyle = shadow; g.fillRect(0, y - 12, 768, 18);
+      }
+      g.restore();
+    }
+    for (const x of [0, 384]) {
+      g.fillStyle = '#1c1c1bab'; g.fillRect(x, 0, 4, 1024);
+      g.fillStyle = '#ffffff44'; g.fillRect(x + 4, 0, 1, 1024);
+    }
+    grain(g, 36);
+  });
+  const light = tile(128, 256, g => {
+    const pixels = g.createImageData(128, 256);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) {
+      const u = Math.min(x, 128 - x) / 64, v = Math.min(y, 256 - y) / 128;
+      const a = 0.16 + 0.84 * Math.exp(-4 * u * u - 11 * (v - 0.61) ** 2);
+      pixels.data.set([255 * a, 155 * a, 70 * a, 255], (y * 128 + x) * 4);
+    }
+    g.putImageData(pixels, 0, 0);
+  });
+  return new THREE.MeshStandardMaterial({ map, vertexColors: true, emissiveMap: light, emissive: 0xffffff, emissiveIntensity: 0.36, roughness: 0.83, side: THREE.DoubleSide });
+}
+
+// 표지와 렌즈를 한 장에 모아 길 한 조각당 한 번만 그려요.
+export function sheeting() {
+  return paint(1024, 512, g => {
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 1024, 512);
+    g.save();
+    g.fillStyle = '#fabb08'; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = '#151716'; g.lineWidth = 5; g.strokeRect(5, 5, 246, 246);
+    g.beginPath(); g.moveTo(65, 21); g.lineTo(141, 21); g.lineTo(209, 128); g.lineTo(141, 235); g.lineTo(65, 235); g.lineTo(133, 128);
+    g.fillStyle = '#101213'; g.fill();
+    g.translate(256, 0);
+    g.beginPath(); g.rect(0, 0, 256, 256); g.clip();
+    g.fillStyle = '#ecb713'; g.fillRect(0, 0, 256, 256);
+    g.beginPath(); g.moveTo(128, 3); g.lineTo(253, 253); g.lineTo(3, 253); g.closePath();
+    g.strokeStyle = '#ce1719'; g.lineWidth = 39; g.stroke();
+    g.strokeStyle = '#101213'; g.lineWidth = 21;
+    g.beginPath(); g.moveTo(99, 211); g.lineTo(99, 167); g.quadraticCurveTo(99, 143, 122, 143); g.lineTo(145, 143); g.stroke();
+    g.fillStyle = '#101213'; g.beginPath(); g.moveTo(133, 112); g.lineTo(176, 143); g.lineTo(133, 174); g.fill();
+    g.restore();
+    const lens = g.createRadialGradient(632, 121, 28, 640, 128, 120);
+    lens.addColorStop(0, '#ffffff'); lens.addColorStop(0.82, '#d3d6d9'); lens.addColorStop(0.93, '#7f817d'); lens.addColorStop(1, '#d4d4d4');
+    g.fillStyle = lens; g.fillRect(512, 0, 256, 256);
+    g.fillStyle = '#10111224';
+    for (let y = 0; y < 253; y += 6) for (let x = 514; x < 766; x += 6) g.fillRect(x + (y % 12) / 2, y, 2, 3);
+    g.textBaseline = 'middle'; g.textAlign = 'center';
+    for (const [x, label, bg] of [[0, '비상전화', '#006342'], [256, '비상구', '#007948'], [512, '제설함', '#f7bc19']] as const) {
+      g.fillStyle = bg; g.fillRect(x, 256, 256, 256);
+      g.fillStyle = x === 512 ? '#23201e' : '#f6f9f5';
+      g.strokeStyle = g.fillStyle; g.lineWidth = 5; g.strokeRect(x + 9, 265, 238, 238);
+      g.font = font(x === 512 ? 127 : 55);
+      g.fillText(label, x + 128, x === 512 ? 390 : 451, 220);
+      if (x !== 512) {
+        g.font = font(122); g.fillText(x ? '➜' : '☎', x + 128, 351);
+      }
+    }
+    const rng = createRng(111);
+    g.fillStyle = '#43261462';
+    for (let i = 0; i < 1200; i++) g.fillRect(rng() * 1024, 256 - rng() ** 3 * 90, rng() * 3, rng() * 4);
+    grain(g, 22);
+  });
+}
+
+// 거울 속 작은 풍경은 별도 카메라 대신 굽은 유리의 반사 방향으로 읽어요.
+export function mirrorGlass() {
+  const sky = paint(512, 384, g => {
+    const rng = createRng(85);
+    const gradient = g.createLinearGradient(0, 0, 0, 384);
+    gradient.addColorStop(0, '#192231'); gradient.addColorStop(0.45, '#697888');
+    gradient.addColorStop(0.55, '#989fa6'); gradient.addColorStop(1, '#303845');
+    g.fillStyle = gradient; g.fillRect(0, 0, 512, 384);
+    for (let i = 0; i < 140; i++) {
+      const x = rng() * 512, y = 197 + 16 * Math.sin(x * 0.034);
+      const height = (rng() + 0.4) * (20 + Math.abs(x - 242) * 0.51);
+      g.fillStyle = i < 75 ? '#303d49' : '#101823';
+      g.fillRect(x - 1, y - height, 2, height + 6);
+      for (let j = 1; j <= 9; j++) {
+        const w = height * 0.019 * j, t = y - height + j * height * 0.08;
+        g.beginPath(); g.moveTo(x - w, t + w * 0.61); g.lineTo(x, t - w * 0.92); g.lineTo(x + w, t + w * 0.61); g.fill();
+      }
+    }
+    for (let y = 190; y < 384; y++) {
+      const d = (y - 190) / 194, x = 241 + 264 * d - 132 * Math.sin(d * 3), w = d * 243;
+      g.fillStyle = rng() < 0.5 ? '#747d86' : '#7e8791';
+      g.fillRect(x - w - 8, y, 2 * w + 16, 1);
+      g.fillStyle = rng() < 0.5 ? '#343d4b' : '#39424f';
+      g.fillRect(x - w, y, 2 * w, 1);
+      for (let j = -3; j <= 3; j++) {
+        g.fillStyle = '#acb4c126';
+        g.fillRect(x + j * w * 0.286, y, w * 0.085 * rng(), 1);
+      }
+    }
+    for (let j = 1; j <= 8; j++) {
+      const d = j * j / 64, x = 241 + 264 * d - 132 * Math.sin(d * 3) - d * 259, y = 190 + d * 194;
+      g.fillStyle = '#222932'; g.fillRect(x, y - d * 44, d * 7, d * 44);
+      g.fillStyle = '#ffdea4'; g.fillRect(x, y - d * 44, d * 7, d * 8);
+    }
+    grain(g, 18);
+  });
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0x313943, metalness: 0.92, roughness: 0.105, emissiveMap: sky, emissive: 0xffffff, emissiveIntensity: 0.32,
+  });
+  glass.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+      vec3 ray = reflect(-normalize(vViewPosition), normal);
+      vec2 uvGlass = .5 + (vEmissiveMapUv - .5) * .41 + ray.xy * .264;
+      totalEmissiveRadiance *= texture2D(emissiveMap, uvGlass).rgb;`);
+  };
+  return glass;
+}
+
+export function patina(g: Canvas) {
+  const { width, height } = g.canvas, rng = createRng(44);
+  const grime = g.createLinearGradient(0, 0, 0, height);
+  grime.addColorStop(0, '#26231860'); grime.addColorStop(0.27, '#332e1608');
+  grime.addColorStop(0.79, '#23231016'); grime.addColorStop(1, '#26160874');
+  g.fillStyle = grime; g.fillRect(0, 0, width, height);
+  for (let i = 0; i < 640; i++) {
+    g.fillStyle = i % 3 ? '#e6d3ab27' : '#46342040';
+    g.fillRect(rng() * width, height * (1 - rng() ** 2), rng() * 4, rng() * 2.5);
+  }
+}
+
+export function catchFence() {
+  const map = tile(128, 128, g => {
+    g.strokeStyle = '#615f59'; g.lineWidth = 2.7;
+    g.beginPath();
+    for (let x = -128; x <= 256; x += 32) {
+      g.moveTo(x, 0); g.lineTo(x + 128, 128);
+      g.moveTo(x, 0); g.lineTo(x - 128, 128);
+    }
+    g.stroke();
+  });
+  return new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.72, alphaTest: 0.26, alphaToCoverage: true });
+}
+
+// 막대마다 다른 높이로 늘어나지 않게 소금 자국과 잔흠집은 월드 좌표로 입혀요.
+export function weathering() {
+  const map = tile(256, 256, g => {
+    const rng = createRng(824);
+    g.fillStyle = '#f3f4f5'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 1000; i++) {
+      g.fillStyle = i % 4 ? '#46332113' : '#2b25231c';
+      g.fillRect(256 * rng(), 256 * rng(), rng() * 3 + 0.4, rng() ** 3 * 17 + 1);
+    }
+    grain(g, 24);
+  });
+  return map;
+}

@@ -119,6 +119,47 @@ test('드리프트는 핸들을 반대로 꺾으면 보조가 꺼져 있어도 1
   }
 });
 
+test('옆으로 밀리며 저속 경계를 지나도 앞바퀴가 갑자기 꺾이지 않는다', () => {
+  const steerAt = (vx: number) => {
+    const car = { ...createCar(0, 0, 0), vx, vy: 1, throttle: 0.6, steer: 0.15 };
+    stepCar(car, { ...idle, throttle: 1 }, flat, true, 1 / 240);
+    return car.steer;
+  };
+  assert.ok(Math.abs(steerAt(2.0001) - steerAt(1.9999)) < 0.001);
+});
+
+test('짧게 맞대면 각을 줄여 이어 가고 계속 맞대면 반대로 흐른다', () => {
+  for (const kmh of [40, 60, 80]) {
+    const tap = slideBy(kmh, true, 2, [[0, 1, 1], [1, -1, 1], [1.3, 0, 1]]);
+    const held = slideBy(kmh, true, 2.5, [[0, 1, 1], [1, -1, 1]]);
+    assert.ok(tap.at(-1)! > 12 && tap.at(-1)! < Math.max(...tap), String(kmh));
+    assert.ok(held.at(-1)! < -8, String(kmh));
+  }
+});
+
+test('흐르다가 가속을 다시 밟으면 앞쪽 속도를 되찾고 굽이 안쪽으로 더 돈다', () => {
+  function exit(steer: number, lift: boolean) {
+    const car = { ...createCar(0, 0, 0), vx: 60 / 3.6, gear: 1 };
+    for (let i = 0; i < 600; i++) {
+      const t = i / 240;
+      const throttle = lift && t >= 1.3 && t < 1.5 ? 0 : 1;
+      stepCar(car, { steer: t < 1.3 ? 1 : steer, throttle, brake: 0 }, flat, true, 1 / 240);
+    }
+    return { vx: car.vx, course: car.psi + Math.atan2(car.vy, car.vx) };
+  }
+  assert.ok(exit(0, true).vx > exit(0, false).vx + 1.5);
+  assert.ok(exit(1, true).course > exit(1, false).course + 0.04);
+});
+
+test('깊은 눈에서 가속만 남겨도 옆으로 돌아 버리지 않는다', () => {
+  const car = { ...createCar(0, 0, 0), vx: 80 / 3.6, gear: 2 };
+  const snow = { ...flat, mu: 0.5, drag: 0.62 };
+  for (let i = 0; i < 720; i++) {
+    stepCar(car, { ...idle, steer: Number(i < 240), throttle: 1 }, snow, true, 1 / 240);
+    assert.ok(Math.abs(Math.atan2(car.vy, car.vx)) < 1);
+  }
+});
+
 test('손을 놓으면 서 있고, 브레이크를 계속 밟으면 후진한다', () => {
   const car = createCar(0, 0, 0);
   for (let i = 0; i < 240; i++) stepCar(car, idle, { ...flat, riseAhead: 0.08 }, true, 1 / 240);
@@ -244,12 +285,15 @@ test('저장소가 막혀도 이 창에서는 기록을 기억한다', () => {
 });
 
 test('사고가 나면 시동이 꺼지고 그 자리에 선다', () => {
-  const drive = seeds.map((seed) => {
-    const wild = new Drive('sprint', new Course(seed));
-    while (!wild.outcome && wild.time < 20) wild.step({ ...idle, steer: wild.distance > 40 ? 1 : 0, throttle: 1 }, 1 / 60);
-    return wild;
-  }).find((wild) => wild.outcome?.kind === 'crash');
-  assert.ok(drive, '사고가 난 길이 하나는 있어야 해요');
+  const drive = new Drive('sprint', new Course(42));
+  drive.road.extend(2500);
+  const tunnel = drive.road.notes.find((n) => n.kind === 'tunnel')!;
+  const p = drive.road.at(tunnel.s + 10);
+  Object.assign(drive.car, { x: p.x, z: p.z, psi: p.psi + Math.PI / 2, vx: 24 });
+  drive.spot = drive.road.locate(p.x, p.z, drive.road.samples.findIndex((q) => q.s === p.s));
+  drive.started = true;
+  for (let i = 0; i < 30 && !drive.outcome; i++) drive.step(idle, 1 / 60);
+  assert.deepEqual(drive.outcome, { kind: 'crash', cause: 'wall' });
   const { x, z } = drive.car, { time, topSpeed } = drive;
   for (let i = 0; i < 300; i++) drive.step({ steer: 1, throttle: 1, brake: 0 }, 1 / 60);
   assert.ok(drive.speed < 0.01 && drive.car.rpm < 10);
@@ -309,4 +353,19 @@ test('코드라이버는 눈보라가 바짝 붙을 때마다 한 번만 알린�
   const caller = new Caller();
   const said = [250, 120, 85, 60, 110, 80, 200, 88].map((lead) => Boolean(caller.warn(lead)));
   assert.deepEqual(said, [false, false, true, false, false, false, false, true]);
+});
+
+test('드리프트한 거리는 이어서 세고, 똑바로 가면 다시 0부터 센다', () => {
+  const drive = new Drive('sprint', new Course(1234));
+  const run = (steer: number, seconds: number) => { for (let i = 0; i < seconds * 60; i++) drive.step({ steer, throttle: 1, brake: 0 }, 1 / 60); };
+  drive.car.vx = 16;
+  run(0, 0.2);
+  assert.equal(drive.slide, 0);
+  const s0 = drive.spot.s;
+  run(1, 1.3);
+  assert.ok(drive.slide > 3 && drive.slide < drive.spot.s - s0 + 3, `${drive.slide}`);
+  const most = drive.slide;
+  run(-1, 0.5); run(0, 1);
+  assert.equal(drive.slide, 0);
+  assert.ok(drive.longestSlide >= most);
 });

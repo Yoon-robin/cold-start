@@ -11,8 +11,9 @@ const G = 9.81;
 /**
  * 드리프트가 기본이에요. 핸들을 끝까지 꺾은 채 밟으면 power, 떼면 coast(rad)까지 흘러요.
  * 뒤는 from에서 풀리기 시작해 to에서 다 풀려요. pull은 그 각으로 끄는 힘, calm은 빠를수록 도는 기세를 누르는 힘이에요.
+ * recover는 가속을 완전히 뗐을 때 접지 효과가 사라지기까지 걸리는 초예요.
  */
-const SLIDE = { power: 0.72, coast: 0.1, from: 0.04, to: 0.22, pull: 4, calm: 0.25 } as const;
+const SLIDE = { power: 0.72, coast: 0.1, from: 0.04, to: 0.22, pull: 4, calm: 0.25, recover: 1 } as const;
 
 export interface Controls { steer: number; throttle: number; brake: number }
 export interface Surface {
@@ -29,14 +30,14 @@ export interface Car {
   x: number; z: number; psi: number;
   vx: number; vy: number; r: number;
   steer: number; hand: number;
-  throttle: number; gear: number; shift: number; rpm: number; wheelspin: number;
+  bite: number; throttle: number; gear: number; shift: number; rpm: number; wheelspin: number;
   /** 뒷바퀴와 앞바퀴의 미끄럼 정도 0..1+ (소리·눈보라용) */
   slipRear: number; slipFront: number;
   ax: number; ay: number;
 }
 
 export function createCar(x: number, z: number, psi: number): Car {
-  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
+  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, bite: 0, throttle: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
 }
 
 function torque(rpm: number): number {
@@ -60,12 +61,14 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   // 그 속도에서 접지력으로 돌 수 있는 만큼에, 타이어가 가장 잘 버티는 미끄럼각만 더해요.
   const base = CAR.front + CAR.rear;
   const limit = Math.min(0.56, (base * ground.mu * G) / Math.max(speed * speed, 1) + (hasAssist ? 0.13 : 0.19));
-  const drift = car.vx > 2 ? Math.atan2(car.vy, car.vx) : 0;
-  // 미끄러지는 쪽으로 맞대면, 그 각을 이길 만큼 앞바퀴가 더 꺾여요.
-  const lock = car.hand * drift > 0 ? Math.max(limit, Math.min(0.6, Math.abs(drift) * 0.75 + limit)) : limit;
-  // 밟은 채 핸들만 놓은 정도 0..1. 이때는 펴 주는 도움을 거둬서, 흐르던 각이 그대로 이어져요.
+  const drift = Math.atan2(car.vy, car.vx) * smoothstep(0, 4, car.vx);
+  // 맞댈 때 보조까지 앞바퀴를 더 꺾으면 짧게 눌러도 반대쪽으로 튀어요.
+  const counter = car.hand * drift > 0;
+  const extra = Math.abs(drift) * 0.75;
+  const lock = counter ? Math.min(0.6, hasAssist ? Math.max(limit, extra) : limit + extra) : limit;
   const cruise = car.throttle * (1 - Math.abs(car.hand));
-  const wanted = clamp(car.hand * lock + drift * (hasAssist ? lerp(0.82, 0.55, cruise) : 0.45) * roll, -0.75, 0.75);
+  const follow = cruise + (counter ? Math.abs(car.hand) : 0);
+  const wanted = clamp(car.hand * lock + drift * (hasAssist ? lerp(0.82, 0.55, follow) : 0.45) * roll, -0.75, 0.75);
   car.steer = approach(car.steer, wanted, 8 * dt);
 
   const weight = CAR.mass * G * ground.load;
@@ -81,7 +84,14 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   if (Math.abs(car.vx) < 0.6 && stop > 0.1 && gas < 0.1) car.gear = -1;
   else if (isReverse && (gas > 0.1 || car.vx > 0.8)) car.gear = 0;
   if (car.gear < 0) { gas = input.brake; stop = 0; }
-  car.throttle = approach(car.throttle, gas, 6 * dt);
+  // 미끄러지며 가속을 뗀 만큼만 잠시 접지를 되찾아요. 직선에서 연타해도 쌓이지 않아요.
+  const loose = smoothstep(SLIDE.from, SLIDE.to, Math.abs(drift));
+  const moving = smoothstep(4, 10, car.vx);
+  const previous = car.throttle;
+  car.throttle = approach(previous, gas, 6 * dt);
+  const lift = Math.max(0, previous - car.throttle) * loose * moving;
+  car.bite = clamp(car.bite + lift - dt / SLIDE.recover, 0, 1);
+  const bite = car.bite * car.throttle * moving;
   const ratio = (car.gear < 0 ? 3.4 : CAR.gears[car.gear]) * CAR.final;
   const wheelRpm = (Math.abs(car.vx) / CAR.wheelRadius) * ratio * 9.549;
   // 출발할 때는 바퀴가 따라올 때까지 클러치를 미끄러뜨려 회전수를 붙잡아요.
@@ -131,20 +141,23 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   car.ay = pushY / CAR.mass;
   let moment = CAR.front * (forceF * sin + sideF * cos) - CAR.rear * sideR;
   // 돌던 기세는 늘 조금 눌러 줘요. 보조가 켜져 있으면 핸들과 가속이 고른 각까지만 흘러요. 돌아 버리지 않아요.
-  const path = clamp(car.ay / Math.max(speed, 3), -1, 1);
+  // 진행 방향과 나란한 눈의 저항은 차를 돌리지 않아요.
+  const path = clamp((car.ay + car.vy * ground.drag) / Math.max(speed, 3), -1, 1);
   let turn = SLIDE.calm * speed * (path - car.r) * (hasAssist ? 1 : 0.4);
   if (hasAssist) {
     // 톡 누르면 얌전하고, 버티면 뒤가 풀리면서 확 흘러요.
-    const loose = smoothstep(SLIDE.from, SLIDE.to, -drift * Math.sign(car.hand));
-    const goal = -car.hand * lerp(SLIDE.coast, SLIDE.power, car.throttle * loose) * smoothstep(4, 10, car.vx);
-    turn += SLIDE.pull * (1 - cruise) * (drift - goal);
+    const power = counter ? 0 : car.throttle * loose * (1 - bite);
+    const goal = -car.hand * lerp(SLIDE.coast, SLIDE.power, power) * moving;
+    turn += SLIDE.pull * (1 - cruise * (1 - bite)) * (drift - goal);
   }
   moment += CAR.inertia * turn * roll;
 
   // 서 있을 때는 비탈에서도 마찰로 버텨요.
   const holds = speed < 0.35 && gas < 0.05 && stop < 0.05 && Math.hypot(ground.riseAhead, ground.riseRight) < 0.3;
-  const dvx = car.ax - G * ground.riseAhead + car.vy * car.r;
-  const dvy = car.ay - G * ground.riseRight - car.vx * car.r;
+  // 재가속할 때 속도에 수직으로만 힘을 줘서 옆으로 가던 속도를 앞으로 돌려요.
+  const hook = bite * ground.mu * ground.load * clamp(car.vy / SLIDE.recover, -G, G) / Math.max(speed, 1);
+  const dvx = car.ax - G * ground.riseAhead + car.vy * (car.r + hook);
+  const dvy = car.ay - G * ground.riseRight - car.vx * (car.r + hook);
   car.vx += dvx * dt;
   car.vy += dvy * dt;
   car.r += (moment / CAR.inertia) * dt;
@@ -174,12 +187,12 @@ export function hit(car: Car, fx: number, fy: number, nx: number, nz: number, de
   const closing = px * ahead + py * right;
   if (closing >= 0) return 0;
   const arm = fx * right - fy * ahead;
-  const inverse = 1 / CAR.mass + (arm * arm) / CAR.inertia;
-  const jolt = (-(1 + bounce) * closing) / inverse;
-  const slide = px * -right + py * ahead;
-  const rub = clamp((-slide * CAR.mass) / 3, -scrape * jolt, scrape * jolt);
-  car.vx += (jolt * ahead - rub * right) / CAR.mass;
-  car.vy += (jolt * right + rub * ahead) / CAR.mass;
-  car.r = clamp(car.r + (jolt * arm * 0.7) / CAR.inertia, -2.4, 2.4);
+  const impulse = -(1 + bounce) * closing / (1 + arm * arm * CAR.mass / CAR.inertia);
+  // 회전을 제한해도 차체가 계속 파고들어 연달아 부딪히지 않게 해요.
+  const jolt = Math.max(impulse, -car.vx * ahead - car.vy * right);
+  const rub = clamp(car.vy * ahead - car.vx * right, -scrape * jolt, scrape * jolt);
+  car.vx += jolt * ahead + rub * right;
+  car.vy += jolt * right - rub * ahead;
+  car.r = clamp(car.r + (impulse * arm * CAR.mass) / CAR.inertia, -1.6, 1.6);
   return -closing;
 }

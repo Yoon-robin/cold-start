@@ -41,7 +41,9 @@ let world: World;
 let code = readCode();
 let best = loadBest(code);
 let course = new Course(code);
-let drive = new Drive('sprint', course);
+/** 메뉴에서는 출발 표지를 지나 가로등이 보이는 곳에 서 있어요(m). 표지가 제목과 겹치지 않아요. */
+const PARKED = 40;
+let drive = new Drive('sprint', course, PARKED);
 let caller = new Caller();
 let screen: Screen = 'menu';
 let resultDelay = 0;
@@ -126,7 +128,7 @@ function openMenu(): void {
   if (recorder.isOn) void stopRecording();
   best = loadBest(code);
   if (course.code !== code) course = new Course(code);
-  drive = new Drive(drive.mode, course);
+  drive = new Drive(drive.mode, course, PARKED);
   applySettings();
   world.show(drive, []);
   paintMenu();
@@ -226,13 +228,18 @@ function finish(): void {
   get('resultTitle').textContent = outcome.kind === 'finish' ? (isBest ? '정상! 새 기록이에요' : '정상에 닿았어요') : CAUSE[outcome.cause];
   get('resultMain').textContent = isFinish ? formatTime(drive.time) : formatDistance(drive.distance);
   if (!isFinish) get('resultMain').append(Object.assign(document.createElement('small'), { textContent: ' 달렸어요' }));
-  const more = [`최고 속도 ${Math.round(drive.topSpeed * 3.6)} km/h`];
-  if (drive.mode === 'endless') more.unshift(isBest ? '새 기록' : `최고 기록 ${formatDistance(before.endless)}`);
+  const more: [string, string][] = [['최고 속도', `${Math.round(drive.topSpeed * 3.6)} km/h`]];
+  if (drive.longestSlide > 10) more.push(['가장 긴 드리프트', `${Math.round(drive.longestSlide)} m`]);
+  if (drive.mode === 'endless') more.unshift(['최고 기록', isBest ? '이번에 새로 썼어요' : formatDistance(before.endless)]);
   else if (before.sprint && drive.splits.length) {
     const at = drive.splits.length - 1, d = drive.splits[at] - before.sprint[at];
-    more.unshift(`${isFinish ? '' : `${((at + 1) * SPLIT) / 1000} km까지 `}이전 기록보다 ${Math.abs(d).toFixed(2)}초 ${d < 0 ? '빨라요' : '늦어요'}`);
+    more.unshift([`${isFinish ? '' : `${((at + 1) * SPLIT) / 1000} km까지 `}이전 기록보다`, `${Math.abs(d).toFixed(2)}초 ${d < 0 ? '빨라요' : '늦어요'}`]);
   }
-  get('resultMore').textContent = more.join(' · ');
+  get('resultMore').replaceChildren(...more.map(([name, value]) => {
+    const row = document.createElement('div');
+    row.append(Object.assign(document.createElement('dt'), { textContent: name }), Object.assign(document.createElement('dd'), { textContent: value }));
+    return row;
+  }));
   paintSections(drive.mode === 'sprint' && before.sprint ? compareSections(drive.splits, before.sprint) : []);
   show('result');
 }

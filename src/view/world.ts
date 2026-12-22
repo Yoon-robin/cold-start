@@ -23,7 +23,7 @@ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replac
   'getDistanceAttenuation( spotLight.distance > 100. ? length( vec2( lightDistance, 18. ) ) : lightDistance, spotLight.distance');
 
 const PRESET = {
-  low: { trees: 105, land: 125, ahead: 200, shadow: 1024, samples: 0, snow: 5500, ratio: 1, mirrorEvery: 3 },
+  low: { trees: 105, land: 125, ahead: 200, shadow: 1024, samples: 4, snow: 7000, ratio: 2, mirrorEvery: 3 },
   high: { trees: 165, land: 190, ahead: 300, shadow: 2048, samples: 4, snow: 16000, ratio: 2, mirrorEvery: 2 },
 } as const;
 
@@ -81,7 +81,7 @@ export class World {
     this.scene.fog = this.fog;
     this.cabin = new Cabin(this.rearTarget.texture);
     this.body.add(this.cabin.group);
-    this.headlight = new THREE.SpotLight(0xffe9cc, 1350, 190, 0.66, 0.3, 1.45);
+    this.headlight = new THREE.SpotLight(0xffe6c4, 1900, 190, 0.66, 0.3, 1.45);
     this.headlight.map = paintBeam();
     this.headlight.castShadow = true;
     this.headlight.shadow.mapSize.setScalar(this.preset.shadow);
@@ -140,7 +140,7 @@ export class World {
   /** 카스테레오 화면에 곡 이름을 띄워요. 없으면 라디오 주파수 */
   setSong(title: string | null): void { this.cabin.paintRadio(title); }
 
-  setLens(isOn: boolean): void { this.post.setLens(isOn, this.preset.samples > 0); }
+  setLens(isOn: boolean): void { this.post.setLens(isOn); }
 
   get gl(): WebGLRenderingContext | WebGL2RenderingContext { return this.renderer.getContext(); }
 
@@ -221,7 +221,7 @@ export class World {
 
     this.renderer.shadowMap.needsUpdate = true;
     if (this.view === 'cabin' && this.frame % this.preset.mirrorEvery === 0) this.renderRear();
-    this.post.render(dt, this.fade, speed, car.r);
+    this.post.render(dt, this.fade);
   }
 
   addJolt(speed: number): void { this.jolt = Math.min(1.6, this.jolt + speed * 0.12); }
