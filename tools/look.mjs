@@ -73,6 +73,8 @@ const jobs = {
       await run(`document.getElementById('resume').click(); rally.drive.outcome = { kind: 'crash', cause: 'tree' }; 1`); await take('결과', 2500);
       const out = await run(`[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility() && e.id !== 'stage' && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className || e.tagName)`);
       if (out.length) console.log(size, '화면 밖:', out.join(', '));
+      // 이어 붙일 때 문서를 바꾸니, 돌고 있는 게임을 먼저 세워요.
+      await run(STILL);
       return stitch(pictures, size === 'tall' ? 4 : 2);
     }))));
   },

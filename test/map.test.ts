@@ -17,3 +17,9 @@ test('벌고 잃은 굽이만 저마다의 색으로 칠하고, 거의 같은 �
   const svg = drawMap(new Road(42), { distance: 900, bends: [bend(100, 0.8), bend(300, -0.8), bend(500, 0.05)] });
   assert.deepEqual([...svg.matchAll(/class="(ran|lost|won)"/g)].map((m) => m[1]), ['ran', 'lost', 'won']);
 });
+
+test('정상에 못 닿은 판만 멈춘 자리를 그린다', () => {
+  const road = new Road(42), stop = (distance: number, isStopped: boolean) => /class="stop" transform="translate\(([\d.]+)/.exec(drawMap(road, { distance, bends: [], isStopped }))?.[1];
+  assert.equal(stop(900, false), undefined);
+  assert.ok(Number(stop(300, true)) < Number(stop(2600, true)));
+});

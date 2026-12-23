@@ -50,7 +50,7 @@
         <div class="route" title="같은 번호는 언제나 같은 길이에요"><small>지방도</small><b id="code"></b></div>
         <svg id="map" viewBox="0 0 460 96" role="img" aria-label="출발에서 정상까지 가는 길의 모양"></svg>
       </div>
-      <button class="way" data-mode="sprint"><span class="to">정상</span><span class="km">3 km</span><small id="bestSprint"></small></button>
+      <button class="way" data-mode="sprint"><span class="to">정상</span><span class="pips" id="pips" hidden></span><span class="km">3 km</span><small id="bestSprint"></small></button>
       <button class="way" data-mode="endless"><span class="to">끝까지</span><small id="bestEndless"></small></button>
       <button class="way slim" data-mode="free"><span class="to">그냥 달리기</span><small>시간도 눈보라도 없어요</small></button>
       <nav class="under">
@@ -71,6 +71,7 @@
     <h2 id="resultTitle"></h2>
     <p id="resultWhy" hidden></p>
     <p id="resultMain"></p>
+    <div id="steps" role="img" hidden></div>
     <dl id="resultMore"></dl>
     <figure id="bends" hidden><small></small><svg viewBox="0 0 460 96" aria-hidden="true"></svg><figcaption></figcaption></figure>
     <div class="row"><button id="again" class="go"><span>다시 달리기</span> <kbd class="forKeys">R</kbd><kbd class="forPad">X</kbd></button><button id="carryOn" hidden></button><button id="practise" hidden></button><button id="leave">메뉴로</button><button id="send" hidden>기록 보내기</button></div>

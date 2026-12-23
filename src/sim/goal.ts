@@ -76,6 +76,14 @@ export function gapOver(target: Target, splits: readonly number[]): number {
 /** 아직 못 넘은 목표 가운데 가장 쉬운 것. 모두 넘었으면 undefined */
 export const findGoal = (goals: readonly Goal[], time = Infinity): Goal | undefined => goals.find((goal) => gapTo(goal, time) > 0);
 
+/** 목표 한 칸. had는 전에 넘은 것, new는 이번에 처음 넘은 것, next는 이제 넘을 것, left는 그 위에 남은 것이에요. */
+export type Step = 'had' | 'new' | 'next' | 'left';
+/** 전의 최고 기록(record)과 이번 시간으로 본 목표 칸들 */
+export function buildSteps(goals: readonly Goal[], record: number, time = record): Step[] {
+  const next = findGoal(goals, Math.min(record, time));
+  return goals.map((goal) => gapTo(goal, record) <= 0 ? 'had' : gapTo(goal, time) <= 0 ? 'new' : goal === next ? 'next' : 'left');
+}
+
 /** 친구 기록이 있으면 그것부터 이겨요. 넘고 나면 내 최고 기록과, 아직 기록이 없으면 다음 목표와 겨뤄요. */
 export function chooseTarget({ sprint, trace }: { sprint: number[] | null; trace: number[] }, goals: readonly Goal[], friend: Goal | null): Target | undefined {
   const time = sprint?.at(-1) ?? Infinity, goal = findGoal(goals, time);

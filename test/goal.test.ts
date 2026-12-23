@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive, SPLIT, SPRINT } from '../src/sim/drive.ts';
-import { buildGoals, buildMatch, chooseTarget, findGoal, gapOver, gapTo, GUIDE } from '../src/sim/goal.ts';
+import { buildGoals, buildMatch, buildSteps, chooseTarget, findGoal, gapOver, gapTo, GUIDE } from '../src/sim/goal.ts';
 import { findNext, isTooFast, paceOf, type Corner } from '../src/sim/notes.ts';
 import { findMark, findPull, isBraking, stayAhead, TRACE_STEP } from '../src/sim/trace.ts';
 import { isNewcomer, loadBest, saveReach, saveResult } from '../src/ui/store.ts';
@@ -169,4 +169,14 @@ test('목표를 깼으면 결승을 지날 때도 그 목표보다 빠르다고 
     assert.equal(gapOver({ ...goal, name: '목표' }, splits), gapTo(goal, time));
     assert.equal(gapOver({ ...goal, name: '목표' }, splits.slice(0, 2)), 0);
   }
+});
+
+test('목표 칸은 전에 넘은 것과 이번에 넘은 것, 다음 것을 가린다', () => {
+  const goals = [200, 190, 180, 170, 160].map((time) => ({ time, splits: [time], trace: [] }));
+  assert.deepEqual(buildSteps(goals, Infinity, 210), ['next', 'left', 'left', 'left', 'left']);
+  assert.deepEqual(buildSteps(goals, 195, 175), ['had', 'new', 'new', 'next', 'left']);
+  // 이번이 더 느려도 전에 넘은 칸은 그대로예요.
+  assert.deepEqual(buildSteps(goals, 175, 205), ['had', 'had', 'had', 'next', 'left']);
+  assert.deepEqual(buildSteps(goals, 185, 160.004), ['had', 'had', 'new', 'new', 'new']);
+  assert.deepEqual(buildSteps(goals, 190), ['had', 'had', 'next', 'left', 'left']);
 });

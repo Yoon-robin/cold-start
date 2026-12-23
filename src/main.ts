@@ -4,7 +4,7 @@ import { Sound } from './audio/sound.ts';
 import { Voice } from './audio/voice.ts';
 import type { Controls } from './sim/car.ts';
 import { Course, Drive, PENALTY, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive.ts';
-import { buildGoals, buildMatch, chooseTarget, findGoal, gapTo, GUIDE, type Goal, type Target } from './sim/goal.ts';
+import { buildGoals, buildMatch, buildSteps, chooseTarget, findGoal, gapTo, GUIDE, type Goal, type Target } from './sim/goal.ts';
 import { callCorner, Caller, isCornerOf, nameCorner, paceOf, wasTooFast, type Corner } from './sim/notes.ts';
 import { Tape } from './sim/tape.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
@@ -91,6 +91,8 @@ function paintMenu(): void {
   get('code').textContent = String(code);
   get('map').innerHTML = drawMap(course.road);
   get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint.at(-1)!)}, ${next || (goal ? `다음 목표 ${formatGoal(goal)}` : '목표를 모두 넘었어요')}` : next ? `${next}에 도전해요` : `목표 ${formatGoal(goals[0])} 안에 고개를 넘어요`;
+  get('pips').hidden = !best.sprint;
+  if (best.sprint) get('pips').replaceChildren(...buildSteps(goals, best.sprint.at(-1)!).map((step) => Object.assign(document.createElement('i'), { className: step })));
   get('bestEndless').textContent = best.endless ? `최고 기록 ${formatDistance(best.endless)}` : '뒤따라오는 눈보라를 피해 달려요';
 }
 
@@ -381,14 +383,28 @@ function paintWhy(): void {
   box.replaceChildren(...told.flatMap((text) => [Object.assign(document.createElement('span'), { textContent: text }), ' ']));
 }
 
-/** 내 최고 기록이나 목표보다 어느 굽이에서 벌고 잃었는지. 사고 난 까닭을 말했으면 그것만 보여 줘요. */
+/** 다섯 목표를 정상으로 오르는 계단으로 보여 줘요. 이번에 넘은 칸은 솟아올라요. */
+function paintSteps(record: number): void {
+  const steps = buildSteps(goals, record, drive.time), box = get('steps');
+  box.setAttribute('aria-label', `목표 ${goals.length}개 가운데 ${steps.filter((step) => step === 'had' || step === 'new').length}개를 넘었어요`);
+  box.replaceChildren(...goals.map((goal, i) => {
+    const step = document.createElement('span');
+    step.className = steps[i];
+    step.append(document.createElement('i'), formatGoal(goal));
+    return step;
+  }));
+}
+
+/** 내 최고 기록이나 목표보다 어느 굽이에서 벌고 잃었는지. 사고 난 까닭을 말했으면 멈춘 자리만 보여 줘요. */
 function paintBends(): void {
-  const box = get('bends'), bends = compareBends(course.road, drive.trace, target?.trace ?? []), order = [...bends].sort((a, b) => a.gap - b.gap);
+  const isStopped = drive.mode === 'sprint' && drive.outcome?.kind === 'crash', isWhy = !get('resultWhy').hidden;
+  const box = get('bends'), bends = isWhy ? [] : compareBends(course.road, drive.trace, target?.trace ?? []), order = [...bends].sort((a, b) => a.gap - b.gap);
   const finest = order.find((b) => b.gap < -0.1), worst = order.findLast((b) => b.gap > 0.1);
-  box.hidden = !get('resultWhy').hidden || (!finest && !worst);
+  const isCompared = Boolean(finest || worst);
+  box.hidden = !isStopped && !isCompared;
   if (box.hidden) return;
-  box.querySelector('small')!.textContent = target!.name === '기록' ? '내 최고 기록보다' : `${nameTarget(target!)}보다`;
-  box.querySelector('svg')!.innerHTML = drawMap(course.road, { distance: drive.distance, bends, worst, finest });
+  box.querySelector('small')!.textContent = !isCompared ? '' : target!.name === '기록' ? '내 최고 기록보다' : `${nameTarget(target!)}보다`;
+  box.querySelector('svg')!.innerHTML = drawMap(course.road, { distance: drive.distance, bends, worst, finest, isStopped });
   const tell = (name: string, title: string, bend?: Bend) => {
     if (!bend) return [];
     const item = document.createElement('p');
@@ -425,7 +441,7 @@ function finishPractice(corner: Corner): void {
   get('resultMain').replaceChildren(String(Math.round(drive.entry!.speed * 3.6)), Object.assign(document.createElement('small'), { textContent: 'km/h로 들어갔어요' }));
   const longest = Math.round(drive.longestSlide);
   paintMore([['권장 속도', `${paceOf(corner)} km/h`], ...(longest > 10 ? [['가장 긴 드리프트', `${longest} m`] as [string, string]] : [])]);
-  for (const id of ['resultWhy', 'bends', 'send']) get(id).hidden = true;
+  for (const id of ['resultWhy', 'steps', 'bends', 'send']) get(id).hidden = true;
   paintButtons('처음부터 달리기', '한 번 더');
   showResult();
 }
@@ -449,9 +465,10 @@ function finish(): void {
   const [ran, unit] = formatDistance(drive.distance).split(' ');
   get('resultMain').textContent = isFinish ? formatTime(drive.time) : ran;
   if (!isFinish) get('resultMain').append(Object.assign(document.createElement('small'), { textContent: `${unit} 달렸어요` }));
-  const more: [string, string][] = [['최고 속도', `${Math.round(drive.topSpeed * 3.6)} km/h`]];
+  // 완주하면 목표와 견준 것이 먼저라, 견줄 데 없는 최고 속도는 빼요.
+  const more: [string, string][] = isFinish ? [] : [['최고 속도', `${Math.round(drive.topSpeed * 3.6)} km/h`]];
   const longest = Math.round(drive.longestSlide), slideRecord = Math.round(before.slide);
-  if (longest > 10) more.push(['가장 긴 드리프트', `${longest} m${longest > slideRecord ? (slideRecord ? ', 새 기록' : '') : `, 기록 ${slideRecord} m`}`]);
+  if (longest > 10) more.push(['가장 긴 드리프트', `${longest} m${longest > slideRecord ? (slideRecord ? ', 새 기록' : '') : longest === slideRecord ? ', 기록과 같아요' : `, 기록 ${slideRecord} m`}`]);
   if (drive.mode === 'endless') more.unshift(describeReach(drive.distance, before.endless));
   // 친구를 이긴 판은 내 기록도 당연히 넘은 것이라 두 번 말하지 않아요.
   else if (before.sprint && drive.splits.length && !isWin) {
@@ -461,7 +478,7 @@ function finish(): void {
   if (isFinish && drive.rescues) more.unshift([`사고 ${drive.rescues}번`, `${drive.rescues * PENALTY}초 더했어요`]);
   if (isFinish) {
     const time = Math.min(record, drive.time), goal = findGoal(goals, time);
-    if (!isFriend || isWin) more.unshift(goal ? [`다음 목표 ${formatGoal(goal)}`, `${gapTo(goal, time).toFixed(2)}초 더 빨리`] : ['다음 목표', '모두 넘었어요']);
+    if (goal && (!isFriend || isWin)) more.unshift([`다음 목표 ${formatGoal(goal)}`, `${gapTo(goal, time).toFixed(2)}초 더 빨리`]);
     if (isFriend) {
       const { side, number } = describeGap(gapTo(target!, drive.time), '친구');
       more.unshift([`친구 ${formatTime(target!.time)}${side ? '보다' : '과'}`, side ? `${number.slice(1)}초 ${side < 0 ? '빨라요' : '늦어요'}` : '똑같아요']);
@@ -473,6 +490,8 @@ function finish(): void {
     if (before.reach && Math.abs(gain) > 1) more.unshift(['가장 멀리 간 곳', gain > 1 ? `${formatDistance(gain)} 더 갔어요` : formatDistance(before.reach)]);
   }
   paintMore(more);
+  get('steps').hidden = !isFinish;
+  if (isFinish) paintSteps(record);
   paintWhy();
   paintBends();
   paintButtons('다시 달리기', failedCorner() ? '이 굽이 연습' : '');
