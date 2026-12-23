@@ -198,6 +198,12 @@ export class Drive {
     if (!this.isCranking) this.flare = 1;
   }
 
+  /** 지금 모습만 베낀 주행. 이 차가 더 움직여도 그대로예요. 길과 셈은 함께 써요. */
+  copy(): Drive {
+    const { front, lean, time, started, outcome, crank, flare } = this;
+    return Object.assign(Object.create(this) as Drive, { car: { ...this.car }, spot: { ...this.spot }, front, lean, time, started, outcome, crank, flare });
+  }
+
   height(x: number, z: number): number {
     return this.road.height(x, z, this.road.locate(x, z, this.spot.index));
   }

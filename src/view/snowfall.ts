@@ -43,6 +43,7 @@ export class Snowfall {
     uDrift: { value: new THREE.Vector3() },
     uFlow: { value: new THREE.Vector3() },
     uCover: { value: 0 },
+    uClose: { value: 2.6 },
   };
   private readonly geometry: THREE.InstancedBufferGeometry;
   private readonly most: number;
@@ -58,7 +59,7 @@ export class Snowfall {
       transparent: true, depthWrite: false, ...SHINE, side: THREE.DoubleSide, uniforms: this.uniforms,
       vertexShader: /* glsl */ `
         attribute vec4 seed;
-        uniform vec3 uEye, uFront, uBox, uDrift, uFlow; uniform float uTime, uCover;
+        uniform vec3 uEye, uFront, uBox, uDrift, uFlow; uniform float uTime, uCover, uClose;
         varying vec2 vShape; varying vec3 vLight;
         ${SNOW_LIGHT}
         // 등 두 개의 하향등. 등에 가까운 눈이 훨씬 밝고, 등보다 높은 눈은 거의 빛을 못 받아요.
@@ -95,7 +96,7 @@ export class Snowfall {
           float near = length(p - uEye);
           vec3 rim = abs(p - middle) / box;
           float edge = smoothstep(.5, .4, max(rim.x, max(rim.y, rim.z)));
-          vLight *= smoothstep(.9, 2.6, near) * (isNear ? edge : smoothstep(uBox.z * .5, uBox.z * .3, near)) * (1. - uCover);
+          vLight *= smoothstep(uClose * .35, uClose, near) * (isNear ? edge : smoothstep(uBox.z * .5, uBox.z * .3, near)) * (1. - uCover);
           if (inside) gl_Position = vec4(2., 2., 2., 1.);
         }`,
       fragmentShader: /* glsl */ `
@@ -109,6 +110,9 @@ export class Snowfall {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
   }
+
+  /** 이보다(m) 가까운 눈은 옅어져요. 멀리 당겨 찍는 렌즈에서는 코앞의 눈이 종잇조각처럼 커져요. */
+  set close(distance: number) { this.uniforms.uClose.value = distance; }
 
   update(dt: number, eye: THREE.Vector3, carInverse: THREE.Matrix4, velocity: THREE.Vector3, lamps: THREE.PointLight[], cover: number, storm: number, gust: THREE.Vector3): void {
     const u = this.uniforms;

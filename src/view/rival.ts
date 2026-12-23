@@ -5,7 +5,7 @@ import { SPRINT, type Drive } from '../sim/drive.ts';
 import { findMark, findPull, findSteer, isBraking, stayAhead } from '../sim/trace.ts';
 import type { Burst } from './burst.ts';
 import { SHINE } from './snowfall.ts';
-import { buildHeadlamps, buildShade, buildShell, buildTails, buildWheel, poseWheel, SLOTS } from './sedan.ts';
+import { buildHeadlamps, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, poseWheel } from './sedan.ts';
 import { paintGlow } from './textures.ts';
 
 // 멀리서도 켜진 줄 알아보게, 브레이크를 밟을 때만 빛이 번져요.
@@ -17,8 +17,6 @@ export const FULL_BEAM = 40;
 /** 방향을 따라가는 용수철의 세기(1/초) */
 const HEAVE = 16;
 const TAIL = new THREE.Color(1.9, 0.05, 0.03);
-/** 한 장에 이보다 많이 구르면(rad) 홈이 다음 홈 자리를 지나쳐서 거꾸로 도는 것처럼 보여요. */
-const BLUR = (0.35 * 2 * Math.PI) / SLOTS;
 
 /** 함께 달리는 차: 내 최고 기록, 없으면 다음 목표. 아직 기록이 하나도 없는 사람에게는 길을 보여 주는 앞차예요. 부딪히지 않고, 겹치면 앞이 안 보이니 가까워질수록 옅어져요. */
 export class Rival {
@@ -82,6 +80,9 @@ export class Rival {
     this.ahead = this.brake = this.roll = this.nod = this.steer = 0;
   }
 
+  /** 지난 자리로 되감았을 때. 앞차는 뒤로 오지 않아서 자리를 다시 잡아 줘야 해요. */
+  rewind(): void { this.ahead = 0; }
+
   /** snow는 화질에 따라 날리는 눈의 양(0~1)이에요. */
   update(dt: number, { road, time: clock, distance, spot, speed }: Drive, burst: Burst, snow: number): void {
     if (this.isGuide && this.trace.length) this.ahead = stayAhead(this.trace, this.ahead, distance, dt);
@@ -118,7 +119,7 @@ export class Rival {
     this.nod += (clamp(v && pace.pull / 9.81, -0.5, 0.5) * 0.12 - this.nod) * settle;
     this.body.rotation.set(this.nod, 0, this.roll);
     if (v > 1) this.steer += (findSteer(mark.turn, pace, this.spin) - this.steer) * Math.min(1, dt * 12);
-    this.wheel = (this.wheel + Math.min(BLUR, (v * dt) / CAR.wheelRadius)) % (2 * Math.PI);
+    this.wheel = (this.wheel + Math.min(MOST_ROLL, (v * dt) / CAR.wheelRadius)) % (2 * Math.PI);
     for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, this.steer, this.wheel);
     this.body.position.y = noise1(mark.s * 0.35, 5) * 0.018;
     if (p.tunnel <= 0 && gap < 90) for (const side of [-1, 1]) {

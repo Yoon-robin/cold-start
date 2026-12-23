@@ -133,6 +133,8 @@ export class Post {
   /** 지난 프레임의 시점(세계 → 화면) */
   private readonly before = new THREE.Matrix4();
   private isFirst = true;
+  /** 시점이 막 건너뛰었는지. 지난 프레임과 이어지지 않으니 흐름을 넣지 않아요. */
+  private isCut = true;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number) {
     this.camera = camera;
@@ -161,6 +163,8 @@ export class Post {
   /** 화면 밝기. 1이 본래 밝기예요. */
   setLight(light: number): void { this.grade.uniforms.uLight.value = light; }
 
+  cut(): void { this.isCut = true; }
+
   /** ice는 앞에 보이는 빙판이 바라보는 쪽(세계 좌표), body는 보닛이 보일 때 차의 자리. 둘 다 없으면 비추는 단계를 건너뛰어요. */
   render(dt: number, fade: number, ice: THREE.Vector3 | null, body: THREE.Matrix4 | null, sky: THREE.Color): void {
     const { camera, before } = this;
@@ -183,8 +187,8 @@ export class Post {
     const now = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorld.clone().invert());
     this.rush.uniforms.uBack.value.copy(now).invert().premultiply(before);
     before.copy(now);
-    // 순간 이동한 프레임이나 오래 멈춘 뒤에는 흐름이 뜻이 없어요. 셰이더가 길이를 막아 줘요.
-    this.rush.uniforms.uOpen.value = SHUTTER / Math.max(dt, 0.004);
+    this.rush.uniforms.uOpen.value = this.isCut ? 0 : SHUTTER / Math.max(dt, 0.004);
+    this.isCut = false;
     this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 10;
     this.grade.uniforms.uFade.value = fade;
     this.composer.render(dt);

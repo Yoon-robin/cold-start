@@ -132,6 +132,8 @@ export const buildShade = () => tint(new THREE.PlaneGeometry(1.75, 4.3).rotateX(
 
 /** 휠 덮개의 홈 수. 홈이 있어야 구르는 것이 보여요. */
 export const SLOTS = 5;
+/** 한 장에 이보다 많이 구르면(rad) 홈이 다음 홈 자리를 지나쳐서 거꾸로 도는 것처럼 보여요. */
+export const MOST_ROLL = (0.35 * 2 * Math.PI) / SLOTS;
 /** 바퀴 하나. 굴대가 x축이고 바깥쪽이 +x예요. */
 export function buildWheel(): THREE.BufferGeometry {
   const r = CAR.wheelRadius, steel = mix(STEEL, SALT, 0.5).multiplyScalar(0.8).getHex();

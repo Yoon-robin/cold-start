@@ -6,6 +6,7 @@ import type { Controls } from './sim/car.ts';
 import { Course, Drive, PENALTY, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive.ts';
 import { buildGoals, buildMatch, chooseTarget, findGoal, gapTo, GUIDE, type Goal, type Target } from './sim/goal.ts';
 import { callCorner, Caller, isCornerOf, nameCorner, paceOf, wasTooFast, type Corner } from './sim/notes.ts';
+import { Tape } from './sim/tape.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
 import { describeGap, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land } from './ui/hud.ts';
 import { holdGas, Input, type Action } from './ui/input.ts';
@@ -14,6 +15,7 @@ import { drawMap } from './ui/map.ts';
 import { Recorder } from './ui/recorder.ts';
 import { Rumble, STILL } from './ui/rumble.ts';
 import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveResult, saveSettings, saveSlide } from './ui/store.ts';
+import type { Room } from './view/shots.ts';
 import { World } from './view/world.ts';
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -56,6 +58,7 @@ let friend: Goal | null = null;
 /** 메뉴에서는 출발 표지를 지나 가로등이 보이는 곳에 서 있어요(m). 표지가 제목과 겹치지 않아요. */
 const PARKED = 40;
 let drive = new Drive('sprint', course, PARKED);
+let tape = new Tape();
 let caller = new Caller();
 let screen: Screen = 'menu';
 let resultDelay = 0;
@@ -167,6 +170,20 @@ function dissolve(): void {
   };
 }
 
+/** 결과 창 둘레에서 가장 넓은 빈자리 */
+function findRoom(): Room {
+  const { left, right, top } = get('result').getBoundingClientRect(), x = right / innerWidth;
+  return [{ x: 0, y: 0, w: left / innerWidth, h: 1 }, { x, y: 0, w: 1 - x, h: 1 }, { x: 0, y: 0, w: 1, h: top / innerHeight }].reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
+}
+
+/** 결과 창을 띄우고, 그 뒤에서 마지막 몇 초를 길가에서 본 모습으로 다시 보여 줘요. */
+function showResult(): void {
+  dissolve();
+  show('result');
+  world.room = findRoom();
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) world.play(tape);
+}
+
 /** 연습하러 가기 전에 사고가 난 판. 연습을 마치면 여기로 돌아와요. */
 let crashed: Drive | null = null;
 
@@ -212,6 +229,7 @@ function carryOn(): void {
 
 /** 함께 달리는 차나 지난번에 멈춘 차와 같이 보여 줘요. */
 function showDrive(): void {
+  tape = new Tape();
   const { mode } = drive, isGuide = mode === 'sprint' && isNewcomer();
   world.show(drive, mode === 'sprint' ? { trace: isGuide ? goals[GUIDE].trace : target?.trace ?? [], isGuide } : { farthest: mode === 'endless' ? best.endless : 0 });
 }
@@ -407,7 +425,7 @@ function finishPractice(corner: Corner): void {
   paintMore([['권장 속도', `${paceOf(corner)} km/h`], ...(longest > 10 ? [['가장 긴 드리프트', `${longest} m`] as [string, string]] : [])]);
   for (const id of ['resultWhy', 'bends', 'send']) get(id).hidden = true;
   paintButtons('처음부터 달리기', '한 번 더');
-  show('result');
+  showResult();
 }
 
 let hasWarnedUnsaved = false;
@@ -458,7 +476,7 @@ function finish(): void {
   paintButtons('다시 달리기', failedCorner() ? '이 굽이 연습' : '');
   get('send').hidden = !isFinish;
   const from = findScore(isFinish ? formatTime(drive.time) : formatDistance(drive.distance));
-  show('result');
+  showResult();
   if (from) land(from, get('resultMain'));
 }
 
@@ -693,6 +711,7 @@ function advance(dt: number): void {
   const controls = input.read();
   if (screen === 'driving') {
     drive.step(settings.hasAutoGas ? holdGas(controls, drive.started) : controls, dt);
+    tape.record(drive, dt);
     for (const impact of drive.impacts) { world.hit(impact); sound?.hit(impact, drive.car); }
     if (!drive.outcome) {
       const line = drive.started ? caller.next(drive.road, drive.spot.s, drive.speed) : null;
@@ -716,7 +735,7 @@ function advance(dt: number): void {
 function frame(dt: number): void {
   input.pollPad();
   // 크기를 바꾸면 캔버스가 지워지니 그리기 바로 전에 해요.
-  if (isResized) { isResized = false; isStale = true; world.resize(); }
+  if (isResized) { isResized = false; isStale = true; world.resize(); if (screen === 'result') world.room = findRoom(); }
   if (screen !== 'paused') advance(dt);
   input.rumble(settings.hasShake && screen === 'driving' ? rumble.update(drive, dt) : STILL, performance.now());
   // 장치가 멈춰 있으면 소리의 시계도 멈춰서, 바꾸라는 말이 한때에 쌓이기만 해요.
