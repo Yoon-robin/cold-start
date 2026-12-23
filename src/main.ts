@@ -5,7 +5,7 @@ import { Voice } from './audio/voice.ts';
 import type { Controls } from './sim/car.ts';
 import { Course, Drive, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive.ts';
 import { buildGoals, buildMatch, chooseTarget, findGoal, gapTo, GUIDE, type Goal, type Target } from './sim/goal.ts';
-import { Caller, nameCorner, paceOf, wasTooFast } from './sim/notes.ts';
+import { callCorner, Caller, isCornerOf, nameCorner, paceOf, wasTooFast, type Corner } from './sim/notes.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
 import { describeGap, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land } from './ui/hud.ts';
 import { holdGas, Input, type Action } from './ui/input.ts';
@@ -161,11 +161,14 @@ function dissolve(): void {
   };
 }
 
-function start(mode: Mode): void {
+/** 연습을 마치면 돌아갈 판 */
+let practisedFrom: Mode = 'sprint';
+
+function start(mode: Mode, corner?: Corner): void {
   void startAudio();
   dissolve();
   keepDistance();
-  drive = new Drive(mode, course);
+  drive = corner ? Drive.practise(course, corner) : new Drive(mode, course);
   // 다시 달릴 때는 기다릴 것 없이 엔진이 돌고 있어요.
   if (screen === 'menu') drive.ignite();
   caller = new Caller();
@@ -188,7 +191,16 @@ function recover(): void {
   show('driving');
 }
 
+/** 사고 난 굽이만 다시 돌아 봐요. 연습을 마친 뒤에 누르면 한 번 더 돌아요. */
+function practise(): void {
+  const corner = drive.practice ?? failedCorner();
+  if (!corner) return;
+  if (!drive.practice) practisedFrom = drive.mode;
+  start('free', corner);
+}
+
 function restart(): void {
+  if (drive.practice) return drive.outcome?.kind === 'finish' ? start(practisedFrom) : practise();
   if (drive.mode === 'free' && drive.distance > 0) recover();
   else start(drive.mode);
 }
@@ -221,7 +233,7 @@ function setCode(next: number): void {
 function openPause(): void {
   get('pauseTitle').textContent = screen === 'menu' ? '설정' : '잠깐 멈춤';
   get('pauseRow').hidden = screen === 'menu';
-  get('restart').textContent = drive.mode === 'free' ? '길로 돌아가기' : '처음부터';
+  get('restart').textContent = drive.practice ? '다시' : drive.mode === 'free' ? '길로 돌아가기' : '처음부터';
   get('closeSettings').hidden = screen !== 'menu';
   if (screen === 'driving') show('paused');
   get('voiceNote').textContent = voice.isAvailable ? '굽이를 미리 불러 줘요. 기기에 든 기계 목소리라 어색할 수 있어요' : '이 기기에 한국어 목소리가 없어 표지판으로만 알려 줘요';
@@ -308,13 +320,19 @@ function saveOutcome(): void {
   if (!isCounted) saveReach(course.code, drive.distance);
 }
 
+/** 사고가 난 굽이 */
+function failedCorner(): Corner | null {
+  const { entry, outcome, spot } = drive;
+  return entry && outcome?.kind === 'crash' && outcome.cause !== 'storm' && isCornerOf(entry, spot.s) ? entry.corner : null;
+}
+
 /** 굽이에 너무 빨리 들어가 난 사고면, 다음 판에 무엇을 바꿀지 알 수 있게 속도로 알려요. */
 function paintWhy(): void {
-  const { entry, outcome } = drive, box = get('resultWhy');
-  const isWhy = entry !== null && outcome?.kind === 'crash' && outcome.cause !== 'storm' && wasTooFast(entry, drive.spot.s);
+  const { entry } = drive, box = get('resultWhy');
+  const isWhy = entry !== null && failedCorner() !== null && wasTooFast(entry, drive.spot.s);
   box.hidden = !isWhy;
   if (!isWhy) return;
-  const told = [`${nameCorner(entry.corner)}${entry.corner.grade ? ' 굽이' : ''}에 ${Math.round(entry.speed * 3.6)} km/h로 들어갔어요.`, `${paceOf(entry.corner)} km/h면 돌 수 있어요.`];
+  const told = [`${callCorner(entry.corner)}에 ${Math.round(entry.speed * 3.6)} km/h로 들어갔어요.`, `${paceOf(entry.corner)} km/h면 돌 수 있어요.`];
   box.replaceChildren(...told.flatMap((text) => [Object.assign(document.createElement('span'), { textContent: text }), ' ']));
 }
 
@@ -336,10 +354,35 @@ function paintBends(): void {
   box.querySelector('figcaption')!.replaceChildren(...tell('lost', '가장 늦은 굽이', worst), ...tell('won', '가장 빠른 굽이', finest));
 }
 
+function paintMore(rows: [string, string][]): void {
+  get('resultMore').replaceChildren(...rows.map(([name, value]) => {
+    const row = document.createElement('div');
+    row.append(Object.assign(document.createElement('dt'), { textContent: name }), Object.assign(document.createElement('dd'), { textContent: value }));
+    return row;
+  }));
+}
+
+function paintButtons(again: string, repeat: string): void {
+  get('again').querySelector('span')!.textContent = again;
+  get('practise').textContent = repeat;
+  get('practise').hidden = !repeat;
+}
+
+function finishPractice(corner: Corner): void {
+  get('resultTitle').textContent = `${callCorner(corner)}${corner.grade ? '를' : '을'} 돌았어요`;
+  get('resultMain').replaceChildren(String(Math.round(drive.entry!.speed * 3.6)), Object.assign(document.createElement('small'), { textContent: 'km/h로 들어갔어요' }));
+  const longest = Math.round(drive.longestSlide);
+  paintMore([['권장 속도', `${paceOf(corner)} km/h`], ...(longest > 10 ? [['가장 긴 드리프트', `${longest} m`] as [string, string]] : [])]);
+  for (const id of ['resultWhy', 'bends', 'send']) get(id).hidden = true;
+  paintButtons('처음부터 달리기', '한 번 더');
+  show('result');
+}
+
 let hasWarnedUnsaved = false;
 function finish(): void {
   const { outcome } = drive;
   if (!outcome) return;
+  if (drive.practice) return finishPractice(drive.practice);
   if (hasUnsavedRecords() && !hasWarnedUnsaved) {
     hasWarnedUnsaved = true;
     toast('저장할 자리가 없어요. 창을 닫으면 기록이 사라져요');
@@ -376,13 +419,10 @@ function finish(): void {
     // 지난번과 같은 곳이면 위의 큰 숫자를 되풀이하는 줄이라 빼요.
     if (before.reach && Math.abs(gain) > 1) more.unshift(['가장 멀리 간 곳', gain > 1 ? `${formatDistance(gain)} 더 갔어요` : formatDistance(before.reach)]);
   }
-  get('resultMore').replaceChildren(...more.map(([name, value]) => {
-    const row = document.createElement('div');
-    row.append(Object.assign(document.createElement('dt'), { textContent: name }), Object.assign(document.createElement('dd'), { textContent: value }));
-    return row;
-  }));
+  paintMore(more);
   paintWhy();
   paintBends();
+  paintButtons('다시 달리기', failedCorner() ? '이 굽이 연습' : '');
   get('send').hidden = !isFinish;
   const from = findScore(isFinish ? formatTime(drive.time) : formatDistance(drive.distance));
   show('result');
@@ -480,7 +520,7 @@ function act(action: Action): boolean {
     else if (chosen) chosen.click();
     else if (pauseBox.open) closePause();
     else if (screen === 'menu') start('sprint');
-    else if (screen === 'result') start(drive.mode);
+    else if (screen === 'result') restart();
     else return false;
   } else if (action === 'view' && screen === 'driving') {
     settings.view = settings.view === 'cabin' ? 'hood' : 'cabin';
@@ -526,6 +566,7 @@ function bind(): void {
   // 뒤로 가기처럼 브라우저가 닫은 경우. 늦게 오는 신호라 그새 다시 열렸으면 두어요.
   pauseBox.onclose = () => { if (!pauseBox.open) closePause(); };
   get('restart').onclick = get('again').onclick = restart;
+  get('practise').onclick = practise;
   get('quit').onclick = get('leave').onclick = openMenu;
 
   get('record').hidden = !Recorder.type;
@@ -621,7 +662,11 @@ function advance(dt: number): void {
       // 부딪힌 순간을 잠깐 보여 주고 결과를 띄워요.
       if (resultDelay === 0) { voice.stop(); saveOutcome(); }
       resultDelay += dt;
-      if (resultDelay > (drive.outcome.kind === 'crash' ? 0.9 : 1.3)) { if (drive.mode === 'free') recover(); else finish(); }
+      if (resultDelay > (drive.outcome.kind === 'crash' ? 0.9 : 1.3)) {
+        if (drive.practice && drive.outcome.kind === 'crash') practise();
+        else if (drive.mode === 'free' && !drive.practice) recover();
+        else finish();
+      }
     }
     hud.update(drive, best, target, nextGoal(), dt);
   } else drive.step(COAST, dt);

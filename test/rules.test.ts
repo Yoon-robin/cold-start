@@ -136,6 +136,31 @@ test('브레이크 없이 달리다 난 사고는 굽이 탓으로 알리고, �
   assert.ok(count >= 5, `사고 ${count}번`);
 });
 
+test('사고 난 굽이를 연습하면 그때만큼 빠르게 들어갈 수 있고, 권장 속도로 돌면 끝난다', () => {
+  let count = 0;
+  for (let code = 4100; code < 4106; code++) {
+    const course = new Course(code), run = new Drive('sprint', course);
+    while (!run.outcome && run.time < 240) run.step({ steer: steerAlong(run.road, run.car, run.spot.s), throttle: 1, brake: 0 }, TICK);
+    if (run.outcome?.kind !== 'crash' || !run.entry) continue;
+    const { corner, speed } = run.entry;
+    count++;
+    const practise = (limit: number) => {
+      const drive = Drive.practise(course, corner);
+      while (!drive.outcome && drive.time < 60) {
+        const isHeld = drive.speed ** 2 > limit ** 2 + 6 * Math.max(0, corner.s - drive.spot.s);
+        drive.step({ steer: steerAlong(drive.road, drive.car, drive.spot.s), throttle: isHeld ? 0 : 1, brake: isHeld ? 1 : 0 }, TICK);
+      }
+      return drive;
+    };
+    const fast = practise(Infinity), calm = practise(paceOf(corner) / 3.6);
+    assert.ok(fast.entry?.corner === corner && fast.entry.speed > speed * 0.8, `${code}번 길 ${fast.entry?.speed} < ${speed}`);
+    // 바로 이어지는 굽이에 들어섰어도 연습한 굽이의 빠르기를 말해야 해요.
+    assert.ok(calm.outcome?.kind === 'finish' && calm.entry?.corner === corner, `${code}번 길 ${calm.outcome?.kind}`);
+    assert.ok(calm.spot.s > corner.end && calm.splits.length === 0 && calm.trace.length === 0);
+  }
+  assert.ok(count >= 3, `사고 ${count}번`);
+});
+
 test('시동을 거는 중에 밟아도 바로 걸리고, 시동은 달리는 힘과 시간을 바꾸지 않는다', () => {
   const course = new Course(42), cold = new Drive('sprint', course), warm = new Drive('sprint', course), dt = 1 / 60;
   cold.ignite();

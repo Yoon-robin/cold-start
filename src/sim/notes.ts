@@ -19,6 +19,8 @@ export type Corner = Extract<Note, { kind: 'corner' }>;
 const GRADE = ['헤어핀', '1', '2', '3', '4', '5', '6'];
 /** 화면에 적는 굽이 이름 */
 export const nameCorner = (note: Corner) => `${note.side < 0 ? '좌' : '우'} ${GRADE[note.grade]}${note.isLong ? ' 길게' : ''}`;
+/** 글 속에서 부르는 이름. 헤어핀은 이미 굽이라는 말이에요. */
+export const callCorner = (note: Corner) => `${nameCorner(note)}${note.grade ? ' 굽이' : ''}`;
 
 /**
  * 굽이마다 옆으로 버틸 힘(g). 완만한 굽이일수록 빨라서 핸들이 조금만 늦어도 멀리 밀리니 여유를 더 둬요.
@@ -41,8 +43,11 @@ export function isTooFast(note: Note, gap: number, speed: number): boolean {
 /** 굽이에 들어선 순간의 빠르기(m/s) */
 export interface Entry { corner: Corner; speed: number }
 
-/** s(m)에서 난 사고가 그 굽이에 너무 빨리 들어간 탓인지. 굽이를 나오고 얼마 안 가서 밀려난 것도 그 굽이 탓이에요. */
-export const wasTooFast = ({ corner, speed }: Entry, s: number): boolean => speed * 3.6 > paceOf(corner) * 1.1 && s < corner.end + 60;
+/** s(m)에서 난 사고가 그 굽이에서 난 것인지. 굽이를 나오고 얼마 안 가서 밀려난 것도 그 굽이 탓이에요. */
+export const isCornerOf = ({ corner }: Entry, s: number): boolean => s < corner.end + 60;
+
+/** 그 굽이에 너무 빨리 들어간 탓인지 */
+export const wasTooFast = (entry: Entry, s: number): boolean => entry.speed * 3.6 > paceOf(entry.corner) * 1.1 && isCornerOf(entry, s);
 
 /** 다음에 올 노트들. 이미 지난 것은 빼요. */
 export function findNext(road: Road, s: number, count: number): Note[] {

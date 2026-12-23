@@ -1,6 +1,6 @@
 import { CAR, createCar, hit, stepCar, type Car, type Controls } from './car.ts';
 import { CELL, Forest } from './forest.ts';
-import type { Entry } from './notes.ts';
+import type { Corner, Entry } from './notes.ts';
 import { clamp, lerp, smoothstep } from './random.ts';
 import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, RAIL_LAT, railAt, Road, START, STEP, TUNNEL_WALL, type Sample, type Spot } from './road.ts';
 import { addMark, TRACE_STEP } from './trace.ts';
@@ -87,10 +87,15 @@ function createCarOn(road: Road, s: number): Car {
  */
 const BANK = { from: 3.9, to: 4.9, stiff: 4, most: 5, scrape: 1.6, slip: 0.35, hold: 2.5 } as const;
 
+/** 굽이를 연습할 때 굽이보다 이만큼(m) 앞에서 출발해, 이만큼(m) 지나서도 길 위에 있으면 돈 거예요. 앞이 짧으면 사고 난 속도까지 못 올려서 연습이 안 돼요. */
+const PRACTICE = { runup: 180, after: 20 } as const;
+
 /** 한 번의 주행: 길, 숲, 차, 기록. 화면과 소리는 이걸 읽기만 해요. */
 export class Drive {
   readonly mode: Mode;
   readonly course: Course;
+  /** 연습하는 굽이. 그 굽이만 돌면 끝나요. */
+  readonly practice: Corner | null;
   readonly car: Car;
   hasAssist = true;
   spot: Spot;
@@ -128,12 +133,16 @@ export class Drive {
   /** 이번 step에서 생긴 충돌 */
   readonly impacts: Impact[] = [];
 
-  constructor(mode: Mode, course: Course, from = 0) {
+  constructor(mode: Mode, course: Course, from = 0, practice: Corner | null = null) {
     this.mode = mode;
     this.course = course;
+    this.practice = practice;
     this.car = createCarOn(this.road, from);
     this.spot = this.road.locate(this.car.x, this.car.z, (from - START) / STEP);
   }
+
+  /** 기록과 상관없이 그 굽이 앞에서 출발해 그 굽이만 돌아요. */
+  static practise(course: Course, corner: Corner): Drive { return new Drive('free', course, Math.max(0, corner.s - PRACTICE.runup), corner); }
 
   get road(): Road { return this.course.road; }
   /** 추운 밤에 시동을 걸어요. 그동안에도 밟으면 바로 걸려서, 늦게 출발하지 않아요. */
@@ -219,7 +228,8 @@ export class Drive {
     if (this.started && this.mode === 'sprint' && this.time >= (this.trace.length / 3) * TRACE_STEP) addMark(this.trace, road, this.spot, car.psi);
     if (this.started && this.mode === 'endless') this.front = Math.max(this.front + (CHASE.speed + CHASE.gain * Math.max(0, this.front / 1000)) * dt, this.spot.s - longestLead(this.distance));
     for (let note = road.notes[this.ahead]; note && note.s <= this.spot.s; note = road.notes[++this.ahead]) {
-      if (note.kind === 'corner') this.entry = { corner: note, speed: this.speed };
+      // 연습에서는 바로 이어지는 굽이에 들어서도, 연습한 굽이에 들어간 빠르기를 남겨요.
+      if (note.kind === 'corner' && (!this.practice || this.entry?.corner !== this.practice)) this.entry = { corner: note, speed: this.speed };
     }
     this.collide(dt);
     this.judge();
@@ -434,7 +444,10 @@ export class Drive {
       if (this.lead <= 0) this.outcome = { kind: 'crash', cause: 'storm' };
       return;
     }
-    if (this.mode === 'free') return;
+    if (this.mode === 'free') {
+      if (this.practice && this.spot.s > this.practice.end + PRACTICE.after && Math.abs(this.spot.lat) < RAIL_LAT) this.outcome = { kind: 'finish' };
+      return;
+    }
     if (this.distance >= (this.splits.length + 1) * SPLIT) this.splits.push(this.time);
     if (this.distance >= SPRINT) this.outcome = { kind: 'finish' };
   }
