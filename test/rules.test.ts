@@ -217,3 +217,13 @@ test('서 있을 때는 길이 옆에 있어도 고개를 돌리지 않는다', 
   car.psi += 1.5;
   assert.equal(gazeAlong(road, car, spot.s) + 0, 0);
 });
+
+test('눈보라에 덮인 뒤에 굴러간 거리는 기록에도 결과에도 들어가지 않는다', () => {
+  const drive = placeAt(new Course(1234), 900, 0, 15);
+  drive.step(COAST, TICK);
+  const { distance } = drive, { s } = drive.spot;
+  drive.outcome = { kind: 'crash', cause: 'storm' };
+  for (let i = 0; i < 60; i++) drive.step(COAST, TICK);
+  assert.ok(drive.spot.s > s + 0.5, '차는 더 움직여요');
+  assert.equal(drive.distance, distance);
+});

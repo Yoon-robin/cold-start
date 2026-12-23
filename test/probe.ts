@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { World } from '../src/view/world.ts';
 import { botInput } from './bot.ts';
 
-interface Game { readonly drive: Drive; readonly world: World; start(mode: Mode): void }
+interface Game { readonly drive: Drive; readonly world: World; start(mode: Mode): void; clearTape(): void }
 
 /** 개발 서버에서 window.rally로 쓰는 측정 도구. 화면 갱신 속도에 기대지 않고 직접 그려서 재요. */
 export function createProbe(game: Game) {
@@ -19,6 +19,8 @@ export function createProbe(game: Game) {
     // 눈보라가 앞지른 자리로 옮겨도 잡히지 않게 해요.
     Object.assign(drive, { front: s - 250 });
     world.settle();
+    // 안 그러면 다시 보기가 아직 안 만든 풍경으로 뛰어 까맣게 보여요.
+    game.clearTape();
   };
   return {
     place,

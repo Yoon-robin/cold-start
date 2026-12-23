@@ -1,5 +1,5 @@
 import { SPRINT, type Drive, type Catch } from '../sim/drive.ts';
-import type { Goal, Target } from '../sim/goal.ts';
+import { gapOver, type Goal, type Target } from '../sim/goal.ts';
 import { callCorner, findNext, isTooFast, nameCorner, paceOf, STORM_NEAR } from '../sim/notes.ts';
 import { clamp } from '../sim/random.ts';
 import { GATE, RAIL_LAT, type Note } from '../sim/road.ts';
@@ -23,10 +23,12 @@ export function formatTime(seconds: number): string {
 }
 /** 목표는 딱 떨어지는 초라서 소수점 아래를 빼요. */
 export const formatGoal = ({ time }: Goal) => formatTime(time).slice(0, -3);
+/** 견주는 상대의 이름. 목표는 다섯이라 어느 것인지까지 말해요. 한 판에 여럿을 넘으면 결과 제목이 말하는 목표와 달라져요. */
+export const nameTarget = (target: Target) => (target.name === '목표' ? `목표 ${formatGoal(target)}` : target.name);
 export const formatDistance = (m: number) => (m < 1000 ? `${Math.floor(m)} m` : `${(Math.floor(m / 10) / 100).toFixed(2)} km`);
 
 /** 구간마다 견준 차이(초). 숫자는 흘끗 보고, 말은 처음 온 사람이 읽어요. */
-export function describeGap(seconds: number, rival: Target['name']) {
+export function describeGap(seconds: number, rival: string) {
   const side = Math.sign(Math.round(seconds * 100)) + 0, size = Math.abs(seconds).toFixed(2);
   if (!side) return { side, number: size, words: `${rival}${rival === '기록' ? '과' : '와'} 똑같아요` };
   return { side, number: `${side < 0 ? '−' : '+'}${size}`, words: `${rival}보다 ${side < 0 ? '빨라요' : '늦어요'}` };
@@ -262,7 +264,7 @@ export class Hud {
     if (mode === 'sprint' && drive.splits.length > this.splits) {
       this.splits = drive.splits.length;
       if (target) {
-        const { side, number, words } = describeGap(drive.splits[this.splits - 1] - target.splits[this.splits - 1], target.name);
+        const { side, number, words } = describeGap(gapOver(target, drive.splits), nameTarget(target));
         this.pop(words, side <= 0, drive.time, number);
       }
     }

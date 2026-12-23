@@ -8,7 +8,7 @@ import { buildGoals, buildMatch, chooseTarget, findGoal, gapTo, GUIDE, type Goal
 import { callCorner, Caller, isCornerOf, nameCorner, paceOf, wasTooFast, type Corner } from './sim/notes.ts';
 import { Tape } from './sim/tape.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
-import { describeGap, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land } from './ui/hud.ts';
+import { describeGap, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, nameTarget } from './ui/hud.ts';
 import { holdGas, Input, type Action } from './ui/input.ts';
 import { buildLink, parseLink } from './ui/link.ts';
 import { drawMap } from './ui/map.ts';
@@ -385,7 +385,7 @@ function paintBends(): void {
   const finest = order.find((b) => b.gap < -0.1), worst = order.findLast((b) => b.gap > 0.1);
   box.hidden = !get('resultWhy').hidden || (!finest && !worst);
   if (box.hidden) return;
-  box.querySelector('small')!.textContent = target?.name === '기록' ? '내 최고 기록보다' : `${target?.name}보다`;
+  box.querySelector('small')!.textContent = target!.name === '기록' ? '내 최고 기록보다' : `${nameTarget(target!)}보다`;
   box.querySelector('svg')!.innerHTML = drawMap(course.road, { distance: drive.distance, bends, worst, finest });
   const tell = (name: string, title: string, bend?: Bend) => {
     if (!bend) return [];
@@ -746,7 +746,7 @@ function frame(dt: number): void {
   if (screen !== 'paused' || isStale) world.render(screen === 'paused' ? 0.0005 : dt);
   isStale = false;
   recorder.hold(screen === 'paused');
-  if (recorder.isOn && screen !== 'paused') recorder.draw(get<HTMLCanvasElement>('stage'), { code: course.code, score: drive.mode === 'sprint' ? formatTime(drive.time) : formatDistance(drive.distance), kmh: drive.speed * 3.6 });
+  if (recorder.isOn && screen !== 'paused') recorder.draw(get<HTMLCanvasElement>('stage'), { code: course.code, score: drive.mode === 'sprint' ? formatTime(drive.time) : formatDistance(drive.distance), kmh: world.speed * 3.6 }, world.focus);
 }
 
 function run(): void {
@@ -780,6 +780,6 @@ try { run(); } catch (error) {
 // 개발 서버에서만 여는 측정 도구
 if (import.meta.env.DEV) {
   const { createProbe } = await import('../test/probe.ts');
-  const game = { get drive() { return drive; }, get world() { return world; }, get sound() { return sound; }, start, frame };
+  const game = { get drive() { return drive; }, get world() { return world; }, get sound() { return sound; }, start, frame, clearTape() { tape = new Tape(); } };
   Object.assign(window, { rally: Object.defineProperties(createProbe(game), Object.getOwnPropertyDescriptors(game)) });
 }

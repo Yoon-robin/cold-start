@@ -66,6 +66,13 @@ export function buildMatch(road: Road, time: number): Goal | null {
 /** 화면에 보이는 1/100초까지만 견줘요. 2:38.00으로 보이는데 2:38을 못 넘었다고 하지 않게요. */
 export const gapTo = (goal: Goal, time: number) => Math.floor(time * 100) / 100 - goal.time;
 
+/** 마지막으로 지난 구간까지 target보다 몇 초 늦은지. 정상에서는 결과 창과 같은 셈을 써서, 깬 목표보다 늦었다고 하지 않아요. */
+export function gapOver(target: Target, splits: readonly number[]): number {
+  const last = splits.length - 1;
+  if (last === target.splits.length - 1 && target.name !== '기록') return gapTo(target, splits[last]);
+  return splits[last] - target.splits[last];
+}
+
 /** 아직 못 넘은 목표 가운데 가장 쉬운 것. 모두 넘었으면 undefined */
 export const findGoal = (goals: readonly Goal[], time = Infinity): Goal | undefined => goals.find((goal) => gapTo(goal, time) > 0);
 

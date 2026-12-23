@@ -133,6 +133,8 @@ export class Drive {
   private front = -CHASE.lead;
   /** 눈둑에 뒤를 기댄 정도 0..1. 오른쪽 뒤가 닿으면 +, 왼쪽 뒤면 - */
   lean = 0;
+  /** 끝나지 않은 채로 마지막에 있던 자리(길을 따라 잰 m) */
+  private end = 0;
   /** 길 밖에 멈춰 서 있은 시간(초) */
   private sunk = 0;
   /** 마지막으로 밟은 봉. 지나가는 동안 한 번만 세려고요. */
@@ -164,7 +166,8 @@ export class Drive {
   get load(): number { return Math.max(this.car.throttle * (this.car.shift > 0 ? 0.15 : 1), this.flare); }
   /** 눈보라에 따라잡혀 덮였는지 */
   get isBuried(): boolean { return this.outcome?.kind === 'crash' && this.outcome.cause === 'storm'; }
-  get distance(): number { return Math.max(0, this.spot.s); }
+  /** 간 거리(m). 끝난 뒤에 미끄러져 간 것은 넣지 않아요. */
+  get distance(): number { return Math.max(0, this.outcome ? this.end : this.spot.s); }
   get speed(): number { return Math.hypot(this.car.vx, this.car.vy); }
   /** 가는 쪽과 차가 보는 쪽이 벌어진 각(rad). 아주 느릴 때는 0 */
   get slideAngle(): number { return this.car.vx > 4 ? Math.abs(Math.atan2(this.car.vy, this.car.vx)) : 0; }
@@ -189,6 +192,7 @@ export class Drive {
     const dt = elapsed / count;
     for (let i = 0; i < count && !this.outcome; i++) this.advance(input, dt);
     this.topSpeed = Math.max(this.topSpeed, this.speed);
+    this.end = this.spot.s;
   }
 
   private warm(elapsed: number): void {

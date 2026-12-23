@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describeGap, describeReach, formatDistance, formatTime, toPlace, write } from '../src/ui/hud.ts';
+import { describeGap, describeReach, formatDistance, formatTime, nameTarget, toPlace, write } from '../src/ui/hud.ts';
 
 test('시간과 거리는 아직 이르지 못한 값으로 올려서 보여 주지 않는다', () => {
   assert.deepEqual([0, 59.999, 61.239, 600.5].map(formatTime), ['0:00.00', '0:59.99', '1:01.23', '10:00.50']);
@@ -25,7 +25,14 @@ test('구간 차이는 숫자와 함께 무엇보다 빠른지 늦은지 말한�
   assert.deepEqual(describeGap(0.8, '기록'), { side: 1, number: '+0.80', words: '기록보다 늦어요' });
   // 화면에 0.00으로 보일 차이는 빠르다고도 늦다고도 하지 않아요.
   for (const same of [0, 0.004, -0.004]) assert.deepEqual(describeGap(same, '기록'), { side: 0, number: '0.00', words: '기록과 똑같아요' });
-  assert.equal(describeGap(0, '목표').words, '목표와 똑같아요');
+  assert.equal(describeGap(0, '목표 3:30').words, '목표 3:30와 똑같아요');
+});
+
+test('목표는 다섯이라 어느 목표와 견주는지 말한다', () => {
+  const goal = { time: 210, splits: [], trace: [] };
+  assert.equal(nameTarget({ ...goal, name: '목표' }), '목표 3:30');
+  assert.equal(nameTarget({ ...goal, name: '기록' }), '기록');
+  assert.equal(nameTarget({ ...goal, name: '친구' }), '친구');
 });
 
 test('"끝까지"의 결과는 최고 기록까지 얼마나 모자랐는지, 얼마나 더 갔는지 말한다', () => {

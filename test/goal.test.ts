@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive, SPLIT, SPRINT } from '../src/sim/drive.ts';
-import { buildGoals, buildMatch, chooseTarget, findGoal, GUIDE } from '../src/sim/goal.ts';
+import { buildGoals, buildMatch, chooseTarget, findGoal, gapOver, gapTo, GUIDE } from '../src/sim/goal.ts';
 import { findNext, isTooFast, paceOf, type Corner } from '../src/sim/notes.ts';
 import { findMark, findPull, isBraking, stayAhead, TRACE_STEP } from '../src/sim/trace.ts';
 import { isNewcomer, loadBest, saveReach, saveResult } from '../src/ui/store.ts';
@@ -159,4 +159,14 @@ test('완주하기 전에는 가장 멀리 간 곳을 남기고, 그것만으로
   saveResult(3, 'sprint', [30, 60, 90, 120, 150, 180], 3000);
   saveReach(3, 2000);
   assert.equal(loadBest(3).reach, 0);
+});
+
+test('목표를 깼으면 결승을 지날 때도 그 목표보다 빠르다고 말한다', () => {
+  // 목표 시간은 1초로 올림해서, 마지막 구간 기록과 그 사이에 들어오면 두 셈이 달라요.
+  for (const code of SEEDS) {
+    const goal = buildGoals(new Course(code).road)[0], last = goal.splits.at(-1)!, time = (last + goal.time) / 2, splits = [...goal.splits.slice(0, -1), time];
+    assert.ok(gapTo(goal, time) < 0);
+    assert.equal(gapOver({ ...goal, name: '목표' }, splits), gapTo(goal, time));
+    assert.equal(gapOver({ ...goal, name: '목표' }, splits.slice(0, 2)), 0);
+  }
 });

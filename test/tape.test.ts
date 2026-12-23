@@ -28,6 +28,12 @@ test('테이프에는 마지막 7초만 남고, 차가 더 움직여도 바뀌�
   assert.equal(tape.at(tape.length).car.x, before);
 });
 
+test('끝을 넘긴 시간에는 마지막 모습에 머물러요', () => {
+  const { tape } = film(1234, 400, 2);
+  const last = tape.at(tape.length).car, later = tape.at(tape.length + 3).car;
+  assert.deepEqual([later.x, later.z, later.psi], [last.x, last.z, last.psi]);
+});
+
 test('적은 간격과 다르게 읽어도 고르게 나아가요', () => {
   const { tape } = film(1234, 400, 6);
   const steps = Array.from({ length: 200 }, (_, i) => { const a = tape.at(2 + i / 240).car, b = tape.at(2 + (i + 1) / 240).car; return Math.hypot(b.x - a.x, b.z - a.z); });
@@ -41,6 +47,13 @@ test('부딪힌 것은 한 번씩만 나와요', () => {
   for (let t = 0; t < tape.length + 0.1; t += 1 / 50) seen += tape.impactsIn(t - 1 / 50, t).length;
   assert.ok(all.length > 0);
   assert.equal(seen, all.length);
+});
+
+test('서 있다가 눈보라에 덮이는 모습은 끝까지 담아요', () => {
+  const drive = placeAt(new Course(1234), 400, 0, 0), tape = new Tape();
+  for (let i = 0; i < 60 * 60 && !drive.outcome; i++) { drive.step({ steer: 0, throttle: 0, brake: 0 }, DT); tape.record(drive, DT); }
+  assert.ok(drive.isBuried);
+  assert.equal(tape.at(tape.length).lead, drive.lead);
 });
 
 test('서 있던 시간은 1초까지만 담아요', () => {

@@ -1,3 +1,5 @@
+import { clamp } from '../sim/random.ts';
+
 const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'];
 const WIDTH = 1920, HEIGHT = 1080;
 
@@ -29,11 +31,11 @@ export class Recorder {
     else if (!isHeld && this.recorder?.state === 'paused') this.recorder.resume();
   }
 
-  /** 화면을 그린 바로 뒤에 불러야 해요. 그 순간이 지나면 WebGL 캔버스가 비워져요. */
-  draw(stage: HTMLCanvasElement, { code, score, kmh }: Caption): void {
+  /** 화면을 그린 바로 뒤에 불러야 해요. 그 순간이 지나면 WebGL 캔버스가 비워져요. 넘치는 쪽은 focus가 가운데에 오게 잘라요. */
+  draw(stage: HTMLCanvasElement, { code, score, kmh }: Caption, focus: { x: number; y: number }): void {
     const { pen } = this;
     const scale = Math.max(WIDTH / stage.width, HEIGHT / stage.height), w = stage.width * scale, h = stage.height * scale;
-    pen.drawImage(stage, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h);
+    pen.drawImage(stage, clamp(WIDTH / 2 - focus.x * w, WIDTH - w, 0), clamp(HEIGHT / 2 - focus.y * h, HEIGHT - h, 0), w, h);
     pen.shadowColor = '#000c'; pen.shadowBlur = 12; pen.fillStyle = '#f1f6f3'; pen.textBaseline = 'alphabetic';
     const write = (text: string, x: number, y: number, size: number) => { pen.font = `800 ${size}px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`; pen.fillText(text, x, y); };
     pen.textAlign = 'left';

@@ -24,6 +24,8 @@ export type View = 'cabin' | 'hood';
 export type Quality = 'low' | 'high';
 /** 전조등의 세기 */
 const BEAM = 680;
+/** 다시 보기를 되감는 가장 짧은 간격(초) */
+const SHORTEST = 6;
 const FOG = new THREE.Color(0.0105, 0.0165, 0.0255);
 /** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
 const WHITEOUT = new THREE.Color(0.05, 0.05, 0.052);
@@ -176,6 +178,14 @@ export class World {
     this.settle();
   }
 
+  /** 화면에 보이는 차의 빠르기(m/s). 다시 보는 동안에는 그때의 빠르기예요. */
+  get speed(): number { return this.drive.speed; }
+  /** 화면에서 차가 있는 곳. 왼쪽 위가 (0, 0), 오른쪽 아래가 (1, 1)이에요. */
+  get focus(): { x: number; y: number } {
+    const { x, y, w, h } = this.room;
+    return this.replay ? { x: x + w / 2, y: y + h / 2 } : { x: 0.5, y: 0.5 };
+  }
+
   /** 테이프를 길가에서 본 모습으로 되풀이해 보여 줘요. 새 주행을 show하면 끝나요. */
   play(tape: Tape): void {
     this.replay = { tape, shots: planShots(tape), at: 0, shot: 0 };
@@ -198,11 +208,11 @@ export class World {
     this.settle();
   }
 
-  /** 테이프를 dt만큼 돌려요. 끝나면 어두워졌다가 처음부터 다시 보여 줘요. */
+  /** 테이프를 dt만큼 돌려요. 끝나면 어두워졌다가 처음부터 다시 보여 줘요. 테이프가 짧으면 자꾸 깜빡이지 않게 마지막 모습에 머물러요. */
   private wind(dt: number): void {
     const replay = this.replay!, from = replay.at;
     replay.at += dt;
-    if (replay.at > replay.tape.length) { this.fade = 0; return this.rewind(); }
+    if (replay.at > Math.max(replay.tape.length, SHORTEST)) { this.fade = 0; return this.rewind(); }
     this.drive = replay.tape.at(replay.at);
     for (const impact of replay.tape.impactsIn(from, replay.at)) this.strike(impact);
     if (replay.at > replay.shots[replay.shot].until && replay.shot + 1 < replay.shots.length) { replay.shot++; this.post.cut(); }
