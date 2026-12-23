@@ -4,11 +4,12 @@ import { Sound } from './audio/sound.ts';
 import { Voice } from './audio/voice.ts';
 import type { Controls } from './sim/car.ts';
 import { Course, Drive, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive.ts';
-import { buildGoals, findGoal, gapTo, GUIDE } from './sim/goal.ts';
+import { buildGoals, buildMatch, chooseTarget, findGoal, gapTo, GUIDE, type Goal, type Target } from './sim/goal.ts';
 import { Caller, nameCorner, paceOf, wasTooFast } from './sim/notes.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
 import { describeGap, describeReach, formatDistance, formatGoal, formatTime, Hud } from './ui/hud.ts';
 import { Input, type Action } from './ui/input.ts';
+import { buildLink, parseLink } from './ui/link.ts';
 import { drawMap } from './ui/map.ts';
 import { Recorder } from './ui/recorder.ts';
 import { Rumble, STILL } from './ui/rumble.ts';
@@ -19,15 +20,13 @@ const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getEle
 const COAST: Controls = { steer: 0, throttle: 0, brake: 0 };
 const CAUSE: Record<Cause, string> = { tree: '나무를 들이받았어요', lamp: '가로등을 들이받았어요', rail: '가드레일을 들이받았어요', wall: '터널 벽을 들이받았어요', lost: '길을 벗어났어요', storm: '눈보라에 따라잡혔어요' };
 
+const readLink = () => parseLink(location.hash) ?? { code: todayCode(), time: undefined };
+
 type Screen = 'menu' | 'driving' | 'paused' | 'result';
 
 function todayCode(): number {
   const d = new Date();
   return (d.getFullYear() % 100) * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
-}
-function readCode(): number {
-  const match = /^#(\d{1,6})$/.exec(location.hash);
-  return match ? Number(match[1]) : todayCode();
 }
 
 const settings = loadSettings();
@@ -46,12 +45,14 @@ let audio: AudioContext | null = null;
 let sound: Sound | null = null;
 let audioReady: Promise<void> | null = null;
 let world: World;
-let code = readCode();
+let { code, time: friendTime } = readLink();
 let best = loadBest(code);
-/** 이번 판에 함께 달리는 차의 자취. 없으면 비어 있어요. */
-let rival: readonly number[] = [];
+/** 이번 판에 함께 달리며 견주는 상대 */
+let target: Target | undefined;
 let course = new Course(code);
 let goals = buildGoals(course.road);
+/** 링크로 받은 친구 기록 */
+let friend: Goal | null = null;
 /** 메뉴에서는 출발 표지를 지나 가로등이 보이는 곳에 서 있어요(m). 표지가 제목과 겹치지 않아요. */
 const PARKED = 40;
 let drive = new Drive('sprint', course, PARKED);
@@ -81,10 +82,11 @@ function show(next: Screen): void {
 const nextGoal = () => findGoal(goals, best.sprint?.at(-1));
 
 function paintMenu(): void {
-  const goal = nextGoal();
+  const goal = nextGoal(), rival = chooseTarget(best, goals, friend);
+  const next = rival?.name === '친구' ? `친구 기록 ${formatTime(rival.time)}` : '';
   get('code').textContent = String(code);
   get('map').innerHTML = drawMap(course.road);
-  get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint.at(-1)!)}, ${goal ? `다음 목표 ${formatGoal(goal)}` : '목표를 모두 넘었어요'}` : `목표 ${formatGoal(goals[0])} 안에 고개를 넘어요`;
+  get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint.at(-1)!)}, ${next || (goal ? `다음 목표 ${formatGoal(goal)}` : '목표를 모두 넘었어요')}` : next ? `${next}에 도전해요` : `목표 ${formatGoal(goals[0])} 안에 고개를 넘어요`;
   get('bestEndless').textContent = best.endless ? `최고 기록 ${formatDistance(best.endless)}` : '뒤따라오는 눈보라를 피해 달려요';
 }
 
@@ -169,9 +171,9 @@ function start(mode: Mode): void {
   resultDelay = 0;
   hud.reset();
   applySettings();
-  rival = mode !== 'sprint' ? [] : best.trace.length ? best.trace : nextGoal()?.trace ?? [];
+  target = mode === 'sprint' ? chooseTarget(best, goals, friend) : undefined;
   const isGuided = mode === 'sprint' && isNewcomer();
-  world.show(drive, mode === 'sprint' ? { trace: isGuided ? goals[GUIDE].trace : rival, isGuide: isGuided } : { farthest: best.endless });
+  world.show(drive, mode === 'sprint' ? { trace: isGuided ? goals[GUIDE].trace : target?.trace ?? [], isGuide: isGuided } : { farthest: best.endless });
   show('driving');
 }
 
@@ -185,6 +187,7 @@ function openMenu(): void {
     course = new Course(code);
     goals = buildGoals(course.road);
   }
+  friend = friendTime === undefined ? null : buildMatch(course.road, friendTime);
   drive = new Drive(drive.mode, course, PARKED);
   applySettings();
   world.show(drive);
@@ -194,6 +197,7 @@ function openMenu(): void {
 
 function setCode(next: number): void {
   code = next;
+  friendTime = undefined;
   history.replaceState(null, '', next === todayCode() ? location.pathname + location.search : `#${next}`);
   openMenu();
 }
@@ -297,11 +301,11 @@ function paintWhy(): void {
 
 /** 내 최고 기록이나 목표보다 어느 굽이에서 벌고 잃었는지. 사고 난 까닭을 말했으면 그것만 보여 줘요. */
 function paintBends(): void {
-  const box = get('bends'), bends = compareBends(course.road, drive.trace, rival), order = [...bends].sort((a, b) => a.gap - b.gap);
+  const box = get('bends'), bends = compareBends(course.road, drive.trace, target?.trace ?? []), order = [...bends].sort((a, b) => a.gap - b.gap);
   const finest = order.find((b) => b.gap < -0.1), worst = order.findLast((b) => b.gap > 0.1);
   box.hidden = !get('resultWhy').hidden || (!finest && !worst);
   if (box.hidden) return;
-  box.querySelector('small')!.textContent = best.trace.length ? '내 최고 기록보다' : '목표보다';
+  box.querySelector('small')!.textContent = target?.name === '기록' ? '내 최고 기록보다' : `${target?.name}보다`;
   box.querySelector('svg')!.innerHTML = drawMap(course.road, { distance: drive.distance, bends, worst, finest });
   const tell = (name: string, title: string, bend?: Bend) => {
     if (!bend) return [];
@@ -324,8 +328,9 @@ function finish(): void {
   const isFinish = outcome.kind === 'finish';
   const before = best;
   const record = before.sprint?.at(-1) ?? Infinity;
+  const isFriend = isFinish && target?.name === '친구', isWin = isFriend && gapTo(target!, drive.time) <= 0;
   const passed = isFinish ? goals.findLast((goal) => gapTo(goal, drive.time) <= 0 && gapTo(goal, record) > 0) : undefined;
-  get('resultTitle').textContent = outcome.kind === 'finish' ? (passed ? `정상! 목표 ${formatGoal(passed)}를 깼어요` : isBest ? '정상! 새 기록이에요' : '정상에 닿았어요') : CAUSE[outcome.cause];
+  get('resultTitle').textContent = outcome.kind === 'finish' ? (isWin ? '정상! 친구 기록을 깼어요' : passed ? `정상! 목표 ${formatGoal(passed)}를 깼어요` : isBest ? '정상! 새 기록이에요' : '정상에 닿았어요') : CAUSE[outcome.cause];
   // 단위를 작게 써야 10 km를 넘어도 좁은 화면에서 한 줄에 들어가요.
   const [ran, unit] = formatDistance(drive.distance).split(' ');
   get('resultMain').textContent = isFinish ? formatTime(drive.time) : ran;
@@ -334,13 +339,18 @@ function finish(): void {
   const longest = Math.round(drive.longestSlide), slideRecord = Math.round(before.slide);
   if (longest > 10) more.push(['가장 긴 드리프트', `${longest} m${longest > slideRecord ? (slideRecord ? ', 새 기록' : '') : `, 기록 ${slideRecord} m`}`]);
   if (drive.mode === 'endless') more.unshift(describeReach(drive.distance, before.endless));
-  else if (before.sprint && drive.splits.length) {
+  // 친구를 이긴 판은 내 기록도 당연히 넘은 것이라 두 번 말하지 않아요.
+  else if (before.sprint && drive.splits.length && !isWin) {
     const at = drive.splits.length - 1, { side, number } = describeGap(drive.splits[at] - before.sprint[at], '기록');
     more.unshift([`${isFinish ? '' : `${((at + 1) * SPLIT) / 1000} km까지 `}이전 기록${side ? '보다' : '과'}`, side ? `${number.slice(1)}초 ${side < 0 ? '빨라요' : '늦어요'}` : '똑같아요']);
   }
   if (isFinish) {
     const time = Math.min(record, drive.time), goal = findGoal(goals, time);
-    more.unshift(goal ? [`다음 목표 ${formatGoal(goal)}`, `${gapTo(goal, time).toFixed(2)}초 더 빨리`] : ['다음 목표', '모두 넘었어요']);
+    if (!isFriend || isWin) more.unshift(goal ? [`다음 목표 ${formatGoal(goal)}`, `${gapTo(goal, time).toFixed(2)}초 더 빨리`] : ['다음 목표', '모두 넘었어요']);
+    if (isFriend) {
+      const { side, number } = describeGap(gapTo(target!, drive.time), '친구');
+      more.unshift([`친구 ${formatTime(target!.time)}${side ? '보다' : '과'}`, side ? `${number.slice(1)}초 ${side < 0 ? '빨라요' : '늦어요'}` : '똑같아요']);
+    }
   } else if (drive.mode === 'sprint' && !before.sprint) {
     more.unshift(['정상까지', `${formatDistance(SPRINT - drive.distance)} 남았어요`]);
     const gain = drive.distance - before.reach;
@@ -354,7 +364,31 @@ function finish(): void {
   }));
   paintWhy();
   paintBends();
+  get('send').hidden = !isFinish;
   show('result');
+}
+
+/** 내려받은 파일로 열었으면 주소가 이 컴퓨터의 폴더(사용자 이름까지)라서 남에게 보내지 않고 길 번호만 보내요. */
+const isFile = location.protocol === 'file:';
+
+async function copyLink(time?: number): Promise<void> {
+  const tail = buildLink({ code, time });
+  try {
+    await navigator.clipboard.writeText(isFile ? `Cold Start 게임 주소 맨 끝에 붙이면 같은 길이 나와요: ${tail}` : location.href.split('#')[0] + tail);
+    toast(time !== undefined ? '내 기록이 담긴 링크를 복사했어요' : isFile ? '길 번호를 복사했어요' : '이 길의 링크를 복사했어요');
+  } catch { toast(`복사하지 못했어요. 길 번호: ${tail.slice(1)}`); }
+}
+
+/** 이 길의 최고 기록을 링크에 담아 보내요. 휴대폰에서는 보낼 앱을 고르는 창이 떠요. */
+async function sendRecord(): Promise<void> {
+  const time = loadBest(code).sprint!.at(-1)!;
+  if (!navigator.share || isFile || !matchMedia('(pointer: coarse)').matches) return copyLink(time);
+  try {
+    await navigator.share({ text: `Cold Start ${code}번 길을 ${formatTime(time)}에 넘었어요.`, url: location.href.split('#')[0] + buildLink({ code, time }) });
+  } catch (error) {
+    // 창을 그냥 닫은 것은 고장이 아니에요.
+    if ((error as Error).name !== 'AbortError') await copyLink(time);
+  }
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -460,15 +494,9 @@ function bind(): void {
   for (const way of document.querySelectorAll<HTMLElement>('.way')) way.onclick = () => start(way.dataset.mode as Mode);
   get('today').onclick = () => setCode(todayCode());
   get('another').onclick = () => setCode(1000 + Math.floor(Math.random() * 8999));
-  // 내려받은 파일로 열었으면 주소가 이 컴퓨터의 폴더(사용자 이름까지)라서 남에게 보내지 않고 길 번호만 복사해요.
-  const isFile = location.protocol === 'file:';
   if (isFile) get('share').textContent = '길 번호 복사';
-  get('share').onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(isFile ? `Cold Start ${code}번 길이에요. 게임 주소 맨 끝에 붙이면 같은 길이 나와요: #${code}` : `${location.href.split('#')[0]}#${code}`);
-      toast(isFile ? '길 번호를 복사했어요' : '이 길의 링크를 복사했어요');
-    } catch { toast(`복사하지 못했어요. 길 번호: ${code}`); }
-  };
+  get('share').onclick = () => void copyLink();
+  get('send').onclick = () => void sendRecord();
   get('openSettings').onclick = openPause;
   get('pauseButton').onclick = openPause;
   // 가속을 누른 채 다른 손가락으로 누르면 브라우저가 클릭을 안 보내요.
@@ -533,7 +561,7 @@ function bind(): void {
   }
 
   new ResizeObserver(() => { isResized = true; }).observe(get('stage'));
-  addEventListener('hashchange', () => { code = readCode(); openMenu(); });
+  addEventListener('hashchange', () => { ({ code, time: friendTime } = readLink()); openMenu(); });
   // 출발하기 전에 떠났다 오면 소리를 깨우지 않아요.
   let hadSound = false;
   document.addEventListener('visibilitychange', () => {
@@ -573,7 +601,7 @@ function advance(dt: number): void {
       resultDelay += dt;
       if (resultDelay > (drive.outcome.kind === 'crash' ? 0.9 : 1.3)) finish();
     }
-    hud.update(drive, best, nextGoal(), dt);
+    hud.update(drive, best, target, nextGoal(), dt);
   } else drive.step(COAST, dt);
 }
 

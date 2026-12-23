@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive, SPLIT, SPRINT } from '../src/sim/drive.ts';
-import { buildGoals, findGoal, GUIDE } from '../src/sim/goal.ts';
+import { buildGoals, buildMatch, chooseTarget, findGoal, GUIDE } from '../src/sim/goal.ts';
 import { findNext, isTooFast, paceOf, type Corner } from '../src/sim/notes.ts';
 import { findMark, findPull, isBraking, stayAhead, TRACE_STEP } from '../src/sim/trace.ts';
 import { isNewcomer, loadBest, saveReach, saveResult } from '../src/ui/store.ts';
@@ -110,6 +110,34 @@ test('함께 달리는 차는 자취의 점을 지날 때 빠르기가 뚝 바�
     // 가장 세게 줄일 때도 한 장면에 0.05 m/s쯤이에요.
     for (let t = 1; t < end - 2; t += dt) assert.ok(Math.abs(speed(t + dt) - speed(t)) < 0.12, `${seed}: ${t.toFixed(2)}초`);
   }
+});
+
+test('친구 기록의 차는 받은 시간에 딱 맞춰 정상에 닿고, 나올 수 없는 시간은 무시한다', () => {
+  for (const seed of SEEDS) {
+    const { road } = new Course(seed);
+    for (const time of [152.3, 174.7, 209.05, 380]) {
+      const match = buildMatch(road, time)!;
+      assert.equal(match.time, time);
+      assert.equal(match.splits.length, SPRINT / SPLIT);
+      assert.ok(Math.abs(match.splits.at(-1)! - time) < 0.01, `${seed}: ${time}초인데 ${match.splits.at(-1)}`);
+      for (let t = 1; t < time - 1.5; t++) assert.ok(findMark(match.trace, t)!.s > findMark(match.trace, t - 1)!.s, `${seed}: ${t}초`);
+    }
+    for (const time of [0, 1, 60, 9999]) assert.equal(buildMatch(road, time), null, `${seed}: ${time}초`);
+  }
+});
+
+test('이길 상대는 못 넘은 친구 기록, 내 최고 기록, 다음 목표 차례로 고른다', () => {
+  const goals = [200, 180].map((time) => ({ time, splits: [time], trace: [1] })), friend = { time: 170, splits: [170], trace: [2] };
+  const none = { sprint: null, trace: [] }, mine = { sprint: [185], trace: [3] };
+  assert.deepEqual([chooseTarget(none, goals, null)?.name, chooseTarget(none, goals, null)?.time], ['목표', 200]);
+  assert.deepEqual(chooseTarget(none, goals, friend), { name: '친구', ...friend });
+  assert.equal(chooseTarget(mine, goals, friend)?.name, '친구');
+  assert.deepEqual(chooseTarget(mine, goals, null), { name: '기록', time: 185, splits: [185], trace: [3] });
+  // 화면에 같은 숫자로 보이면 넘은 것이에요.
+  assert.equal(chooseTarget({ sprint: [170.004], trace: [3] }, goals, friend)?.name, '기록');
+  // 자취 없이 기록만 남아 있으면 보여 줄 차가 있는 목표와 겨뤄요.
+  assert.equal(chooseTarget({ sprint: [185], trace: [] }, goals, null)?.name, '목표');
+  assert.equal(chooseTarget({ sprint: [150], trace: [] }, goals, null)?.name, '기록');
 });
 
 test('다음 목표는 아직 못 넘은 것 가운데 가장 쉬운 것이고, 딱 맞추면 넘은 것으로 친다', () => {

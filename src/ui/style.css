@@ -187,7 +187,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--slate); } dialog kbd { backgro
   .panel { padding: 1.25rem 1.25rem 1.125rem; } .row { gap: .25rem .9375rem; } .go { padding-inline: 1.25rem; }
 }
 /* 폭이 좁거나 글씨를 키운 휴대폰에서는 두 굽이의 표지가 나란히 못 들어가요. */
-@media (max-width: 24em) { .note.small { right: 0; top: calc(100% + .375rem); } }
+@media (max-width: 24em) { .panel .row { column-gap: .5625rem; } .note.small { right: 0; top: calc(100% + .375rem); } }
 /* 작은 휴대폰을 눕히면 폭은 좁아도 앞유리가 맨 위까지 와서, 표지를 멈춤 단추 옆으로 올리고 구간 차이는 시간 아래로 내려요. */
 @media (max-width: 47.5em) and (min-aspect-ratio: 3/2) { .notes { top: max(var(--pad), env(safe-area-inset-top)); right: calc(var(--right) + 3rem); } #delta { position: relative; left: 0; margin: .625rem 0 0 .125rem; } }
 /* 태블릿을 세운 화면에서는 속도계가 안내 글 높이까지 올라와요. */
@@ -204,7 +204,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--slate); } dialog kbd { backgro
   .pages section { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.75rem; align-content: start; } form label { padding-block: .4375rem; } select { padding-block: .3125rem; } #homeNote { grid-column: 1 / -1; }
   .panel { bottom: 4%; padding: .9375rem 1.375rem .75rem; } #resultMain { font-size: 3.125rem; margin-block: .5rem .625rem; } #resultMore div { padding-block: .3125rem .25rem; } .panel .row { margin-top: .5625rem; }
   #result:not([hidden]):has(#bends:not([hidden])) { display: grid; grid-template: auto auto 1fr / 1fr 1fr; column-gap: 1.75rem; width: min(45rem, calc(100vw - 2rem)); }
-  #resultMore { grid-area: 1 / 2 / 3; border-top: 0; } #bends { grid-area: 3 / 1; margin: 0; } #result .row { grid-area: 3 / 2; align-self: end; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
+  #resultMore { grid-area: 1 / 2 / 3; border-top: 0; } #bends { grid-area: 3 / 1; margin: 0; } #result .row { grid-area: 3 / 2; align-self: end; column-gap: .9375rem; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
 }
 /* 가장 작은 눕힌 화면에서는 안내 글이 두 엄지 단추 사이에 딱 들어가야 해요. */
 @media (max-width: 47.5em) and (min-aspect-ratio: 3/2) { .touch #hint { padding-inline: .5625rem; letter-spacing: -.03em; } }

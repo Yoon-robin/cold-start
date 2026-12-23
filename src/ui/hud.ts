@@ -1,5 +1,5 @@
 import { SPRINT, type Drive, type Catch } from '../sim/drive.ts';
-import type { Goal } from '../sim/goal.ts';
+import type { Goal, Target } from '../sim/goal.ts';
 import { findNext, isTooFast, nameCorner, paceOf, STORM_NEAR } from '../sim/notes.ts';
 import { GATE, RAIL_LAT, type Note } from '../sim/road.ts';
 import { Coach } from './coach.ts';
@@ -25,7 +25,7 @@ export const formatGoal = ({ time }: Goal) => formatTime(time).slice(0, -3);
 export const formatDistance = (m: number) => (m < 1000 ? `${Math.floor(m)} m` : `${(Math.floor(m / 10) / 100).toFixed(2)} km`);
 
 /** 구간마다 견준 차이(초). 숫자는 흘끗 보고, 말은 처음 온 사람이 읽어요. */
-export function describeGap(seconds: number, rival: '기록' | '목표') {
+export function describeGap(seconds: number, rival: Target['name']) {
   const side = Math.sign(Math.round(seconds * 100)) + 0, size = Math.abs(seconds).toFixed(2);
   if (!side) return { side, number: size, words: `${rival}${rival === '기록' ? '과' : '와'} 똑같아요` };
   return { side, number: `${side < 0 ? '−' : '+'}${size}`, words: `${rival}보다 ${side < 0 ? '빨라요' : '늦어요'}` };
@@ -72,10 +72,12 @@ function arrow(note: Note): string {
 }
 
 /** 출발 전에, 무엇을 목표로 누구와 달리는지 */
-function describeRival(best: Best, goal: Goal | undefined, isNew: boolean): string {
+function describeRival(target: Target | undefined, goal: Goal | undefined, isNew: boolean): string {
   if (isNew) return '\n앞차의 브레이크등이 켜지면 같이 속도를 줄여요';
-  if (best.trace.length) return `${goal ? `\n다음 목표는 ${formatGoal(goal)}예요` : ''}\n내 최고 기록의 차가 함께 달려요`;
-  return goal ? `\n목표 ${formatGoal(goal)}의 차가 함께 달려요` : '';
+  if (!target?.trace.length) return '';
+  if (target.name === '친구') return `\n친구 기록 ${formatTime(target.time)}에 맞춘 차가 함께 달려요`;
+  if (target.name === '목표') return `\n목표 ${formatGoal(target)}의 차가 함께 달려요`;
+  return `${goal ? `\n다음 목표는 ${formatGoal(goal)}예요` : ''}\n내 최고 기록의 차가 함께 달려요`;
 }
 
 /** 길 가운데에서 이보다 멀면(m) 눈에 파묻혀 빠져나오는 데 10초 넘게 걸리거나 못 나와요. */
@@ -134,8 +136,8 @@ export class Hud {
     this.isNew = isNewcomer();
   }
 
-  /** goal은 "정상"에서 다음에 넘을 목표예요. 아직 기록이 없으면 그 목표와 견줘요. */
-  update(drive: Drive, best: Best, goal: Goal | undefined, dt: number): void {
+  /** target은 "정상"에서 함께 달리며 견주는 상대, goal은 다음에 넘을 목표예요. */
+  update(drive: Drive, best: Best, target: Target | undefined, goal: Goal | undefined, dt: number): void {
     this.waited += dt;
     if (this.waited < REST) return;
     const passed = this.waited;
@@ -192,9 +194,8 @@ export class Hud {
 
     if (mode === 'sprint' && drive.splits.length > this.splits) {
       this.splits = drive.splits.length;
-      const before = (best.sprint ?? goal?.splits)?.[this.splits - 1];
-      if (before !== undefined) {
-        const { side, number, words } = describeGap(drive.splits[this.splits - 1] - before, best.sprint ? '기록' : '목표');
+      if (target) {
+        const { side, number, words } = describeGap(drive.splits[this.splits - 1] - target.splits[this.splits - 1], target.name);
         this.pop(words, side <= 0, drive.time, number);
       }
     }
@@ -210,7 +211,7 @@ export class Hud {
     const [go, back, again, slow] = classList.contains('pad') ? ['RT를 당기면', 'LT를 당기고 있으면 후진 · X는 처음부터', 'X를 누르면', 'LT를 당겨']
       : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '오른쪽 위 멈춤 단추에서', '브레이크를 밟아'] : ['W 또는 ↑ 를 누르면', 'S를 누르고 있으면 후진 · R은 처음부터', 'R을 누르면', 'S를 눌러'];
     const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, isCaught: isNewCatch, speed: drive.speed, isOff: Math.abs(drive.spot.lat) > RAIL_LAT, isOver: Boolean(drive.outcome) }, slow) : '';
-    const text = !drive.started ? `${go} 출발해요${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n${formatDistance(best.endless)}에 서 있는 내 차를 지나면 새 기록이에요` : ''}${this.isNew ? '\n밟은 채 꺾으면 미끄러지고, 반대로 꺾으면 잡혀요' : ''}${mode === 'sprint' ? describeRival(best, goal, this.isNew) : ''}`
+    const text = !drive.started ? `${go} 출발해요${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n${formatDistance(best.endless)}에 서 있는 내 차를 지나면 새 기록이에요` : ''}${this.isNew ? '\n밟은 채 꺾으면 미끄러지고, 반대로 꺾으면 잡혀요' : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
       : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : Math.abs(drive.spot.lat) > TOO_DEEP ? `숲에 깊이 빠졌어요\n${again} 처음부터 달려요` : back;
     write(this.hint, text);
     this.hint.hidden = !text;
