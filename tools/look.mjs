@@ -8,7 +8,7 @@
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
 //   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { sleep, visit } from './browser.mjs';
+import { INSETS, sleep, visit } from './browser.mjs';
 
 const OUT = new URL('../shots/', import.meta.url);
 const save = (name, data) => { mkdirSync(OUT, { recursive: true }); writeFileSync(new URL(`${name}.jpg`, OUT), Buffer.from(data, 'base64')); console.log(`shots/${name}.jpg`); };
@@ -47,6 +47,8 @@ async function startTrace({ call, run, on }) {
 const SITE = 'https://yoon-robin.github.io/cold-start/';
 const keyOn = (call) => (type, code, key) => call('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
 const OUTSIDE = `[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility() && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className || e.tagName).join()`;
+/** 카메라 섬 자리에 들어간 글과 단추. 기운 글자와 판의 모서리 몇 점은 봐줘요. */
+const BLOCKED = ({ left, right }) => `[...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button, #hud *, #menu *, #result *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ opacityProperty: true }) && (e.matches('button, #rev') || (!e.childElementCount && e.textContent.trim())) && (r.left < ${left - 10} || r.right > innerWidth - ${right - 10}); }).map((e) => e.id || e.className || e.textContent.trim().slice(0, 12)).join()`;
 
 const jobs = {
   async film(name, setup, controls, every = 0.1, count = 8, size = 'pc') {
@@ -109,7 +111,12 @@ const jobs = {
   },
   async walk(name) {
     await Promise.all(['pc', 'tall', 'wide'].map(async (size) => save(`${name}-${size}`, await visit({ size }, async ({ call, run, capture, stitch, errors }) => {
-      const pictures = [], key = keyOn(call), take = async (label, wait = 0) => { await sleep(wait); pictures.push({ data: await capture(), name: label }); };
+      const pictures = [], blocked = [], key = keyOn(call), take = async (label, wait = 0) => {
+        await sleep(wait);
+        const hidden = INSETS[size] && await run(BLOCKED(INSETS[size]));
+        if (hidden) blocked.push(`${label}: ${hidden}`);
+        pictures.push({ data: await capture(), name: label });
+      };
       const press = (selector) => run(`document.querySelector('${selector}').click()`);
       const until = async (what, limit = 9000) => { const from = Date.now(); while (!(await run(what))) { if (Date.now() - from > limit) throw new Error(`${size}: 기다려도 안 돼요: ${what}`); await sleep(60); } };
       const tap = async (hold) => { await key('keyDown', 'KeyW', 'w'); await sleep(hold); await key('keyUp', 'KeyW', 'w'); };
@@ -124,7 +131,7 @@ const jobs = {
       await until('rally.drive.outcome', 12000); await until(shown); await take('끝까지 결과', 600);
       await press('#again'); await sleep(600); await tap(400); await press('#pauseButton'); await take('멈춤', 400);
       await press('#quit'); await take('다시 메뉴', 700);
-      console.log(size, '페이지 오류', errors.length, '화면 밖', await run(OUTSIDE) || '없음', '기록', await run('localStorage.length'));
+      console.log(size, '페이지 오류', errors.length, '화면 밖', await run(OUTSIDE) || '없음', '섬에 가림', blocked.join(' / ') || '없음', '기록', await run('localStorage.length'));
       return stitch(pictures, size === 'tall' ? 5 : 3);
     }))));
   },

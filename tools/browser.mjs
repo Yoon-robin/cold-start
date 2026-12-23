@@ -13,6 +13,8 @@ export const SIZE = {
   tall: { width: 393, height: 740, deviceScaleFactor: 2, mobile: true },
   wide: { width: 844, height: 390, deviceScaleFactor: 2, mobile: true },
 };
+/** 아이폰을 눕히면 어느 쪽으로 눕혀도 양옆이 카메라 섬만큼 비워야 할 자리예요. */
+export const INSETS = { wide: { top: 0, left: 59, right: 59, bottom: 21 } };
 
 /** 게임을 열고 할 일을 한 뒤 브라우저를 닫아요. 페이지 오류는 errors에 모여요. */
 export async function visit({ size = 'pc', code = 1234, quality, url = process.env.URL ?? 'http://localhost:5183' }, work) {
@@ -68,6 +70,7 @@ export async function visit({ size = 'pc', code = 1234, quality, url = process.e
     await call('Page.enable'); await call('Runtime.enable');
     await call('Emulation.setFocusEmulationEnabled', { enabled: true });
     await call('Emulation.setDeviceMetricsOverride', SIZE[size]);
+    if (INSETS[size]) await call('Emulation.setSafeAreaInsetsOverride', { insets: INSETS[size] });
     if (SIZE[size].mobile) await call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     if (quality) await call('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('cold-start.settings', JSON.stringify({ quality: '${quality}' }))` });
     await call('Page.navigate', { url: `${url.replace(/\/$/, '')}/#${code}` });
