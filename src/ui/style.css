@@ -32,7 +32,7 @@ button { cursor: pointer; border: 0; padding: 0; background: none; -webkit-tap-h
 kbd { font: 700 .86em/1 var(--korean); display: inline-block; padding: .32em .5em; border-radius: 3px; background: var(--snow); color: var(--night); margin-right: .1875rem; }
 
 /* 숫자는 직접 그린 글자체로 써요. 글자마다 폭이 같아서 바뀌어도 흔들리지 않아요. */
-h1, .title, #code, .way .km, .way small, #time, #far, #lead, #delta, .gap, .pace, #kmh, #gear, .speed span, #resultMain, #resultMore dd { font-family: "Cold Start", var(--korean); font-weight: 400; }
+h1, .title, #code, .way .km, .way small, #time, #far, #lead, #delta, .gap, .pace, #kmh, #gear, .speed span, #resultMain, .flying, #resultMore dd { font-family: "Cold Start", var(--korean); font-weight: 400; }
 
 /* 글자체와 같은 각도로 기운 판. 글은 그대로 두고 바탕만 기울여요. */
 .way, .note, .go, #toast, #hint, #lead, #delta { position: relative; isolation: isolate; }
@@ -71,7 +71,7 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 21vh), 11.875rem); line-height: 
 /* 주행 표시 */
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #070d17, 0 0 14px #070d17cc; }
 .trip { position: absolute; left: var(--left); top: max(var(--pad), env(safe-area-inset-top)); width: clamp(8.75rem, 17vw, 14.75rem); }
-#time { font-size: clamp(1.6875rem, 3vw, 2.625rem); line-height: 1; margin-left: -.06em; }
+#time { font-size: clamp(1.6875rem, 3vw, 2.625rem); line-height: 1; margin-left: -.06em; transform-origin: 0 0; }
 #far { font-size: .9375rem; font-weight: 700; margin-top: .4375rem; }
 .track { height: .25rem; background: #eef3f740; margin-top: .5625rem; transform: skewX(var(--lean)); }
 #bar { display: block; height: 100%; background: var(--snow); transform-origin: left; transform: scaleX(0); }
@@ -129,7 +129,8 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 21vh), 11.875rem); line-height: 
 .panel { position: fixed; left: 50%; bottom: 9%; transform: translateX(-50%); width: min(31.25rem, calc(100vw - 2rem)); padding: 1.5rem 1.75rem 1.375rem; animation: rise .32s cubic-bezier(.2, .8, .3, 1); }
 @keyframes rise { from { opacity: 0; translate: 0 1.75rem; } }
 h2 { font-size: 1.375rem; font-weight: 800; letter-spacing: -.03em; text-wrap: balance; }
-#resultMain { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem .1rem; white-space: nowrap; font-size: clamp(3.5rem, 17vw, 5.5rem); line-height: .9; margin: .875rem 0 1.125rem -.06em; } #resultMain small { font-size: 1.25rem; font-weight: 700; margin-left: .2rem; }
+:is(#resultMain, .flying) { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem .1rem; white-space: nowrap; font-size: clamp(3.5rem, 17vw, 5.5rem); line-height: .9; margin: .875rem 0 1.125rem -.06em; } :is(#resultMain, .flying) small { font-size: 1.25rem; font-weight: 700; margin-left: .2rem; }
+.flying { position: fixed; z-index: 5; pointer-events: none; }
 #resultWhy { margin-top: .5rem; font-weight: 600; line-height: 1.45; } #resultWhy span { display: inline-block; }
 #resultMore { border-top: 2px solid var(--night); }
 #resultMore div { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .5625rem 0 .5rem; border-bottom: 1px solid #0d1a2e33; font-weight: 600; font-size: .9375rem; }

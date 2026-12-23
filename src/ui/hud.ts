@@ -1,6 +1,7 @@
 import { SPRINT, type Drive, type Catch } from '../sim/drive.ts';
 import type { Goal, Target } from '../sim/goal.ts';
 import { findNext, isTooFast, nameCorner, paceOf, STORM_NEAR } from '../sim/notes.ts';
+import { clamp } from '../sim/random.ts';
 import { GATE, RAIL_LAT, type Note } from '../sim/road.ts';
 import { Coach } from './coach.ts';
 import { isNewcomer, type Best } from './store.ts';
@@ -49,6 +50,44 @@ export function toPlace(from: Box, to: Box): string {
 function move(element: HTMLElement, from: Keyframe, duration: number, delay = 0): void {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   element.animate([from, {}], { duration, delay, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'backwards' });
+}
+
+const boxOf = (element: Element): DOMRect => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect();
+};
+const FLIGHT = 560;
+
+/** 달리는 동안 보던 숫자가 결과 종이의 제자리(to)로 날아가 내려앉아요. 종이가 떠오르며 흐릴 때도 또렷하게 보이도록 따로 띄운 글자가 날아가요. */
+export function land(from: Box, to: HTMLElement): void {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // 떠오르는 종이가 멈출 자리를 재려고 잠깐 끝까지 보냈다가 처음으로 돌려요.
+  const panel = to.closest('.panel')!, title = panel.querySelector('h2')!;
+  const rises = panel.getAnimations();
+  for (const rise of rises) rise.finish();
+  const text = boxOf(to), box = to.getBoundingClientRect(), { fontSize } = getComputedStyle(to);
+  // 어두운 밤 위에서는 밝다가, 종이의 윗변을 넘을 때 종이 위의 글자색으로 바뀌어요.
+  const middle = (box: Box) => box.y + box.height / 2;
+  const edge = clamp((panel.getBoundingClientRect().top - middle(from)) / (middle(text) - middle(from)), 0.1, 0.9);
+  for (const rise of rises) { rise.currentTime = 0; rise.play(); }
+  const flying = to.cloneNode(true) as HTMLElement;
+  flying.removeAttribute('id');
+  flying.className = 'flying';
+  flying.ariaHidden = 'true';
+  Object.assign(flying.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, margin: '0', fontSize, transformOrigin: `${text.x + text.width / 2 - box.x}px ${text.y + text.height / 2 - box.y}px` });
+  document.body.append(flying);
+  const { color } = getComputedStyle(to), light = getComputedStyle(document.body).color;
+  to.animate({ opacity: [0, 0] }, FLIGHT);
+  // 숫자가 지나가는 길에 있는 제목은 숫자가 내려앉을 때 나타나요.
+  title.animate([{ opacity: 0 }, { opacity: 0, offset: 0.65 }, { opacity: 1 }], FLIGHT);
+  flying.animate([{ transform: toPlace(from, text), color: light }, { color: light, offset: edge - 0.05 }, { color, offset: edge + 0.05 }, { transform: 'none', color }], { duration: FLIGHT, easing: 'cubic-bezier(.45, 0, .15, 1)' }).onfinish = () => flying.remove();
+}
+
+/** 결과로 옮겨 갈 숫자가 지금 화면 어디에 있는지. "정상"은 시간, "끝까지"는 달린 거리예요. 그 숫자를 보여 주고 있지 않으면 없어요. */
+export function findScore(text: string): DOMRect | undefined {
+  const shown = [get('time'), get('far')].find((element) => element.textContent === text && element.checkVisibility({ opacityProperty: true }));
+  return shown && boxOf(shown);
 }
 
 /** 굽이의 급한 정도를 그대로 닮은 화살표 */
@@ -116,6 +155,7 @@ export class Hud {
   /** 글을 마지막으로 고친 뒤 지난 시간. 새 판에서는 바로 고쳐요. */
   private waited = REST;
   private isNew = false;
+  private isDone = false;
   /** 마지막으로 본 잡은 드리프트, 이번 판에서 가장 길었던 것, 그것이 이 길의 새 기록인지 */
   private caught: Catch | null = null;
   private longest = 0;
@@ -130,7 +170,7 @@ export class Hud {
     this.caught = null;
     this.waited = REST;
     this.coach.restart();
-    this.hasPassedBest = false;
+    this.hasPassedBest = this.isDone = false;
     this.delta.hidden = true;
     this.hint.hidden = true;
     this.isNew = isNewcomer();
@@ -145,6 +185,8 @@ export class Hud {
     const { car, mode } = drive;
     const v = drive.speed;
     write(this.time, formatTime(drive.time));
+    // 문을 지나는 순간 시계가 멈춘 것을 알아채게 해요.
+    if (drive.outcome?.kind === 'finish' && !this.isDone) { this.isDone = true; move(this.time, { transform: 'scale(1.25)' }, 520); }
     const whole = mode === 'sprint' ? SPRINT : best.endless || 5000, left = Math.max(0, whole - drive.distance);
     const isClosing = best.endless > 0 && left > 0 && left < CLOSING;
     write(this.far, mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));

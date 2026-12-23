@@ -7,7 +7,7 @@ import { Course, Drive, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive
 import { buildGoals, buildMatch, chooseTarget, findGoal, gapTo, GUIDE, type Goal, type Target } from './sim/goal.ts';
 import { Caller, nameCorner, paceOf, wasTooFast } from './sim/notes.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
-import { describeGap, describeReach, formatDistance, formatGoal, formatTime, Hud } from './ui/hud.ts';
+import { describeGap, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land } from './ui/hud.ts';
 import { Input, type Action } from './ui/input.ts';
 import { buildLink, parseLink } from './ui/link.ts';
 import { drawMap } from './ui/map.ts';
@@ -72,6 +72,7 @@ function show(next: Screen): void {
   get('result').hidden = next !== 'result';
   hud.isVisible = next === 'driving' || next === 'paused';
   document.documentElement.classList.toggle('driving', next === 'driving');
+  document.querySelector('.flying')?.remove();
   if (next !== 'paused' && pauseBox.open) pauseBox.close();
   // 초점이 단추에 남으면 달리다 누른 Space나 Enter가 그 단추를 다시 눌러요. 창이 닫히며 초점을 되돌리니 그다음에 풀어요.
   if (next === 'driving' && document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -365,7 +366,9 @@ function finish(): void {
   paintWhy();
   paintBends();
   get('send').hidden = !isFinish;
+  const from = findScore(isFinish ? formatTime(drive.time) : formatDistance(drive.distance));
   show('result');
+  if (from) land(from, get('resultMain'));
 }
 
 /** 내려받은 파일로 열었으면 주소가 이 컴퓨터의 폴더(사용자 이름까지)라서 남에게 보내지 않고 길 번호만 보내요. */
