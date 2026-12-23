@@ -92,11 +92,17 @@ function paintMenu(): void {
 }
 
 const form = get<HTMLFormElement>('settings');
-const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
+/** 둘 가운데 고르는 것은 단추 묶음(RadioNodeList)이지만 value는 똑같이 읽고 써요. */
+const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+/** 막대가 어디까지 찼는지 그림에 알려 줘요. */
+function paintSliders(): void {
+  for (const slider of form.querySelectorAll<HTMLInputElement>('[type=range]')) slider.style.setProperty('--at', String((slider.valueAsNumber - +slider.min) / (+slider.max - +slider.min)));
+}
 
 function applySettings(): void {
   for (const name of ['quality', 'view', 'light', 'sight', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
-  for (const name of ['hasCalls', 'hasAutoGas', 'hasAssist', 'hasShake', 'hasLens'] as const) (field(name) as HTMLInputElement).checked = settings[name];
+  for (const name of ['hasCalls', 'hasAutoGas', 'hasAssist', 'hasShake', 'hasLens'] as const) field(name).checked = settings[name];
+  paintSliders();
   isStale = true;
   world.view = settings.view;
   world.sight = settings.sight;
@@ -475,9 +481,9 @@ function canRestart(): boolean {
 }
 
 /** 지금 화면에서 고를 수 있는 것들 */
-function choices(): HTMLElement[] {
+function choices(): (HTMLButtonElement | HTMLInputElement)[] {
   const box = pauseBox.open ? pauseBox : screen === 'menu' || screen === 'result' ? get(screen) : null;
-  return box ? [...box.querySelectorAll<HTMLElement>('button, select, input')].filter((c) => c.tabIndex >= 0 && c.checkVisibility({ visibilityProperty: true })) : [];
+  return box ? [...box.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')].filter((c) => !(c.type === 'radio' && !(c as HTMLInputElement).checked) && c.tabIndex >= 0 && c.checkVisibility({ visibilityProperty: true })) : [];
 }
 
 function moveFocus(step: 1 | -1): boolean {
@@ -488,13 +494,19 @@ function moveFocus(step: 1 | -1): boolean {
   return true;
 }
 
-/** 게임패드로 탭·화질·시점·소리 크기를 한 칸 바꿔요. */
+/** 게임패드로 탭·막대·둘 가운데 하나를 한 칸 바꿔요. */
 function adjust(step: 1 | -1): boolean {
   if (turnTab(step)) return true;
   const chosen = document.activeElement;
-  if (chosen instanceof HTMLSelectElement) chosen.selectedIndex = (chosen.selectedIndex + step + chosen.length) % chosen.length;
-  else if (chosen instanceof HTMLInputElement && chosen.type === 'range') { if (step > 0) chosen.stepUp(); else chosen.stepDown(); }
-  else return false;
+  if (!(chosen instanceof HTMLInputElement)) return false;
+  if (chosen.type === 'radio') {
+    const pair = [...form.querySelectorAll<HTMLInputElement>(`[name=${chosen.name}]`)], next = pair[(pair.indexOf(chosen) + step + pair.length) % pair.length];
+    next.click();
+    next.focus({ focusVisible: true } as FocusOptions);
+    return true;
+  }
+  if (chosen.type !== 'range') return false;
+  if (step > 0) chosen.stepUp(); else chosen.stepDown();
   for (const type of ['input', 'change']) chosen.dispatchEvent(new Event(type, { bubbles: true }));
   return true;
 }
@@ -516,7 +528,8 @@ function act(action: Action): boolean {
     if (canRestart()) restart();
   } else if (action === 'confirm') {
     const chosen = choices().find((c) => c === document.activeElement);
-    if (chosen instanceof HTMLSelectElement) adjust(1);
+    // 고른 칸에 서 있으니, 누르면 나머지 하나로 바꿔요.
+    if (chosen?.type === 'radio') adjust(1);
     else if (chosen) chosen.click();
     else if (pauseBox.open) closePause();
     else if (screen === 'menu') start('sprint');
@@ -601,11 +614,11 @@ function bind(): void {
     Object.assign(settings, {
       quality, view: field('view').value, light: Number(field('light').value), sight: Number(field('sight').value),
       volume: Number(field('volume').value), engine: Number(field('engine').value), road: Number(field('road').value), music: Number(field('music').value),
-      hasCalls: (field('hasCalls') as HTMLInputElement).checked,
-      hasAutoGas: (field('hasAutoGas') as HTMLInputElement).checked,
-      hasAssist: (field('hasAssist') as HTMLInputElement).checked,
-      hasShake: (field('hasShake') as HTMLInputElement).checked,
-      hasLens: (field('hasLens') as HTMLInputElement).checked,
+      hasCalls: field('hasCalls').checked,
+      hasAutoGas: field('hasAutoGas').checked,
+      hasAssist: field('hasAssist').checked,
+      hasShake: field('hasShake').checked,
+      hasLens: field('hasLens').checked,
     });
     saveSettings(settings);
     applySettings();

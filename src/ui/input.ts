@@ -62,7 +62,7 @@ export class Input {
     addEventListener('keydown', (e) => {
       guideFor('keyboard');
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const isControl = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+      const isControl = e.target instanceof HTMLInputElement;
       // 설정 칸에서도 ↑↓는 칸을 옮겨요. 브라우저에 맡기면 화질 같은 값이 말없이 바뀌어요. 값은 ←→로 바꿔요.
       const isMove = e.code === 'ArrowUp' || e.code === 'ArrowDown';
       if (KEYS[e.code]) {

@@ -21,6 +21,7 @@ robin이 2026-12-23에 "레퍼런스도 더 조사해봐"라고 해서 만들었
 | 눈 오는 밤의 전조등 ([카네기멜런 대학의 영상](https://www.cs.cmu.edu/~ILIM/projects/IL/smartHeadlight/snow3.html)) | 등에서 가까운 눈이 길 위로 굵은 줄이 되어 쏟아져요. 등보다 높은 곳은 까매요 | **92차례에 넣음.** 빛줄기 안에 눈을 모으고 하늘의 점을 옅게 |
 | 누르고 있기를 덜어 주기 ([엑스박스 접근성 지침 107](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/107), [게임 접근성 지침](https://gameaccessibilityguidelines.com/avoid-provide-alternatives-to-requiring-buttons-to-be-held-down/)) | 3분 동안 가속을 누르는 레이싱을 막히는 예로 들어요. 저절로 가속하는 설정을 권하고, 아스팔트 9가 그렇게 해요 | **93차례에 넣음.** "알아서 가속" |
 | 되감기 ([자이언트 밤의 설명](https://giantbomb.com/rewind/3015-7676/), [그리드 레전드 안내](https://progameguides.com/grid/how-to-use-flashbacks-in-grid-legends/), 검색 요약으로 읽음) | 처음부터 다시 하지 않고 틀린 곳만 되풀이하게 해서 답답함을 덜어요. 기록을 재는 판에서 쓰면 그 기록을 무효로 하는 게임도 있어요 | **95차례에 넣음.** 달리던 판은 그대로 두고, 사고 난 굽이만 따로 연습 |
+| 손가락이 닿는 크기 ([W3C의 설명](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html), 검색 요약으로 읽음) | 누르는 것은 적어도 24×24 px, 넉넉하게는 44×44 px. 막대만 따로 정한 기준은 못 찾았어요 | **96차례에 넣음.** 설정의 막대가 잡히는 높이를 16 → 44 px |
 | 몬테카를로 랠리의 튀리니 고개 ([더트피시](https://dirtfish.com/?p=128773)) | 마른 길로 시작해 꼭대기는 눈, 내리막은 검은 얼음인 밤 산길 | 우리 배경과 가장 닮은 진짜 경기예요. 길 하나 안에서 날씨가 바뀌는 느낌은 그래픽 차례에 견줘요 |
 
 ## 다음 후보 (쓸모가 큰 순서)

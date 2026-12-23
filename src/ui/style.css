@@ -26,7 +26,7 @@ canvas, #hud { touch-action: none; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 h1, h2, p, dl, dd { margin: 0; }
 svg { fill: none; stroke: currentColor; display: block; }
-button, select, input { font: inherit; color: inherit; }
+button, input { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; padding: 0; background: none; -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 3px solid var(--lamp); outline-offset: 4px; }
 kbd { font: 700 .86em/1 var(--korean); display: inline-block; padding: .32em .5em; border-radius: 3px; background: var(--snow); color: var(--night); margin-right: .1875rem; }
@@ -162,13 +162,32 @@ dialog .row { margin: .875rem 0 .25rem; } dialog .tools { margin: .25rem 0 0; }
 .tabs button:hover { color: var(--night); } .tabs [aria-selected=true], .tabs [aria-selected=true]:hover { color: var(--snow); } .tabs [aria-selected=true]::before { background: var(--night); }
 /* 세 쪽을 한자리에 겹쳐 둬요. 탭을 바꿔도 창의 크기와 단추 자리가 그대로예요. */
 .pages { display: grid; } .pages section { grid-area: 1 / 1; min-width: 0; } .pages section:not(.open) { visibility: hidden; }
-form label, .music { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; padding: .75rem 0; border-bottom: 1px solid #0d1a2e26; font-weight: 600; }
+form > .pages > section > label, .pick, .music { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; padding: .75rem 0; border-bottom: 1px solid #0d1a2e26; font-weight: 600; }
 form label { cursor: pointer; }
 form small, #homeNote { display: block; font-weight: 500; font-size: .8125rem; color: var(--slate); margin-top: .125rem; }
 .music span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music button { flex: none; font-size: .9375rem; } .music { padding-block: .25rem; }
-select { background: #fff; border: 2px solid var(--night); border-radius: 3px; padding: .5rem .5625rem; font-weight: 700; }
-input[type=range] { width: clamp(6.5rem, 30vw, 9.375rem); flex: none; accent-color: var(--night); } input[type=checkbox] { width: 1.375rem; height: 1.375rem; accent-color: var(--night); flex: none; }
+/* 둘 가운데 하나는 목록을 열지 않고 한 번에 골라요. */
+.pick { gap: 0; padding-block: .5rem; } .pick span { flex: 1; }
+.pick label { position: relative; isolation: isolate; min-width: 3.75rem; padding: .625rem .875rem; text-align: center; color: var(--slate); }
+.pick label::before { content: ''; position: absolute; inset: 0 -1px; z-index: -1; border: 2px solid var(--night); border-radius: 3px; transform: skewX(var(--lean)); }
+.pick label:has(:checked) { color: var(--snow); } .pick label:has(:checked)::before { background: var(--night); }
+.pick label:hover:not(:has(:checked)) { color: var(--night); }
+.pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pick label:has(:focus-visible)::before { outline: 3px solid var(--lamp); outline-offset: 3px; }
+/* 막대는 주행 화면의 회전수 눈금을 닮았어요. 보이는 눈금과 손잡이는 가늘어도, 손가락을 받는 줄과 손잡이는 2.75rem이에요. 아이폰은 손잡이를 잡아야 움직일 때가 있어요.
+   넓힌 만큼은 줄 사이와 옆의 빈 곳을 써서 창이 커지지 않아요. */
+input[type=range] { -webkit-appearance: none; appearance: none; width: calc(clamp(8rem, 36vw, 10.5rem) + 2rem); height: 2.75rem; margin: -.75rem -1rem; flex: none; background: none; cursor: pointer; touch-action: pan-y;
+  --bar: repeating-linear-gradient(90deg, #0000 0 calc(8.333% - 3px), var(--snow) calc(8.333% - 3px) 8.333%) center / calc(100% - 2rem) .6875rem no-repeat, linear-gradient(90deg, var(--night) calc(var(--at, 0) * (100% - .75rem) + .375rem), #0d1a2e33 0) center / calc(100% - 2rem) .6875rem no-repeat;
+  --grip: linear-gradient(var(--night), var(--night)) center / .75rem 1.625rem no-repeat, linear-gradient(var(--snow), var(--snow)) center / 1.125rem 2rem no-repeat; }
+input[type=range]::-webkit-slider-runnable-track { height: 100%; background: var(--bar); transform: skewX(var(--lean)); }
+input[type=range]::-moz-range-track { height: 100%; background: var(--bar); transform: skewX(var(--lean)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 2.75rem; height: 2.75rem; background: var(--grip); }
+input[type=range]::-moz-range-thumb { width: 2.75rem; height: 2.75rem; border: 0; border-radius: 0; background: var(--grip); transform: skewX(var(--lean)); }
+input[type=range]:focus-visible { outline-offset: -.375rem; }
+input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; width: 2.875rem; height: 1.5rem; margin: 0 .125rem 0 0; flex: none; border: 2px solid var(--night); border-radius: 3px; transform: skewX(var(--lean)); cursor: pointer; }
+input[type=checkbox]::before { content: ''; position: absolute; inset: .1875rem auto .1875rem .1875rem; width: 1.125rem; border-radius: 1px; background: var(--slate); transition: translate .14s ease-out; }
+input[type=checkbox]:checked { background: var(--night); } input[type=checkbox]:checked::before { background: var(--snow); translate: 1.125rem; }
 dialog .keys { margin-top: 1.125rem; color: var(--slate); } dialog kbd { background: var(--night); color: var(--snow); }
 #toast { inset: 1.625rem auto auto 50%; transform: translateX(-50%); margin: 0; border: 0; overflow: visible; width: max-content; max-width: calc(100vw - 3rem); text-wrap: balance; background: none; color: var(--night); font-weight: 700; padding: .75rem 1.5rem; }
 /* 달리는 동안에는 표지판을 가리지 않게 핸들 쪽에 떠요. */
@@ -210,7 +229,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--slate); } dialog kbd { backgro
   .touch #hint { bottom: 5%; font-size: min(.9375rem, 1.9vw); padding: .5625rem .875rem; }
   /* 설정은 두 줄로 놓아야 눕힌 휴대폰의 키에 들어가요. */
   dialog { width: min(47rem, calc(100vw - 1.75rem)); padding: .75rem 1.375rem; } dialog .row { margin-top: .5rem; } .tabs { margin-top: .375rem; } .tabs button { padding-block: .625rem .5625rem; }
-  .pages section { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.75rem; align-content: start; } form label { padding-block: .4375rem; } select { padding-block: .3125rem; } #homeNote { grid-column: 1 / -1; }
+  .pages section { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.75rem; align-content: start; } form > .pages > section > label { padding-block: .4375rem; } .pick { padding-block: .1875rem; } input[type=range] { width: 10rem; } #homeNote { grid-column: 1 / -1; }
   .panel { bottom: 4%; padding: .9375rem 1.375rem .75rem; } #resultMain { font-size: 3.125rem; margin-block: .5rem .625rem; } #resultMore div { padding-block: .3125rem .25rem; } .panel .row { margin-top: .5625rem; }
   #result:not([hidden]):has(#bends:not([hidden])) { display: grid; grid-template: auto auto 1fr / 1fr 1fr; column-gap: 1.75rem; width: min(45rem, calc(100vw - 2rem)); }
   #resultMore { grid-area: 1 / 2 / 3; border-top: 0; } #bends { grid-area: 3 / 1; margin: 0; } #result .row { grid-area: 3 / 2; align-self: end; column-gap: .9375rem; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
