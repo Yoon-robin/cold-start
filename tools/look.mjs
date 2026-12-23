@@ -3,8 +3,10 @@
 //   node tools/look.mjs screens 이름        메뉴·주행·멈춤·결과를 PC·세로·가로로
 //   node tools/look.mjs places 이름 '[{"s":470}, {"s":2300,"view":"hood"}]' [크기 pc] [길 번호]
 //   node tools/look.mjs pace [phone|pc] [cabin|hood]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
+//   node tools/look.mjs walk 이름           사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로로. 개발 서버에서만
+//   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
 //   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { sleep, visit } from './browser.mjs';
 
 const OUT = new URL('../shots/', import.meta.url);
@@ -40,6 +42,10 @@ async function startTrace({ call, run, on }) {
     return { game: spent(own), gpu: spent(gpu) };
   };
 }
+
+const SITE = 'https://yoon-robin.github.io/cold-start/';
+const keyOn = (call) => (type, code, key) => call('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
+const OUTSIDE = `[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility() && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className || e.tagName).join()`;
 
 const jobs = {
   async film(name, setup, controls, every = 0.1, count = 8, size = 'pc') {
@@ -99,6 +105,38 @@ const jobs = {
       const blame = ([place, a, b]) => { const own = game(a, b) * slow, draw = gpu(a, b), most = (b - a) * 0.75; return `${place} m ${Math.round(b - a)} ms ${own > most ? '게임' : draw > most ? '그래픽' : '밖'}(${Math.round(own)}+${Math.round(draw)})`; };
       return `${text}\n  한 장에 쓴 시간: 게임 ${(game(from, to) * slow / count).toFixed(1)} ms, 그래픽 ${(gpu(from, to) / count).toFixed(1)} ms\n  1초 뒤부터 50 ms 넘음: ${late.map(blame).join(', ') || '없음'}`;
     }));
+  },
+  async walk(name) {
+    await Promise.all(['pc', 'tall', 'wide'].map(async (size) => save(`${name}-${size}`, await visit({ size }, async ({ call, run, capture, stitch, errors }) => {
+      const pictures = [], key = keyOn(call), take = async (label, wait = 0) => { await sleep(wait); pictures.push({ data: await capture(), name: label }); };
+      const press = (selector) => run(`document.querySelector('${selector}').click()`);
+      const until = async (what, limit = 9000) => { const from = Date.now(); while (!(await run(what))) { if (Date.now() - from > limit) throw new Error(`${size}: 기다려도 안 돼요: ${what}`); await sleep(60); } };
+      const tap = async (hold) => { await key('keyDown', 'KeyW', 'w'); await sleep(hold); await key('keyUp', 'KeyW', 'w'); };
+      const shown = `!document.getElementById('result').hidden`;
+      await take('메뉴', 900); await press('#openSettings'); await take('설정', 400); await press('#closeSettings');
+      await press('.way'); await key('keyDown', 'KeyW', 'w'); await until('rally.drive.started'); await take('출발 직후', 1500); await key('keyUp', 'KeyW', 'w');
+      // 완주와 눈보라는 바로 앞까지 옮겨 놓고 봐요.
+      await run(`rally.place(2985, 20); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('완주 결과', 600);
+      await press('#leave'); await take('메뉴(기록 있음)', 700);
+      await press('.way[data-mode=endless]'); await sleep(700); await tap(500);
+      await run(`rally.place(1200, 6); rally.drive.front = rally.drive.spot.s - 28; 1`); await take('눈보라가 바로 뒤', 700);
+      await until('rally.drive.outcome', 12000); await until(shown); await take('끝까지 결과', 600);
+      await press('#again'); await sleep(600); await tap(400); await press('#pauseButton'); await take('멈춤', 400);
+      await press('#quit'); await take('다시 메뉴', 700);
+      console.log(size, '페이지 오류', errors.length, '화면 밖', await run(OUTSIDE) || '없음', '기록', await run('localStorage.length'));
+      return stitch(pictures, size === 'tall' ? 5 : 3);
+    }))));
+  },
+  async site(name) {
+    const served = Buffer.from(await (await fetch(SITE, { cache: 'no-store' })).arrayBuffer());
+    console.log('dist와 같은 파일', served.equals(readFileSync(new URL('../dist/index.html', import.meta.url))));
+    await Promise.all(['pc', 'tall'].map(async (size) => save(`${name}-${size}`, await visit({ size, url: SITE }, async ({ call, run, capture, stitch, errors }) => {
+      const pictures = [{ data: await capture(), name: '메뉴' }], key = keyOn(call);
+      await run(`document.querySelector('.way').click()`); await sleep(1500);
+      await key('keyDown', 'KeyW', 'w'); await sleep(4000); pictures.push({ data: await capture(), name: '주행' }); await key('keyUp', 'KeyW', 'w');
+      console.log(size, await run(`location.host + ' 속도 ' + document.getElementById('kmh').textContent + ' 시간 ' + document.getElementById('time').textContent`), '페이지 오류', errors.length);
+      return stitch(pictures, 2);
+    }))));
   },
   async leak() {
     console.log(await visit({ size: 'tall', quality: 'low' }, async ({ run }) => {

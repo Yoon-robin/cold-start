@@ -70,10 +70,11 @@ export async function visit({ size = 'pc', code = 1234, quality, url = process.e
     await call('Emulation.setDeviceMetricsOverride', SIZE[size]);
     if (SIZE[size].mobile) await call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     if (quality) await call('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('cold-start.settings', JSON.stringify({ quality: '${quality}' }))` });
-    await call('Page.navigate', { url: `${url}/#${code}` });
+    await call('Page.navigate', { url: `${url.replace(/\/$/, '')}/#${code}` });
+    // 측정 도구(rally)는 개발 서버에만 있고, 로딩이 걷힌 뒤에 떠요.
     for (let i = 0; ; i++) {
       if (i > 200) throw new Error('게임이 20초 안에 열리지 않아요');
-      if (await run(`Boolean(window.rally && document.getElementById('loading')?.classList.contains('done'))`).catch(() => false)) break;
+      if (await run(`Boolean(document.querySelector('#loading.done') && (window.rally || location.hostname !== 'localhost'))`).catch(() => false)) break;
       await sleep(100);
     }
     const value = await work({ call, run, capture, stitch, errors, on: (method, listener) => listeners.set(method, listener) });

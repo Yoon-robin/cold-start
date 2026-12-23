@@ -4,7 +4,7 @@ import { clamp, smoothstep } from '../sim/random.ts';
 import { displays } from './cabin-console.ts';
 import { dashboard } from './cabin-dash.ts';
 import { finishes } from './cabin-finish.ts';
-import { bonnet, cracks, windscreen, wiperAngle, wipers } from './cabin-glass.ts';
+import { bonnet, cracks, CYCLE, STROKE, windscreen, wiperAngle, wipers } from './cabin-glass.ts';
 import { instruments, SWEEP } from './cabin-instruments.ts';
 import { mirrors } from './cabin-mirrors.ts';
 import { batch, group } from './cabin-parts.ts';
@@ -17,8 +17,6 @@ export const EYE = new THREE.Vector3(-0.37, 1.15, 0.3);
 const SHIFT = { go: 0.15, hold: 0.3, back: 0.3 } as const;
 /** 기어봉을 쥐는 자리(기어봉을 따라 잰 mm) */
 const KNOB = 152;
-/** 와이퍼가 한쪽으로 쓸고 가는 시간(초). 유리 셰이더의 눈 지우기와 맞춰요. */
-const STROKE = 0.55;
 const needleTurn = (t: number) => SWEEP / 2 - clamp(t, 0, 1.03) * SWEEP;
 
 export interface CabinState { hand: number; gear: number; kmh: number; rpm: number; gust: { x: number; z: number }; wetness: number; light: THREE.Color; now: number }
@@ -132,13 +130,11 @@ export class Cabin {
     }
     this.charm.rotation.set(-s.z, 0, s.x);
     this.cycle += dt;
-    if (this.hasWipers && this.cycle >= 3) { this.cycle %= 3; this.onWipe?.(STROKE); }
-    const { cycle } = this;
-    const sweep = cycle < STROKE ? cycle / STROKE : cycle < 2 * STROKE ? 2 - cycle / STROKE : 0;
-    for (const blade of this.wipers) blade.rotation.z = wiperAngle(sweep);
+    if (this.hasWipers && this.cycle >= CYCLE) { this.cycle %= CYCLE; this.onWipe?.(STROKE); }
+    for (const blade of this.wipers) blade.rotation.z = wiperAngle(this.cycle);
     this.cracks.update(dt);
     this.glass.uniforms.uTime.value = state.now;
-    this.glass.uniforms.uCycle.value = cycle;
+    this.glass.uniforms.uCycle.value = this.cycle;
     this.glass.uniforms.uWet.value = state.wetness;
     const date = new Date();
     if (date.getMinutes() !== this.minute) {

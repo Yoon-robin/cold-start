@@ -39,7 +39,13 @@ export function wipers(parent: THREE.Group, m: Finishes) {
   });
 }
 
-export const wiperAngle = (sweep: number) => PARK + sweep * ARC;
+/** 와이퍼가 한 번 쓸고 다음에 쓸기까지, 그리고 한쪽으로 가는 데 걸리는 시간(초). 물방울이 닦이는 때도 이 값을 봐요. */
+export const CYCLE = 3, STROKE = 0.55;
+/** 쓸기 시작한 지 cycle초일 때 날의 각 */
+export function wiperAngle(cycle: number) {
+  const sweep = cycle < STROKE ? cycle / STROKE : cycle < 2 * STROKE ? 2 - cycle / STROKE : 0;
+  return PARK + sweep * ARC;
+}
 
 export function bonnet(body: THREE.Group, m: Finishes) {
   const rand = createRng(81);
@@ -225,8 +231,8 @@ export function windscreen(parent: THREE.Group, light: THREE.Color) {
           vec2 d = p - vec2(uPivot[i], 0.);
           float r = length(d), q = (atan(d.y, d.x) - uPark) / uArc;
           if (r < uRadius && r > .08 && q > 0. && q < 1.) {
-            float up = q * .55, down = .55 + (1. - q) * .55;
-            float since = uCycle > down ? uCycle - down : uCycle > up ? uCycle - up : uCycle + 3. - down;
+            float up = q * ${STROKE.toFixed(3)}, down = (2. - q) * ${STROKE.toFixed(3)};
+            float since = uCycle > down ? uCycle - down : uCycle > up ? uCycle - up : uCycle + ${CYCLE.toFixed(3)} - down;
             age = min(age, since);
           }
         }
