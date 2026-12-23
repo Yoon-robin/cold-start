@@ -138,16 +138,16 @@ export function paintBeam(): THREE.CanvasTexture {
     for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) {
       const x = (i - 256) / 256, y = (256 - j) / 256;
       const spots = Math.exp(-(((x + 0.09) / 0.2) ** 2)) + Math.exp(-(((x - 0.13) / 0.22) ** 2));
-      const wide = Math.exp(-((x / 0.62) ** 2));
+      const wide = Math.exp(-((x / 0.8) ** 2));
       // 오른쪽 위로 살짝 올라가는 컷오프
       const cut = 0.05 + Math.max(0, x) * 0.16;
       const below = cut - y;
       const upper = smoothstep(-0.07, 0.045, below);
-      const fall = Math.exp(-Math.max(0, below) * 9.5) + 0.002;
-      // 차 바로 앞으로 떨어지는 빛은 거두어요. 보닛 시점에서 눈이 하얗게 타요.
+      const fall = Math.exp(-Math.max(0, below) * 5) + 0.002;
+      // 위로 새는 빛도 차 바로 앞에서는 거두어요. 보닛 시점에서 눈이 하얗게 타요.
       const near = Math.exp(-Math.max(0, below - 0.13) * 9);
       const streak = 1 + 0.07 * softNoise(x * 24, y * 5, 3);
-      const light = (upper * fall * (spots * 0.72 + wide * 0.34) + wide * 0.13 * near * smoothstep(0.95, 0, Math.abs(y - 0.1))) * streak * smoothstep(1, 0.75, Math.hypot(x, y));
+      const light = (upper * fall * (spots * 0.5 + wide * 0.52) + wide * 0.13 * near * smoothstep(0.95, 0, Math.abs(y - 0.1))) * streak * smoothstep(1, 0.3, Math.hypot(x, y));
       const v = clamp(light, 0, 1) ** (1 / 2.2) * 255;
       const o = (j * 512 + i) * 4;
       image.data[o] = image.data[o + 1] = image.data[o + 2] = v;

@@ -35,6 +35,11 @@ const BUMP = /* glsl */ `
     return normalize(abs(det) * n - sign(det) * (dh.x * r1 + dh.y * r2));
   }`;
 
+/**
+ * 거친 눈은 비스듬히 온 빛도 온 쪽으로 되돌려요. 운전자는 전조등 바로 위에서 길을 봐서, 이 셈이 없으면 길은 어둡고 먼 나무만 밝아요.
+ */
+const ROUGH: THREE.MeshPhysicalMaterialParameters = { diffuseRoughness: 1 };
+
 function addSnow(material: THREE.MeshStandardMaterial, change: (shader: THREE.WebGLProgramParametersWithUniforms) => void): THREE.MeshStandardMaterial {
   clumps ??= { value: bakeClumps(512) };
   material.onBeforeCompile = (shader) => {
@@ -51,7 +56,7 @@ function addSnow(material: THREE.MeshStandardMaterial, change: (shader: THREE.We
 /** 산비탈의 눈. 같은 무늬가 되풀이돼 보이지 않게 크기를 달리해 겹쳐요. */
 export function createSlope(): THREE.MeshStandardMaterial {
   const { map, normalMap } = bakeSnow(512);
-  return addSnow(new THREE.MeshStandardMaterial({ map, normalMap, vertexColors: true, roughness: 0.92 }), (shader) => {
+  return addSnow(new THREE.MeshPhysicalMaterial({ ...ROUGH, map, normalMap, vertexColors: true, roughness: 0.92 }), (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_fragment>', `
         vec2 wide = mat2(.8, .6, -.6, .8) * vMapUv * .31;
@@ -81,7 +86,7 @@ export function createSlope(): THREE.MeshStandardMaterial {
 /** 다져진 눈길. surface 속성은 (얼음, 터널, 길이 방향 거리)예요. */
 export function createSurface(): THREE.MeshStandardMaterial {
   const { map, normalMap } = bakeRoad(1024);
-  return addSnow(new THREE.MeshStandardMaterial({ map, normalMap, roughness: 1 }), (shader) => {
+  return addSnow(new THREE.MeshPhysicalMaterial({ ...ROUGH, map, normalMap, roughness: 1 }), (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 surface; varying vec3 vSurface;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = surface;');

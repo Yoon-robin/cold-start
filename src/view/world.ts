@@ -20,7 +20,7 @@ import { Wreck } from './wreck.ts';
 export type View = 'cabin' | 'hood';
 export type Quality = 'low' | 'high';
 /** 전조등의 세기 */
-const BEAM = 1900;
+const BEAM = 680;
 const FOG = new THREE.Color(0.0105, 0.0165, 0.0255);
 /** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
 const WHITEOUT = new THREE.Color(0.05, 0.05, 0.052);
@@ -103,7 +103,7 @@ export class World {
     this.scene.matrixAutoUpdate = this.scene.matrixWorldAutoUpdate = false;
     this.cabin = new Cabin(this.rearTarget.texture);
     this.body.add(this.cabin.group);
-    this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, 190, 0.66, 0.3, 1.45);
+    this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, 190, 0.7, 0.5, 1.45);
     this.headlight.map = paintBeam();
     this.headlight.castShadow = true;
     this.headlight.shadow.mapSize.setScalar(this.preset.shadow);
@@ -245,7 +245,7 @@ export class World {
       lamp.intensity = found ? found.power ?? lerp(105, 20, tunnel) : 0;
       if (found) { lamp.position.copy(found.at); lamp.color.copy(found.color); lamp.distance = found.yaw === undefined ? BARE_REACH : shadedReach(found.yaw); }
     });
-    this.tail.intensity = 8 + 36 * car.brake;
+    this.tail.intensity = 3 + 14 * car.brake;
 
     const eye = this.camera.getWorldPosition(new THREE.Vector3());
     const s = Math.sin(car.psi), c = Math.cos(car.psi);

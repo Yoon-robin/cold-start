@@ -10,8 +10,8 @@ import { paintGlow } from './textures.ts';
 
 // 멀리서도 켜진 줄 알아보게, 브레이크를 밟을 때만 빛이 번져요.
 const GLOW = new THREE.Color(1.7, 0.07, 0.04);
-/** 앞차의 전조등: 색, 세기, 닿는 거리(m). 빛의 무늬가 없어서 내 전조등(1900)보다 훨씬 작은 값으로도 비슷하게 밝아요. */
-const BEAM = new THREE.Color(1, 0.88, 0.72), POWER = 260, THROW = 70;
+/** 앞차의 전조등: 색, 세기, 닿는 거리(m). 빛의 무늬가 없어서 내 전조등(680)보다 훨씬 작은 값으로도 비슷하게 밝아요. */
+const BEAM = new THREE.Color(1, 0.88, 0.72), POWER = 90, THROW = 70;
 /** 이보다 가까우면(m) 차체가 전조등에 타지 않게 어둡게 해요. */
 export const FULL_BEAM = 40;
 /** 방향을 따라가는 용수철의 세기(1/초) */
