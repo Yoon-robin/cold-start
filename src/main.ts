@@ -167,8 +167,8 @@ function dissolve(): void {
   };
 }
 
-/** 연습을 마치면 돌아갈 판 */
-let practisedFrom: Mode = 'sprint';
+/** 연습하러 가기 전에 사고가 난 판. 연습을 마치면 여기로 돌아와요. */
+let crashed: Drive | null = null;
 
 function start(mode: Mode, corner?: Corner): void {
   void startAudio();
@@ -182,7 +182,7 @@ function start(mode: Mode, corner?: Corner): void {
   resultDelay = 0;
   hud.reset();
   applySettings();
-  target = mode === 'sprint' ? chooseTarget(best, goals, friend) : undefined;
+  pickTarget();
   showDrive();
   show('driving');
 }
@@ -196,7 +196,16 @@ function recover(): void {
   show('driving');
 }
 
+const pickTarget = () => { target = drive.mode === 'sprint' ? chooseTarget(best, goals, friend) : undefined; };
+
 function carryOn(): void {
+  if (drive.practice) {
+    drive = crashed!;
+    caller = new Caller();
+    hud.reset(drive.splits.length);
+    applySettings();
+    pickTarget();
+  }
   recover();
   toast(`${PENALTY}초를 더했어요`);
 }
@@ -211,12 +220,12 @@ function showDrive(): void {
 function practise(): void {
   const corner = drive.practice ?? failedCorner();
   if (!corner) return;
-  if (!drive.practice) practisedFrom = drive.mode;
+  if (!drive.practice) crashed = drive;
   start('free', corner);
 }
 
 function restart(): void {
-  if (drive.practice) return drive.outcome?.kind === 'finish' ? start(practisedFrom) : practise();
+  if (drive.practice) return drive.outcome?.kind === 'finish' ? start(crashed!.mode) : practise();
   if (drive.mode === 'free' && drive.distance > 0) recover();
   else start(drive.mode);
 }
@@ -383,7 +392,8 @@ function paintButtons(again: string, repeat: string): void {
   get('practise').textContent = repeat;
   get('practise').hidden = !repeat;
   // 아직 완주한 적 없는 길에서는 정상까지 가 보는 것이 먼저라, 이어 달리기를 앞에 크게 놓아요.
-  const canCarryOn = drive.mode === 'sprint' && drive.outcome?.kind === 'crash', carry = get('carryOn'), first = canCarryOn && !best.sprint ? carry : get('again');
+  const { mode, outcome } = drive.practice ? crashed! : drive;
+  const canCarryOn = mode === 'sprint' && outcome?.kind === 'crash', carry = get('carryOn'), first = canCarryOn && !best.sprint ? carry : get('again');
   carry.textContent = `이어 달리기 +${PENALTY}초`;
   carry.hidden = !canCarryOn;
   for (const button of [carry, get('again')]) button.classList.toggle('go', button === first);

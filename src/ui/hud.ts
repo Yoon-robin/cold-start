@@ -119,8 +119,6 @@ function describeRival(target: Target | undefined, goal: Goal | undefined, isNew
   return `${goal ? `\n다음 목표는 ${formatGoal(goal)}예요` : ''}\n내 최고 기록의 차가 함께 달려요`;
 }
 
-/** 길 가운데에서 이보다 멀면(m) 눈에 파묻혀 빠져나오는 데 10초 넘게 걸리거나 못 나와요. */
-const TOO_DEEP = 9;
 /** "끝까지"에서 최고 기록이 이만큼(m) 남으면 간 거리 대신 남은 거리를 보여 줘요. */
 const CLOSING = 500;
 
@@ -169,8 +167,10 @@ export class Hud {
   set isVisible(value: boolean) { this.root.hidden = !value; }
 
   /** 굽이 표지(shown)는 그대로 둬요. 여기서 잊으면 다음 update가 바뀐 줄 몰라 지난 판의 표지가 남아요. */
-  reset(): void {
-    this.splits = this.stuck = this.deltaUntil = this.toBeat = 0;
+  /** 달리던 판으로 돌아올 때는 이미 지난 구간의 수를 알려 줘요. 안 그러면 그 구간의 차이를 다시 띄워요. */
+  reset(splits = 0): void {
+    this.splits = splits;
+    this.stuck = this.deltaUntil = this.toBeat = 0;
     this.caught = null;
     this.waited = REST;
     this.coach.restart();
@@ -277,12 +277,12 @@ export class Hud {
     const { classList } = document.documentElement;
     const afresh = drive.practice ? '다시' : isFree ? '길로 돌아가기' : '처음부터';
     const hasAutoGas = classList.contains('autoGas');
-    const [press, back, again, slow] = classList.contains('pad') ? ['RT를 당기면', `LT를 당기고 있으면 후진 · X는 ${afresh}`, 'X를 누르면', 'LT를 당겨']
-      : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '오른쪽 위 멈춤 단추에서', '브레이크를 밟아'] : ['W 또는 ↑ 를 누르면', `S를 누르고 있으면 후진 · R은 ${afresh}`, 'R을 누르면', 'S를 눌러'];
+    const [press, back, slow] = classList.contains('pad') ? ['RT를 당기면', `LT를 당기고 있으면 후진 · X는 ${afresh}`, 'LT를 당겨']
+      : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '브레이크를 밟아'] : ['W 또는 ↑ 를 누르면', `S를 누르고 있으면 후진 · R은 ${afresh}`, 'S를 눌러'];
     const go = hasAutoGas ? '핸들을 꺾으면' : press;
     const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, isCaught: isNewCatch, speed: drive.speed, isOff: Math.abs(drive.spot.lat) > RAIL_LAT, isOver: Boolean(drive.outcome) }, slow) : '';
     const text = !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n${callCorner(drive.practice)}에 ${paceOf(drive.practice)} km/h로 들어가 봐요` : isFree ? '\n부딪혀도 그 자리에서 이어 달려요' : ''}${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n${formatDistance(best.endless)}에 서 있는 내 차를 지나면 새 기록이에요` : ''}${this.isNew ? `\n${hasAutoGas ? '꺾고 있으면' : '밟은 채 꺾으면'} 미끄러지고, 반대로 꺾으면 잡혀요` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
-      : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : Math.abs(drive.spot.lat) > TOO_DEEP ? `숲에 깊이 빠졌어요\n${again} ${drive.practice ? '다시 해요' : isFree ? '길로 돌아가요' : '처음부터 달려요'}` : back;
+      : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : back;
     write(this.hint, text);
     this.hint.hidden = !text;
     // 세로 화면에서는 두 글이 같은 자리에 와요.

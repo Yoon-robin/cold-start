@@ -87,6 +87,9 @@ function createCarOn(road: Road, s: number): Car {
  */
 const BANK = { from: 3.9, to: 4.9, stiff: 4, most: 5, scrape: 1.6, slip: 0.35, hold: 2.5 } as const;
 
+/** 길 밖 눈에 파묻혀 이만큼(초) 서 있으면 혼자서는 못 나와요. 재 본 일곱 번 가운데 네 번은 앞뒤로 빼 봐도 25초 안에 못 나왔어요. */
+const SUNK = 4;
+
 /** 굽이를 연습할 때 굽이보다 이만큼(m) 앞에서 출발해, 이만큼(m) 지나서도 길 위에 있으면 돈 거예요. 앞이 짧으면 사고 난 속도까지 못 올려서 연습이 안 돼요. */
 const PRACTICE = { runup: 180, after: 20 } as const;
 
@@ -130,6 +133,8 @@ export class Drive {
   private front = -CHASE.lead;
   /** 눈둑에 뒤를 기댄 정도 0..1. 오른쪽 뒤가 닿으면 +, 왼쪽 뒤면 - */
   lean = 0;
+  /** 길 밖에 멈춰 서 있은 시간(초) */
+  private sunk = 0;
   /** 마지막으로 밟은 봉. 지나가는 동안 한 번만 세려고요. */
   private trodden = '';
   /** 시동이 걸리기까지 남은 시간(초)과, 막 걸린 엔진이 치솟은 정도 1..0 */
@@ -227,7 +232,7 @@ export class Drive {
     Object.assign(this.car, createCarOn(this.road, Math.max(0, this.spot.s)));
     this.spot = this.road.locate(this.car.x, this.car.z, this.spot.index);
     this.outcome = this.entry = this.caught = this.lost = null;
-    this.slide = this.straight = 0;
+    this.slide = this.straight = this.sunk = 0;
     this.started = false;
   }
 
@@ -242,6 +247,7 @@ export class Drive {
       if (note.kind === 'corner' && (!this.practice || this.entry?.corner !== this.practice)) this.entry = { corner: note, speed: this.speed };
     }
     this.collide(dt);
+    this.sunk = this.started && Math.abs(this.spot.lat) > RAIL_LAT && this.speed < 0.8 ? this.sunk + dt : 0;
     this.judge();
     this.trackSlide(dt);
   }
@@ -452,6 +458,10 @@ export class Drive {
     }
     if (this.mode === 'endless') {
       if (this.lead <= 0) this.outcome = { kind: 'crash', cause: 'storm' };
+      return;
+    }
+    if (this.sunk > SUNK) {
+      this.outcome = { kind: 'crash', cause: 'lost' };
       return;
     }
     if (this.mode === 'free') {

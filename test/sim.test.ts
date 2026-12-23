@@ -5,7 +5,7 @@ import { createCar, stepCar, type Controls, type Surface } from '../src/sim/car.
 import { Course, Drive, PENALTY, SPLIT, SPRINT, steerAlong } from '../src/sim/drive.ts';
 import { Caller, isTooFast, paceOf, speakNote, speakNumber } from '../src/sim/notes.ts';
 import { CELL } from '../src/sim/forest.ts';
-import { Road, RAIL_LAT } from '../src/sim/road.ts';
+import { Road, RAIL_LAT, START, STEP } from '../src/sim/road.ts';
 import { compareBends, findMark, TRACE_STEP } from '../src/sim/trace.ts';
 import { botInput } from './bot.ts';
 
@@ -659,6 +659,25 @@ test('"정상"에서 사고 뒤에 이어 달리면 시간을 더하고, 브레�
     assert.ok(rough.splits.length === SPRINT / SPLIT && rough.splits.every((t, i) => !i || t > rough.splits[i - 1]));
   }
   assert.ok(crashes >= 4, `사고 ${crashes}`);
+});
+
+test('길 밖 눈에 파묻혀 서 있으면 벗어난 것으로 치고, 길 위나 눈보라 앞에서 서 있는 것은 그대로 둔다', () => {
+  const wait = (mode: 'sprint' | 'free' | 'endless', lat: number, seconds: number, isStarted = true) => {
+    const drive = new Drive(mode, new Course(1234));
+    drive.road.extend(400);
+    const p = drive.road.at(300);
+    Object.assign(drive.car, { x: p.x + Math.cos(p.psi) * lat, z: p.z + Math.sin(p.psi) * lat, psi: p.psi });
+    drive.spot = drive.road.locate(drive.car.x, drive.car.z, (300 - START) / STEP);
+    drive.started = isStarted;
+    for (let i = 0; i < seconds * 60; i++) drive.step({ steer: 0, throttle: 0, brake: 0 }, 1 / 60);
+    return drive.outcome;
+  };
+  const { road } = new Course(1234);
+  road.extend(400);
+  const side = road.at(300).rail || 1, lost = { kind: 'crash', cause: 'lost' };
+  assert.equal(wait('sprint', -side * 7, 3), null);
+  assert.deepEqual([wait('sprint', -side * 7, 8), wait('free', -side * 7, 8)], [lost, lost]);
+  assert.deepEqual([wait('sprint', 1, 8), wait('sprint', -side * 7, 8, false), wait('endless', -side * 7, 8)], [null, null, null]);
 });
 
 test('길이 아무리 길어져도 z로 찾은 자리는 처음부터 훑어 찾은 자리와 같다', () => {

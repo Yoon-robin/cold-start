@@ -121,8 +121,14 @@ const jobs = {
       const until = async (what, limit = 9000) => { const from = Date.now(); while (!(await run(what))) { if (Date.now() - from > limit) throw new Error(`${size}: 기다려도 안 돼요: ${what}`); await sleep(60); } };
       const tap = async (hold) => { await key('keyDown', 'KeyW', 'w'); await sleep(hold); await key('keyUp', 'KeyW', 'w'); };
       const shown = `!document.getElementById('result').hidden`;
+      const crash = `rally.drive.outcome = { kind: 'crash', cause: 'rail' }; 1`;
       await take('메뉴', 900); await press('#openSettings'); await take('설정', 400); await press('#closeSettings');
       await press('.way'); await key('keyDown', 'KeyW', 'w'); await until('rally.drive.started'); await take('출발 직후', 1500); await key('keyUp', 'KeyW', 'w');
+      // 사고 → 그 굽이 연습 → 돌고 나서 → 이어 달리기
+      const bend = await run(`rally.drive.road.notes.find((n) => n.kind === 'corner' && n.s > 700).s`);
+      await run(`rally.place(${bend} - 12, 14); 1`); await until(`rally.drive.entry?.corner.s === ${bend}`); await run(crash); await until(shown); await take('사고 결과', 600);
+      await press('#practise'); await until('rally.drive.practice'); await run(`rally.place(rally.drive.practice.end + 12, 14); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('연습을 마치면', 600);
+      await press('#carryOn'); await until(`rally.drive.rescues === 1 && !rally.drive.practice`); await take('이어 달리기', 700); await tap(300);
       // 완주와 눈보라는 바로 앞까지 옮겨 놓고 봐요.
       await run(`rally.place(2985, 20); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('완주 결과', 600);
       await press('#leave'); await take('메뉴(기록 있음)', 700);
@@ -151,7 +157,7 @@ const jobs = {
   async leak() {
     console.log(await visit({ size: 'tall', quality: 'low' }, async ({ run }) => {
       await run(STILL);
-      return run(`(() => { const w = rally.world, gl = w.gl, live = { 버퍼: 0, 질감: 0 }, out = []; w.adapt = () => {};
+      return run(`(() => { const w = rally.world, gl = w.gl, live = { 버퍼: 0, 질감: 0 }, out = []; w.sharpness.watch = () => false;
         for (const [make, free, k] of [['createBuffer', 'deleteBuffer', '버퍼'], ['createTexture', 'deleteTexture', '질감']]) { const m = gl[make].bind(gl), d = gl[free].bind(gl); gl[make] = () => { live[k]++; return m(); }; gl[free] = (o) => { if (o) live[k]--; d(o); }; }
         for (let lap = 0; lap < 4; lap++) { rally.start('endless'); for (let s = 50; s < 3000; s += 6) { rally.place(s, 20); w.render(1 / 60); } out.push('버퍼 ' + live.버퍼 + ' 질감 ' + live.질감); }
         return out.join(' | '); })()`);
