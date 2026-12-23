@@ -31,6 +31,35 @@ function buildGrit(rate: number): AudioBuffer {
   return buffer;
 }
 
+/** 눈덩이 한 개가 울리는 시간(초)과 가짓수. 앞쪽은 잔 부스러기, 뒤로 갈수록 크고 묵직해요. */
+export const CLOD = { length: 0.3, count: 12 };
+
+/** 바퀴가 던진 눈덩이가 차 바닥과 흙받이를 때리는 소리. 철판이 짧게 울리고, 덩이가 부서지며 부스러기가 흩어져요. */
+function buildClods(rate: number): AudioBuffer {
+  const buffer = buildBuffer(CLOD.length * CLOD.count, rate), data = buffer.getChannelData(0), rng = createRng(29), size = Math.floor(CLOD.length * rate);
+  for (let k = 0; k < CLOD.count; k++) {
+    const one = data.subarray(k * size, (k + 1) * size), heavy = k / (CLOD.count - 1);
+    // 철판의 울림: 큰 덩이는 넓은 바닥을, 잔 것은 흙받이의 좁은 곳을 울려요. 300 Hz 아래는 엔진에 묻혀서 비워 둬요.
+    for (const n of [1, 1.57, 2.31]) {
+      const pitch = (lerp(620, 290, heavy) * n * (0.92 + 0.16 * rng()) * 6.283) / rate, fade = (lerp(0.01, 0.026, heavy) / n) * rate;
+      for (let i = 0; i < fade * 7; i++) one[i] += ((Math.sin(i * pitch) * 0.8) / n) * Math.exp(-i / fade);
+    }
+    const slap = lerp(0.003, 0.009, heavy) * rate, dull = lerp(0.5, 0.22, heavy);
+    for (let i = 0, low = 0; i < slap * 7; i++) {
+      low += (rng() * 2 - 1 - low) * dull;
+      one[i] += low * 2.6 * Math.exp(-i / slap);
+    }
+    for (let i = 0; i < 24; i++) one[i] *= i / 24;
+    for (let n = 0; n < 8 + heavy * 26; n++) {
+      const start = Math.floor((0.008 + 0.17 * rng() ** 2) * rate), fade = (0.0008 + 0.002 * rng()) * rate, loud = 0.5 * rng() ** 2 * Math.exp(-start / (0.07 * rate));
+      for (let i = 0, low = 0; i < fade * 5; i++) { low += (rng() * 2 - 1 - low) * 0.35; one[start + i] += low * loud * Math.exp(-i / fade) * Math.min(1, i / 8); }
+    }
+    const peak = one.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+    for (let i = 0; i < size; i++) one[i] *= Math.min(1, (size - i) / 480) / peak;
+  }
+  return buffer;
+}
+
 function buildEcho(rate: number): AudioBuffer {
   const buffer = buildBuffer(2.4, rate, 2), keep = Math.exp(-2.6 / rate);
   for (let ch = 0; ch < 2; ch++) {
@@ -75,7 +104,7 @@ function buildStarter(rate: number): AudioBuffer {
   return buffer;
 }
 
-const BUILD = { noise: buildNoise, grit: buildGrit, echo: buildEcho, glass: buildGlass, starter: buildStarter };
+const BUILD = { noise: buildNoise, grit: buildGrit, clods: buildClods, echo: buildEcho, glass: buildGlass, starter: buildStarter };
 type Name = keyof typeof BUILD;
 /** 대부분의 기기가 쓰는 표본 빠르기. 다르면 그때 다시 만들어요. */
 const USUAL_RATE = 48000;

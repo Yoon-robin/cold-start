@@ -2,7 +2,7 @@ import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
 import { CAR, type Car } from '../sim/car.ts';
 import type { Drive, Impact } from '../sim/drive.ts';
 import engineSource from './engine-worklet.js?raw';
-import type { Samples } from './samples.ts';
+import { CLOD, type Samples } from './samples.ts';
 
 /** 알갱이 소리를 다른 층과 같은 크기로 맞추는 배수 */
 const GRIT = 1.6;
@@ -46,11 +46,14 @@ export class Sound {
   private readonly sleet: Layer;
   /** 눈에 덮이면 바깥 소리가 먹먹해져요. */
   private readonly cover: BiquadFilterNode;
+  private readonly clods: AudioBuffer;
   private readonly glass: AudioBuffer;
   private readonly starterTone: AudioBuffer;
   /** 돌고 있는 시동 모터 */
   private starter: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private quiet = 1;
+  /** 마지막으로 소리를 맞춘 때(초) */
+  private heard = 0;
   /** 마지막으로 본 주행과 그 기어. 새 주행의 1단은 바꾼 것이 아니에요. */
   private last: { drive: Drive | null; gear: number } = { drive: null, gear: 0 };
 
@@ -79,6 +82,7 @@ export class Sound {
     this.wind = this.layer(this.noise, 'lowpass', 300, 0.2);
     this.howl = this.layer(this.noise, 'bandpass', 520, 5, 1);
     this.sleet = this.layer(this.noise, 'bandpass', 3800, 0.7, 2);
+    this.clods = samples.get('clods', ctx.sampleRate);
     this.glass = samples.get('glass', ctx.sampleRate);
     this.starterTone = samples.get('starter', ctx.sampleRate);
   }
@@ -140,6 +144,10 @@ export class Sound {
     set(this.grit.gain.gain, (slip * (0.55 + deep * 0.25) + dig + roll) * GRIT * (1 - p.ice * 0.6));
     set(this.grit.filter.frequency, lerp(650, 1400, clamp(v / 30, 0, 1)) * lerp(1, 0.55, dig / (dig + slip + 0.001)) + p.ice * 900, 0.08);
     set(this.grit.source.playbackRate, 0.75 + clamp(v / 30, 0, 1) * 0.5, 0.1);
+    // 단단한 길에서는 가끔, 미끄러지거나 눈둑을 헤치면 우수수 때려요. 얼음과 터널 바닥에는 던질 눈이 없어요.
+    const often = (clamp(v / 28, 0, 1) * 2 + slip * 9 + deep * clamp(v / 9, 0, 1) * 7) * snow * (1 - p.ice * 0.9);
+    if (isRunning && Math.random() < often * Math.min(0.05, now - this.heard)) this.pelt(now, clamp(v / 28, 0.3, 1));
+    this.heard = now;
     // 서 있어도 히터 바람이 낮게 깔려요. 눈에 덮이면 바람이 닿지 않아요.
     set(this.wind.gain.gain, 0.12 + clamp(v / 42, 0, 1) ** 2 * 1.2 + (drive.isBuried ? 0 : drive.storm * 0.1 + drive.chase * 0.7), drive.isBuried ? 0.5 : 0.05);
     set(this.wind.filter.frequency, 180 + v * 9 + drive.chase * 160);
@@ -149,6 +157,15 @@ export class Sound {
     set(this.howl.filter.frequency, 470 + gust * 260 + sway * 110, 0.2);
     set(this.sleet.gain.gain, gust * 0.5 * (0.8 + 0.2 * noise1(now * 7, 13)));
     set(this.cover.frequency, drive.isBuried ? 210 : OPEN, drive.isBuried ? 0.16 : 0.02);
+  }
+
+  /** 눈덩이 하나가 발밑을 때려요. 큰 것은 드물어요. */
+  private pelt(now: number, power: number): void {
+    const { ctx } = this, heavy = Math.random() ** 2, which = Math.floor(heavy * CLOD.count);
+    const clod = new AudioBufferSourceNode(ctx, { buffer: this.clods, playbackRate: 0.88 + Math.random() * 0.24 });
+    const side = new StereoPannerNode(ctx, { pan: (Math.random() < 0.5 ? -1 : 1) * lerp(0.25, DOOR, Math.random()) });
+    clod.connect(new GainNode(ctx, { gain: power * lerp(0.6, 2, heavy) })).connect(side).connect(this.road);
+    clod.start(now, which * CLOD.length, CLOD.length);
   }
 
   /** 부딪힌 자리가 차의 어느 쪽인지에 맞춰 그쪽 귀에 크게 들려요. */
