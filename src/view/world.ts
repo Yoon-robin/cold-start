@@ -9,6 +9,7 @@ import { Post } from './post.ts';
 import { Rival } from './rival.ts';
 import { Flares } from './flares.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
+import { Sharpness } from './sharpness.ts';
 import { LAMPS, Snowfall } from './snowfall.ts';
 import { Stormfront } from './stormfront.ts';
 import { Terrain } from './terrain.ts';
@@ -85,8 +86,7 @@ export class World {
   private fade = 0;
   /** 눈보라에 덮이는 정도 0..1 */
   private buried = 0;
-  private scale = 1;
-  private readonly pace = { time: 0, frames: 0, before: 0, isDone: false };
+  private readonly sharpness = new Sharpness();
 
   constructor(canvas: HTMLCanvasElement, quality: Quality) {
     this.preset = PRESET[quality];
@@ -162,6 +162,7 @@ export class World {
       this.trees.reset(drive.course.forest);
       this.flares.place(drive.road);
     }
+    if (this.sharpness.raise()) this.resize();
     this.settle();
   }
 
@@ -197,7 +198,7 @@ export class World {
   resize(): void {
     const { clientWidth: width, clientHeight: height } = this.renderer.domElement;
     if (!width || !height) return;
-    const ratio = Math.min(devicePixelRatio, this.preset.ratio) * this.scale;
+    const ratio = Math.min(devicePixelRatio, this.preset.ratio) * this.sharpness.scale;
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
     this.post.resize(width, height, ratio);
@@ -206,7 +207,8 @@ export class World {
 
   render(dt: number): void {
     // 해상도를 바꾸면 캔버스가 지워지니 그리기 전에 해요.
-    this.adapt(dt);
+    // 멈춘 화면은 아주 짧은 시간으로 다시 그려서, 빠른 것으로 잘못 세지 않게 빼요.
+    if (dt > 0.001 && this.sharpness.watch(dt)) this.resize();
     const { drive } = this;
     const { car, road, spot } = drive;
     this.now += dt;
@@ -401,27 +403,5 @@ export class World {
     this.cabin.group.visible = this.snowfall.mesh.visible = this.rival.beam.visible = true;
     this.tail.visible = false;
     this.renderer.shadowMap.needsUpdate = false;
-  }
-
-  /** 느리면 해상도를 한 단계씩 낮춰요. 낮춰도 빨라지지 않으면(화면 갱신이 묶인 경우) 되돌리고 그만해요. */
-  private adapt(dt: number): void {
-    const { pace } = this;
-    if (pace.isDone || this.now < 3 || dt < 0.001) return;
-    pace.time += dt;
-    pace.frames++;
-    if (pace.time < 2.5) return;
-    const mean = pace.time / pace.frames;
-    pace.time = pace.frames = 0;
-    if (pace.before && mean > pace.before * 0.93) {
-      this.scale += 0.15;
-      pace.isDone = true;
-    } else if (mean > 1 / 48 && this.scale > 0.6) {
-      pace.before = mean;
-      this.scale -= 0.15;
-    } else {
-      pace.before = 0;
-      return;
-    }
-    this.resize();
   }
 }

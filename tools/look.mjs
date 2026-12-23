@@ -101,7 +101,7 @@ const jobs = {
         await new Promise((done) => { const tick = (t) => { hold(bot(rally.drive, .45)); const g = t - last; last = t; gaps.push(g); if (g > 50 && t - from > 1000) late.push([Math.round(rally.drive.distance), t - g, t]);
           t - from < 15000 && !rally.drive.outcome ? requestAnimationFrame(tick) : done(); }; requestAnimationFrame(tick); });
         const list = gaps.slice(5).sort((a, b) => a - b), q = (p) => list[Math.floor((list.length - 1) * p)].toFixed(1);
-        const text = [Math.round(list.length / list.reduce((a, b) => a + b) * 1000) + ' fps', 'p50 ' + q(.5), 'p95 ' + q(.95), 'p99 ' + q(.99), '해상도 배율 ' + rally.world.scale].join(', '); return { text, late, from, to: last, count: gaps.length }; })()`);
+        const text = [Math.round(list.length / list.reduce((a, b) => a + b) * 1000) + ' fps', 'p50 ' + q(.5), 'p95 ' + q(.95), 'p99 ' + q(.99), '해상도 배율 ' + rally.world.sharpness.scale].join(', '); return { text, late, from, to: last, count: gaps.length }; })()`);
       const { game, gpu } = await stop();
       // 느린 CPU 흉내는 이 창만 쉬게 하는 것이라 쓴 시간에는 안 잡혀요. 그래서 배수를 곱해 견줘요.
       // 멈춘 시간의 4분의 3을 쓰지 않았으면 다른 프로그램이 막은 거예요. 일부러 멈춘 장은 95%를 썼고 밖을 기다린 장은 16%였어요.
