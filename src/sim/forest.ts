@@ -29,7 +29,7 @@ export class Forest {
     const { road } = this;
     const rng = createRng(Math.floor(hash(ix, iz, road.seed + 9) * 2 ** 32));
     const x0 = ix * CELL, z0 = iz * CELL;
-    const near = road.samples.filter((p) => p.z > z0 - 30 && p.z < z0 + CELL + 30 && p.x > x0 - 40 && p.x < x0 + CELL + 40);
+    const near = road.samples.slice(road.firstBelow(z0 + CELL + 30), road.firstBelow(z0 - 30)).filter((p) => p.x > x0 - 40 && p.x < x0 + CELL + 40);
     const trees: Tree[] = [];
     const side = 6;
     for (let i = 0; i < side * side; i++) {

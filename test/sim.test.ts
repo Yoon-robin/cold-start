@@ -634,3 +634,16 @@ test('그냥 달리기는 눈보라도 끝도 없고, 사고가 나면 온 거�
     assert.ok(crashes >= 3, `사고 ${crashes}`);
   }
 });
+
+test('길이 아무리 길어져도 z로 찾은 자리는 처음부터 훑어 찾은 자리와 같다', () => {
+  for (const seed of [1234, 77]) {
+    const road = new Road(seed);
+    road.extend(20000);
+    const last = road.samples.length - 1;
+    for (let i = 0; i <= last; i++) if (i) assert.ok(road.samples[i].z < road.samples[i - 1].z, `길이 되돌아가요: ${i}`);
+    for (const z of [1000, 0.5, -333.3, road.samples[4000].z, road.samples[last].z, road.samples[last].z - 50]) {
+      const first = road.samples.findIndex((p) => p.z <= z);
+      assert.equal(road.firstBelow(z), first < 0 ? last + 1 : first);
+    }
+  }
+});

@@ -134,6 +134,16 @@ export class Road {
     return { s, index: best, lat: (x - q.x) * Math.cos(q.psi) + (z - q.z) * Math.sin(q.psi) };
   }
 
+  /** z를 지난 첫 표본의 차례. 길은 늘 -z 쪽으로 나아가서, 오래 달려 길이 길어져도 금방 찾아요. */
+  firstBelow(z: number): number {
+    let lo = 0, hi = this.samples.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.samples[mid].z > z) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+
   /** 길 바깥 산비탈의 높이. 가까운 표본들이 저마다 예측한 높이를 거리로 섞어요. */
   hill(x: number, z: number): number { return this.survey(x, z).y; }
 
@@ -141,13 +151,8 @@ export class Road {
   survey(x: number, z: number): { y: number; gap: number; tunnel: number } {
     const reach = 36;
     const list = this.samples;
-    let lo = 0, hi = list.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (list[mid].z > z + reach) lo = mid + 1; else hi = mid;
-    }
     let sum = 0, total = 0, nearest = Infinity, tunnel = 0;
-    for (let i = lo; i < list.length && list[i].z > z - reach; i += 2) {
+    for (let i = this.firstBelow(z + reach); i < list.length && list[i].z > z - reach; i += 2) {
       const p = list[i];
       const dx = x - p.x, dz = z - p.z;
       const d2 = dx * dx + dz * dz;
