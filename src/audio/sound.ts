@@ -130,7 +130,7 @@ export class Sound {
     set(this.road.gain, 0.56 * this.levels.road);
     set(this.engineTone.frequency, 260 + load * 90 + rpm * 0.02 + p.tunnel * 260, 0.1);
     set(this.echo.gain, p.tunnel * 0.5, 0.15);
-    const deep = smoothstep(3.7, 5, Math.abs(spot.lat));
+    const deep = Math.max(smoothstep(3.7, 5, Math.abs(spot.lat)), Math.abs(drive.lean));
     const snow = 1 - p.tunnel;
     set(this.tyre.gain.gain, clamp(v / 28, 0, 1) * (1.35 + deep * 0.7) * lerp(0.6, 1, snow) * (1 - p.ice * 0.75));
     set(this.tyre.filter.frequency, 130 + v * 5 + deep * 160 + p.tunnel * 120);

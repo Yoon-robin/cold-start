@@ -198,6 +198,21 @@ test('굽이 바깥으로 흐르면 눈둑이 받아 주고 길 위보다 뒤처
   }
 });
 
+test('드리프트하는 뒤를 눈둑에 살짝 기대면 길에 남고, 세게 박거나 흘리지 않으면 받아 주지 않는다', () => {
+  const course = new Course(42), inside = Math.sign(course.road.at(92).k);
+  const lean = (out: number, slip: number) => {
+    const d = placeAt(course, 92, -inside * 2.7, 0), { car } = d, speed = 14;
+    car.psi += inside * (slip - Math.asin(out / speed));
+    car.vx = speed * Math.cos(slip);
+    car.vy = -inside * speed * Math.sin(slip);
+    d.step({ ...COAST, steer: inside, throttle: 1 }, TICK);
+    return d.lean * -inside;
+  };
+  const gentle = lean(1.5, 0.7);
+  assert.ok(gentle > 0.1, `살짝: ${gentle.toFixed(2)}`);
+  assert.ok(lean(6, 0.7) === 0 && lean(1.5, 0.1) === 0 && lean(-1.5, 0.7) === 0);
+});
+
 test('눈둑 너머 깊은 눈에서도 길을 너무 멀리 벗어나면 끝난다', () => {
   const d = placeAt(new Course(1), 0, 3.5, 8);
   d.car.psi = Math.PI / 2;

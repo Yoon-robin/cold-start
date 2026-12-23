@@ -323,6 +323,11 @@ export class World {
       const deep = smoothstep(3.7, 5, Math.abs(at.lat)) * (1 - road.at(at.s).tunnel);
       if (deep > 0) this.burst.plow(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, deep * speed * this.preset.burst * 0.011 * dt);
     }
+    const { lean } = this.drive;
+    if (!lean) return;
+    // 눈둑에 기댄 뒤 모서리가 눈을 깎아 내요.
+    const side = Math.sign(lean) * CAR.halfWidth, x = car.x - s * CAR.halfLength + c * side, z = car.z + c * CAR.halfLength + s * side;
+    this.burst.plow(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, Math.abs(lean) * speed * this.preset.burst * 0.022 * dt);
   }
 
   private tunnelDepth(): number {

@@ -80,6 +80,13 @@ function createCarOn(road: Road, s: number): Car {
   return createCar(p.x + Math.cos(p.psi) * 1.1, p.z + Math.sin(p.psi) * 1.1, p.psi);
 }
 
+/**
+ * 길가 눈둑: 차 뒤가 길 가운데에서 from(m)을 넘으면 닿기 시작해 to에서 꽉 차요. 밖으로 밀리는 빠르기의 stiff배로, 많아야 most(m/s²)까지 되밀어요.
+ * hold(m/s)보다 세게 박으면 눈이 무너져 받쳐 주지 못해요. 뒤가 slip(rad)보다 크게 흐를 때만 받아요. 그냥 밀려난 차까지 받으면 브레이크를 안 밟는 게 이득이에요.
+ * scrape는 되미는 만큼 앞으로 가는 힘을 잃는 몫이에요. 기대는 것이 곧게 도는 것보다 싸면 벽을 타게 돼요.
+ */
+const BANK = { from: 3.9, to: 4.9, stiff: 4, most: 5, scrape: 1.6, slip: 0.35, hold: 2.5 } as const;
+
 /** 한 번의 주행: 길, 숲, 차, 기록. 화면과 소리는 이걸 읽기만 해요. */
 export class Drive {
   readonly mode: Mode;
@@ -111,6 +118,8 @@ export class Drive {
   private slideFrom = 0;
   /** 뒤따라오는 눈보라의 자리(길을 따라 잰 m) */
   private front = -CHASE.lead;
+  /** 눈둑에 뒤를 기댄 정도 0..1. 오른쪽 뒤가 닿으면 +, 왼쪽 뒤면 - */
+  lean = 0;
   /** 마지막으로 밟은 봉. 지나가는 동안 한 번만 세려고요. */
   private trodden = '';
   /** 시동이 걸리기까지 남은 시간(초)과, 막 걸린 엔진이 치솟은 정도 1..0 */
@@ -267,7 +276,31 @@ export class Drive {
       car.vx -= push * ahead;
       car.vy -= push * right;
     }
+    this.leanOn(1 - deep, dt);
     this.spot = road.locate(car.x, car.z, this.spot.index);
+  }
+
+  /** 미끄러지는 뒤가 눈둑에 닿으면 눈이 받아 줘요. share는 차 가운데가 아직 길에 남은 몫이에요. 가운데까지 빠지면 위의 깊은 눈이 붙잡아요. */
+  private leanOn(share: number, dt: number): void {
+    const { car, road } = this;
+    const s = Math.sin(car.psi), c = Math.cos(car.psi), fx = -CAR.halfLength;
+    let deep = 0, fy = 0;
+    for (const right of [CAR.halfWidth, -CAR.halfWidth]) {
+      const { lat } = road.locate(car.x + s * fx + c * right, car.z - c * fx + s * right, this.spot.index);
+      const depth = smoothstep(BANK.from, BANK.to, Math.abs(lat)) * Number(lat * this.spot.lat > 0);
+      if (depth > deep) { deep = depth; fy = right; }
+    }
+    const p = road.at(this.spot.s);
+    deep *= share * (1 - p.tunnel) * smoothstep(3, 8, car.vx) * smoothstep(BANK.slip, BANK.slip * 2, Math.abs(driftOf(car)));
+    const angle = car.psi - p.psi, side = Math.sign(this.spot.lat);
+    const ahead = side * Math.sin(angle), right = side * Math.cos(angle);
+    const out = (car.vx - car.r * fy) * ahead + (car.vy + car.r * fx) * right;
+    const push = deep * clamp(BANK.stiff * out, 0, BANK.most) * (1 - smoothstep(BANK.hold, BANK.hold * 2, out));
+    this.lean = Math.sign(fy) * push / BANK.most;
+    if (!push) return;
+    car.vx -= push * (ahead + BANK.scrape) * dt;
+    car.vy -= push * right * dt;
+    car.r += push * (fy * ahead - fx * right) * (CAR.mass / CAR.inertia) * dt;
   }
 
   private collide(dt: number): void {

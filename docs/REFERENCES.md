@@ -11,7 +11,7 @@ robin이 2026-12-23에 "레퍼런스도 더 조사해봐"라고 해서 만들었
 | 포르자 호라이즌의 묘기 점수 ([안내](https://primagames.com/gaming/forza-horizon-5-guide-skill-points-car-mastery)) | 이어 갈수록 쌓이고 부딪히면 잃어요. 쌓인 값이 늘 보여서 더 갈지 접을지를 바로 골라요 | **88차례에 넣음.** 드리프트 중에 최고 기록까지 차오르는 선, 넘는 순간, 놓친 길이 |
 | 앱솔루트 드리프트와 아트 오브 랠리 ([만든 사람](https://gamingbolt.com/art-of-rally-interview-art-style-development-and-more)) | 잃을 것 없이 미끄러짐을 익히는 자유 주행을 따로 둬요. 조작 값들은 서로 얽혀서 하나를 고치면 전체를 다시 타 봐야 해요 | 없음. "정상"은 시간, "끝까지"는 눈보라가 재촉해요 → 후보 1 |
 | 슬로 로드 ([만든 사람](https://web.dev/case-studies/slow-roads)) | 브라우저에서 목적 없이 달리기만 해도 사람이 모였어요. 길 가까이에만 정성을 들이고, 매 장면 새 메모리를 안 만들어요. 55 fps를 넘긴 사람은 52%뿐이었어요 | 길 앞만 만들기는 이미 해요. 목적 없는 주행은 후보 1. 매 장면 만드는 메모리는 후보 3 |
-| 스웨덴 랠리 ([오토스포츠](https://www.autosport.com/wrc/news/wrc-sweden-the-good-the-bad-and-the-brush-with-the-snowbanks-/8602327/), [오버테이크](https://www.overtake.gg/threads/3-things-we-learned-from-rally-sweden.101148/)) | 단단한 눈벽에 차 뒤를 기대어 돌아요. 너무 깊이 닿으면 빨려 들어가 크게 잃어요 | 눈둑이 밀어 주는 힘은 있지만 기대면 이득인지 재 본 적이 없어요 → 후보 2 |
+| 스웨덴 랠리 ([오토스포츠](https://www.autosport.com/wrc/news/wrc-sweden-the-good-the-bad-and-the-brush-with-the-snowbanks-/8602327/), [오버테이크](https://www.overtake.gg/threads/3-things-we-learned-from-rally-sweden.101148/)) | 단단한 눈벽에 차 뒤를 기대어 돌아요. 너무 깊이 닿으면 빨려 들어가 크게 잃어요 | **94차례에 넣음.** 드리프트하는 뒤를 살짝 기대면 받아 주고, 세게 박으면 무너져요 |
 | 스칸디나비안 플릭 ([기어 패트롤](https://www.gearpatrol.com/cars/a518433/how-to-drift/), [폴스타](https://www.polestar.com/au/news/the-scandi-flick-how-sweden-transformed-rally-driving/)) | 굽이 반대쪽으로 먼저 꺾었다가 되돌려 뒤를 날려요 | S자에서 반대로 넘기는 드리프트는 시험이 있어요. 일부러 던졌을 때의 이득은 안 재 봤어요 |
 | 더트 랠리 2.0 ([만든 사람](https://www.thesixthaxis.com/?p=328977)) | 어려움은 속도가 아니라 어둠·젖은 길·닳은 타이어를 겹쳐서 만들어요. 벌은 그럴듯하되 과하지 않게 | "끝까지"는 눈·빙판·굽이를 겹쳐요. 비슷해요 |
 | 러시 랠리 3 ([평](https://www.pocketgamer.com/rush-rally-3/review/)) | 휴대폰에서 조작을 맞출 수 있고, 굽이를 색 화살표로 알려요. 어려워서 그만둔다는 말도 있어요 | 굽이 표지는 비슷해요. 터치 단추의 크기와 자리는 못 바꿔요 → 후보 4 |
@@ -25,7 +25,7 @@ robin이 2026-12-23에 "레퍼런스도 더 조사해봐"라고 해서 만들었
 ## 다음 후보 (쓸모가 큰 순서)
 
 1. **그냥 달리기.** (89차례에 만들었어요) 시간도 눈보라도 없이 밤길을 달리는 모드. 처음 온 사람이 미끄러짐을 익히고, 쉬러 온 사람도 머물러요. (큰 것, 처음 온 사람)
-2. **눈둑에 기대기.** 뒤를 살짝 대면 버텨 주고, 깊이 박히면 느려지는지 먼저 재고, 아니면 맞춰요. (조작감)
+2. **눈둑에 기대기.** (94차례에 만들었어요) 뒤를 살짝 대면 버텨 주고, 깊이 박히면 느려지는지 먼저 재고, 아니면 맞춰요. (조작감)
 3. **매 장면 만드는 메모리 재기.** 휴대폰의 잔끊김과 이어져 있는지 봐요. (속도와 안정)
 4. **터치 단추의 크기 고르기.** (접근성과 기기)
 5. **숫자 끄기.** 계기판과 표지판만 보고 달리는 설정. (UI/UX)

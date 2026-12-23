@@ -16,7 +16,7 @@ export class Rumble {
     const knock = this.knock < 0.03 ? 0 : this.knock;
     if (drive.outcome) return { heavy: knock, light: knock * 0.6 };
     const slide = smoothstep(0.08, 0.5, drive.slideAngle) * smoothstep(3, 9, speed);
-    const bank = smoothstep(3.6, 5.2, Math.abs(spot.lat)) * (1 - drive.road.at(spot.s).tunnel) * smoothstep(1, 14, speed);
+    const bank = Math.max(smoothstep(3.6, 5.2, Math.abs(spot.lat)) * (1 - drive.road.at(spot.s).tunnel) * smoothstep(1, 14, speed), Math.abs(drive.lean));
     const engine = drive.isCranking ? 0.3 : 0;
     return { heavy: Math.max(knock, bank * 0.4, engine * 0.5), light: Math.max(knock * 0.6, slide * 0.5, bank * 0.3, drive.gust * 0.25, engine) };
   }
