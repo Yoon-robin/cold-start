@@ -83,7 +83,7 @@ const TOO_DEEP = 9;
 /** "끝까지"에서 최고 기록이 이만큼(m) 남으면 간 거리 대신 남은 거리를 보여 줘요. */
 const CLOSING = 500;
 
-/** 잡은 드리프트를 이만큼(초) 보여 주고, 이보다 짧은 것(m)은 말하지 않아요. */
+/** 잡은 드리프트를 이만큼(초) 보여 주고, 이보다 짧은 것(m)은 말하지 않아요. 눈길에서는 굽이마다 조금씩 흘러서, 다 말하면 번쩍이기만 해요. */
 const CATCH_TIME = 1.8, SHORT = 10;
 
 /** 글은 1초에 서른 번쯤만 고쳐요(초). 글이 바뀌는 장마다 브라우저가 화면의 자리를 다시 셈해요. */
@@ -159,10 +159,10 @@ export class Hud {
       if (caught.length >= SHORT) move(this.slide, { transform: 'scale(1.2)' }, 280);
     }
     // 잡은 드리프트는 잠깐 남아서 얼마였는지 보여 줘요. 부딪히거나 돌아서 놓치면 바로 사라져요.
-    const isCaught = drive.slide < 4 && caught !== null && caught.length >= SHORT && drive.time < caught.time + CATCH_TIME;
-    this.slide.hidden = (drive.slide < 4 && !isCaught) || Boolean(drive.outcome);
+    const isLong = drive.slide >= SHORT, isCaught = !isLong && caught !== null && caught.length >= SHORT && drive.time < caught.time + CATCH_TIME;
+    this.slide.hidden = (!isLong && !isCaught) || Boolean(drive.outcome);
     this.slide.classList.toggle('caught', isCaught);
-    if (!this.slide.hidden) write(this.slide, isCaught ? `드리프트 ${Math.round(caught.length)} m${this.isLongest ? ', 새 기록' : ''}` : `드리프트 ${Math.round(drive.slideAngle * 57.3)}°  ${Math.round(drive.slide)} m`);
+    if (!this.slide.hidden) write(this.slide, isCaught ? `드리프트 ${Math.round(caught.length)} m${this.isLongest ? ', 새 기록' : ''}` : `드리프트 ${drive.isSliding ? `${Math.round(drive.slideAngle * 57.3)}°  ` : ''}${Math.round(drive.slide)} m`);
     write(this.gear, car.gear < 0 ? 'R' : String(car.gear + 1));
     this.rev.style.setProperty('--rev', Math.min(1, drive.rpm / 7000).toFixed(3));
 

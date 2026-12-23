@@ -132,6 +132,8 @@ export class Drive {
   get speed(): number { return Math.hypot(this.car.vx, this.car.vy); }
   /** 가는 쪽과 차가 보는 쪽이 벌어진 각(rad). 아주 느릴 때는 0 */
   get slideAngle(): number { return this.car.vx > 4 ? Math.abs(Math.atan2(this.car.vy, this.car.vx)) : 0; }
+  /** 드리프트라고 부를 만큼 벌어졌는지. 굽이 사이에서 잠깐 펴진 동안에는 slide가 남아 있어도 아니에요. */
+  get isSliding(): boolean { return this.slideAngle > SLIDE_FROM; }
   /** 뒤따라오는 눈보라까지 남은 거리(m) */
   get lead(): number { return this.spot.s - this.front; }
   /** 뒤따라오는 눈보라가 얼마나 다가왔는지 0..1 */
@@ -201,7 +203,7 @@ export class Drive {
   private trackSlide(dt: number): void {
     const isLost = this.car.vx < 4 || Math.abs(this.spot.lat) > RAIL_LAT || this.outcome?.kind === 'crash' || this.impacts.some((impact) => impact.what !== 'post');
     if (isLost) { this.slide = 0; return; }
-    if (this.slideAngle > SLIDE_FROM) {
+    if (this.isSliding) {
       if (!this.slide) this.slideFrom = this.spot.s;
       this.slide = Math.max(this.slide, this.spot.s - this.slideFrom, 0.01);
       this.straight = 0;

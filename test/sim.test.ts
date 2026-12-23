@@ -525,6 +525,9 @@ test('드리프트한 거리는 이어서 세고, 똑바로 가면 다시 0부�
   run(0.7, -1); run(0.4, 1);
   assert.ok(drive.slide > 3 && drive.slide < drive.spot.s - s0 + 3, `${drive.slide}`);
   const most = drive.slide;
+  assert.ok(drive.isSliding);
+  while (drive.isSliding) run(1 / 60);
+  assert.ok(drive.slide > 0, '펴진 뒤에도 잠깐은 이어서 세요');
   while (drive.slide) run(1 / 60);
   assert.equal(hits, 0);
   assert.equal(drive.slide, 0);
