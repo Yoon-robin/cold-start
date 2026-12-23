@@ -140,6 +140,9 @@ export class Hud {
   private readonly kmh = get('kmh');
   private readonly gear = get('gear');
   private readonly slide = get('slide');
+  private readonly slideText = this.slide.querySelector('b')!;
+  private readonly slideLine = this.slide.querySelector('i')!;
+  private readonly slideNote = this.slide.querySelector('small')!;
   private readonly rev = get('rev');
   private readonly note = get('note');
   private readonly after = get('after');
@@ -156,17 +159,18 @@ export class Hud {
   private waited = REST;
   private isNew = false;
   private isDone = false;
-  /** 마지막으로 본 잡은 드리프트, 이번 판에서 가장 길었던 것, 그것이 이 길의 새 기록인지 */
+  /** 마지막으로 본 잡은 드리프트와, 이번 드리프트가 넘어야 할 길이(m) */
   private caught: Catch | null = null;
-  private longest = 0;
-  private isLongest = false;
+  private toBeat = 0;
+  private hasBeaten = false;
+  private wasLong = false;
   private readonly coach = new Coach();
 
   set isVisible(value: boolean) { this.root.hidden = !value; }
 
   /** 굽이 표지(shown)는 그대로 둬요. 여기서 잊으면 다음 update가 바뀐 줄 몰라 지난 판의 표지가 남아요. */
   reset(): void {
-    this.splits = this.stuck = this.deltaUntil = this.longest = 0;
+    this.splits = this.stuck = this.deltaUntil = this.toBeat = 0;
     this.caught = null;
     this.waited = REST;
     this.coach.restart();
@@ -174,6 +178,34 @@ export class Hud {
     this.delta.hidden = true;
     this.hint.hidden = true;
     this.isNew = isNewcomer();
+  }
+
+  /** 미끄러지는 동안 이 길에서 가장 길었던 드리프트까지 선이 차올라요. 더 끌면 넘고, 부딪히면 잃는다는 것이 달리는 중에 보이게요. */
+  private showSlide(drive: Drive, best: Best): void {
+    const { caught, lost } = drive;
+    // 잡거나 놓친 드리프트는 잠깐 남아서 얼마였는지 보여 줘요.
+    const last = lost && lost.time > (caught?.time ?? -1) ? lost : caught;
+    const isLong = drive.slide >= SHORT, isRecent = !isLong && last !== null && last.length >= SHORT && drive.time < last.time + CATCH_TIME;
+    const isLost = isRecent && last === lost, length = isRecent ? last.length : drive.slide;
+    if (caught !== this.caught) {
+      this.caught = caught;
+      if (caught && caught.length >= SHORT) move(this.slide, { transform: 'scale(1.2)' }, 280);
+    }
+    this.slide.hidden = (!isLong && !isRecent) || Boolean(drive.outcome);
+    // 넘을 길이는 드리프트가 끝나 사라질 때까지 그대로 둬요.
+    if (this.slide.hidden || (isLong && !this.wasLong)) { this.toBeat = Math.max(best.slide, drive.longestSlide); this.hasBeaten = false; }
+    this.wasLong = isLong;
+    if (this.slide.hidden) return;
+    const hasTarget = this.toBeat >= SHORT, isBeaten = hasTarget && length > this.toBeat && !isLost;
+    if (isBeaten && !this.hasBeaten) move(this.slide, { transform: 'scale(1.2)' }, 280);
+    this.hasBeaten = isBeaten;
+    this.slide.classList.toggle('caught', isRecent && !isLost);
+    this.slide.classList.toggle('lost', isLost);
+    this.slide.classList.toggle('beaten', isBeaten);
+    write(this.slideText, `드리프트 ${!isRecent && drive.isSliding ? `${Math.round(drive.slideAngle * 57.3)}°  ` : ''}${Math.round(length)} m`);
+    this.slideLine.hidden = !hasTarget;
+    this.slideLine.style.setProperty('--full', Math.min(1, length / this.toBeat).toFixed(3));
+    write(this.slideNote, isLost ? '놓쳤어요' : isBeaten ? (best.slide ? '새 기록' : '이번 판 최고') : hasTarget ? `최고 ${Math.round(this.toBeat)} m` : '');
   }
 
   /** target은 "정상"에서 함께 달리며 견주는 상대, goal은 다음에 넘을 목표예요. */
@@ -195,18 +227,8 @@ export class Hud {
     write(this.lead, `눈보라 ${Math.max(0, Math.round(drive.lead / 10) * 10)} m 뒤`);
     this.lead.classList.toggle('near', drive.lead < STORM_NEAR);
     write(this.kmh, String(Math.round(v * 3.6)));
-    const { caught } = drive, isNewCatch = caught !== null && caught !== this.caught;
-    if (isNewCatch) {
-      this.isLongest = best.slide > 0 && caught.length > Math.max(best.slide, this.longest);
-      this.longest = Math.max(this.longest, caught.length);
-      this.caught = caught;
-      if (caught.length >= SHORT) move(this.slide, { transform: 'scale(1.2)' }, 280);
-    }
-    // 잡은 드리프트는 잠깐 남아서 얼마였는지 보여 줘요. 부딪히거나 돌아서 놓치면 바로 사라져요.
-    const isLong = drive.slide >= SHORT, isCaught = !isLong && caught !== null && caught.length >= SHORT && drive.time < caught.time + CATCH_TIME;
-    this.slide.hidden = (!isLong && !isCaught) || Boolean(drive.outcome);
-    this.slide.classList.toggle('caught', isCaught);
-    if (!this.slide.hidden) write(this.slide, isCaught ? `드리프트 ${Math.round(caught.length)} m${this.isLongest ? ', 새 기록' : ''}` : `드리프트 ${drive.isSliding ? `${Math.round(drive.slideAngle * 57.3)}°  ` : ''}${Math.round(drive.slide)} m`);
+    const isNewCatch = drive.caught !== null && drive.caught !== this.caught;
+    this.showSlide(drive, best);
     write(this.gear, car.gear < 0 ? 'R' : String(car.gear + 1));
     this.rev.style.setProperty('--rev', Math.min(1, drive.rpm / 7000).toFixed(3));
 

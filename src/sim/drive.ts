@@ -92,6 +92,8 @@ export class Drive {
   slide = 0;
   /** 부딪히거나 돌아 버리지 않고 끝까지 잡은 드리프트: 마지막 것과 그때의 시간, 가장 긴 것 */
   caught: Catch | null = null;
+  /** 부딪히거나 돌아 버려 마지막으로 놓친 드리프트 */
+  lost: Catch | null = null;
   longestSlide = 0;
   /** 마지막으로 들어선 굽이 */
   entry: Entry | null = null;
@@ -202,7 +204,11 @@ export class Drive {
 
   private trackSlide(dt: number): void {
     const isLost = this.car.vx < 4 || Math.abs(this.spot.lat) > RAIL_LAT || this.outcome?.kind === 'crash' || this.impacts.some((impact) => impact.what !== 'post');
-    if (isLost) { this.slide = 0; return; }
+    if (isLost) {
+      if (this.slide) this.lost = { length: this.slide, time: this.time };
+      this.slide = 0;
+      return;
+    }
     if (this.isSliding) {
       if (!this.slide) this.slideFrom = this.spot.s;
       this.slide = Math.max(this.slide, this.spot.s - this.slideFrom, 0.01);

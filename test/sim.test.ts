@@ -533,6 +533,7 @@ test('드리프트한 거리는 이어서 세고, 똑바로 가면 다시 0부�
   assert.equal(drive.slide, 0);
   assert.ok(drive.longestSlide >= most);
   assert.equal(drive.caught?.length, drive.longestSlide);
+  assert.equal(drive.lost, null);
 });
 
 test('드리프트는 부딪히면 사라지고, 나아간 길보다 길게 쳐주지 않는다', () => {
@@ -546,7 +547,7 @@ test('드리프트는 부딪히면 사라지고, 나아간 길보다 길게 쳐�
       if (drive.impacts.some((impact) => impact.what !== 'post')) {
         assert.equal(drive.slide, 0);
         assert.equal(drive.caught, last);
-        if (slide > 4) lost++;
+        if (slide > 4) { lost++; assert.ok(drive.lost && drive.time - drive.lost.time < 1 / 60 && drive.lost.length >= slide, '놓친 때와 길이를 알려요'); }
       }
       if (drive.caught !== last) caught++;
       assert.ok(drive.longestSlide <= Math.max(0, drive.distance));
@@ -563,6 +564,7 @@ test('돌아 버린 것은 잡은 드리프트가 아니다', () => {
   for (let i = 0; i < 60 * 4 && drive.car.vx > 0; i++) { drive.step({ steer: -1, throttle: 1, brake: 0 }, 1 / 60); most = Math.max(most, drive.slide); assert.equal(drive.impacts.length, 0); }
   assert.ok(most > 4 && drive.car.vx <= 4, `${most} m, ${drive.car.vx}`);
   assert.deepEqual([drive.slide, drive.caught], [0, null]);
+  assert.ok(drive.lost && drive.lost.length >= most && drive.lost.length < most + 1, `${drive.lost?.length}`);
 });
 
 test('충돌은 부딪힌 자리와 차가 밀려나는 쪽을 알려요', () => {
