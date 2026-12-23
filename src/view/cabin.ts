@@ -17,9 +17,12 @@ export const EYE = new THREE.Vector3(-0.37, 1.15, 0.3);
 const SHIFT = { go: 0.15, hold: 0.3, back: 0.3 } as const;
 /** 기어봉을 쥐는 자리(기어봉을 따라 잰 mm) */
 const KNOB = 152;
+/** 앞바퀴 1rad에 핸들이 도는 만큼(ratio). 손목이 꺾이지 않게 most(rad)에 다가갈수록 덜 돌아요. pace는 손이 따라가는 빠르기(매 초) */
+const WHEEL = { ratio: 8, most: 2.05, pace: 20 } as const;
 const needleTurn = (t: number) => SWEEP / 2 - clamp(t, 0, 1.03) * SWEEP;
 
-export interface CabinState { hand: number; gear: number; kmh: number; rpm: number; gust: { x: number; z: number }; wetness: number; light: THREE.Color; now: number }
+/** steer는 앞바퀴의 각(rad, 오른쪽이 +) */
+export interface CabinState { steer: number; gear: number; kmh: number; rpm: number; gust: { x: number; z: number }; wetness: number; light: THREE.Color; now: number }
 
 /** 이름 없는 90년대 세단의 운전석 */
 export class Cabin {
@@ -93,6 +96,7 @@ export class Cabin {
   /** 새 주행을 시작할 때: 손을 핸들에 두고 기어봉을 그 단에 놓아요. */
   settle(gear: number): void {
     Object.assign(this.shift, { gear, reach: 0, since: Infinity });
+    this.spin.rotation.z = 0;
     this.turnLever(1);
   }
 
@@ -118,7 +122,9 @@ export class Cabin {
 
   update(state: CabinState, dt: number): void {
     this.outside.copy(state.light);
-    this.spin.rotation.z = -state.hand * 2.5;
+    // 누른 쪽이 아니라 앞바퀴를 따라가요. 드리프트하면 차가 도는 반대로 핸들이 감겨요.
+    const turned = -WHEEL.most * Math.tanh((state.steer * WHEEL.ratio) / WHEEL.most);
+    this.spin.rotation.z += (turned - this.spin.rotation.z) * (1 - Math.exp(-WHEEL.pace * dt));
     const lever = this.shiftGear(state.gear, dt);
     this.hands.update(this.spin.rotation.z, smoothstep(0, 1, this.shift.reach), lever);
     this.tach.rotation.z = needleTurn(state.rpm / 8000);

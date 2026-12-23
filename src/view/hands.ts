@@ -1,8 +1,15 @@
 import * as THREE from 'three';
 import { batch, group, part, range, skin, TAU, tube, type Point } from './cabin-parts.ts';
 import type { Finishes } from './cabin-finish.ts';
+import { smoothstep } from '../sim/random.ts';
 
-const FOLLOW = 0.36;
+/**
+ * 핸들을 감는 두 손(rad). 언제나 한 손은 테를 쥐고 같이 돌아요.
+ * 도는 쪽 손이 pull까지 끌어내리고, 반대 손은 both까지 같이 가다가 테를 흘려보내고, push부터 다시 쥐고 밀어 올려요.
+ */
+const GRIP = { both: 0.25, push: 1.25, pull: 1.35, ease: 0.15 } as const;
+/** 테를 흘려보내는 손이 떨어지는 거리(mm) */
+const LOOSE = 9;
 const UP = new THREE.Vector3(0, 1, 0);
 const WRIST = new THREE.Vector3(44, -47, 44);
 /** 기어봉을 쥔 손의 방향(핸들 축에서 본). 핸들이 누운 만큼 세워요. */
@@ -133,6 +140,15 @@ function sleeve(m: Finishes, side: number) {
   return arm;
 }
 
+/** 핸들이 spin만큼 돌았을 때 그 손이 제자리에서 간 각과, 테를 놓은 정도 0..1 */
+export function gripAt(spin: number, isRight: boolean): { turn: number; loose: number } {
+  const t = Math.abs(spin), { both, push, pull, ease } = GRIP;
+  const isPulling = isRight === spin < 0;
+  const turn = isPulling ? Math.min(t, pull) : Math.min(t, both) + Math.max(0, t - push);
+  const loose = isPulling ? smoothstep(pull, pull + ease, t) : smoothstep(both, both + ease, t) * smoothstep(push, push - ease, t);
+  return { turn: Math.sign(spin) * turn, loose };
+}
+
 export class Hands {
   readonly group = new THREE.Group();
   private readonly sides: { angle: number; elbow: THREE.Vector3; hand: THREE.Group; arm: THREE.Group }[];
@@ -157,8 +173,8 @@ export class Hands {
   update(spin: number, reach: number, lever: THREE.Vector3) {
     for (const { angle, elbow, hand, arm } of this.sides) {
       const isRight = angle < 1.5;
-      const at = angle + spin * FOLLOW;
-      hand.position.set(Math.cos(at) * this.radius, Math.sin(at) * this.radius, 0);
+      const { turn, loose } = gripAt(spin, isRight), at = angle + turn, out = this.radius + LOOSE * loose;
+      hand.position.set(Math.cos(at) * out, Math.sin(at) * out, 0);
       hand.rotation.set(0, 0, at);
       if (isRight && reach > 0) {
         // 테와 계기판을 뚫지 않게 운전자 쪽으로 둥글게 떼어 옮겨요.

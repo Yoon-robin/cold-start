@@ -264,7 +264,7 @@ export class World {
     for (const { at, color } of spots) light.add(color.clone().multiplyScalar(6.7 / (10 + at.distanceToSquared(eye))));
     this.cabin.isInside = this.view === 'cabin';
     this.cabin.update({
-      hand: car.hand, gear: car.gear, kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light,
+      steer: car.steer, gear: car.gear, kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light,
       gust: { x: car.ay, z: -car.ax }, wetness: (0.45 + storm * 0.4) * (1 - tunnel),
     }, dt);
 
