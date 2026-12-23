@@ -2,20 +2,31 @@ import { createRng, lerp } from '../sim/random.ts';
 
 const buildBuffer = (seconds: number, rate: number, numberOfChannels = 1) => new AudioBuffer({ length: rate * seconds, numberOfChannels, sampleRate: rate });
 
+/** 두 귀가 같이 듣는 몫 0..1. 저마다 다른 잡음이라야 바람이 머리 한가운데가 아니라 차 둘레에서 불어요. 아주 다르면 스피커가 하나인 기기에서 합칠 때 작아져요. */
+const SHARED = 0.4;
+
 function buildNoise(rate: number): AudioBuffer {
-  const buffer = buildBuffer(3, rate), data = buffer.getChannelData(0), rng = createRng(3);
-  let low = 0;
-  for (let i = 0; i < data.length; i++) { const w = rng() * 2 - 1; low += (w - low) * 0.12; data[i] = w * 0.45 + low * 1.4; }
+  const buffer = buildBuffer(3, rate, 2), ears = [0, 1].map((ch) => buffer.getChannelData(ch)), low = [0, 0], rng = createRng(3);
+  for (let i = 0; i < buffer.length; i++) {
+    const both = (rng() * 2 - 1) * Math.sqrt(SHARED);
+    for (const ch of [0, 1]) { const w = both + (rng() * 2 - 1) * Math.sqrt(1 - SHARED); low[ch] += (w - low[ch]) * 0.12; ears[ch][i] = w * 0.45 + low[ch] * 1.4; }
+  }
   return buffer;
 }
 
-/** 바퀴 밑에서 눈 알갱이가 부서지는 소리. 작은 것은 촘촘하고 큰 것은 드물어서, 고른 잡음과 달리 자글자글해요. */
+/** 바퀴 밑에서 눈 알갱이가 부서지는 소리. 작은 것은 촘촘하고 큰 것은 드물어서, 고른 잡음과 달리 자글자글해요. 왼쪽 바퀴와 오른쪽 바퀴 밑에서 번갈아 나요. */
 function buildGrit(rate: number): AudioBuffer {
-  const buffer = buildBuffer(2, rate), data = buffer.getChannelData(0), rng = createRng(61);
+  const buffer = buildBuffer(2, rate, 2), ears = [0, 1].map((ch) => buffer.getChannelData(ch)), rng = createRng(61);
   for (let n = 0; n < 2600; n++) {
-    const start = Math.floor(rng() * data.length), size = 0.12 + 1.5 * rng() ** 7, fade = (0.0006 + 0.0035 * rng() ** 2) * rate, keep = Math.exp(-1 / fade);
+    const start = Math.floor(rng() * buffer.length), size = 0.12 + 1.5 * rng() ** 7, fade = (0.0006 + 0.0035 * rng() ** 2) * rate, keep = Math.exp(-1 / fade);
     // 끝을 넘는 알갱이는 앞으로 이어서, 되풀이하는 이음매가 튀지 않아요.
-    for (let i = 0, low = 0, loud = size; i < fade * 4; i++, loud *= keep) { low += (rng() * 2 - 1 - low) * 0.6; data[(start + i) % data.length] += low * loud * (i < 8 ? i / 8 : 1); }
+    const near = ears[n % 2], far = ears[1 - (n % 2)];
+    for (let i = 0, low = 0, loud = size; i < fade * 4; i++, loud *= keep) {
+      low += (rng() * 2 - 1 - low) * 0.6;
+      const at = (start + i) % buffer.length, value = low * loud * (i < 8 ? i / 8 : 1);
+      near[at] += value * 1.32;
+      far[at] += value * 0.5;
+    }
   }
   return buffer;
 }

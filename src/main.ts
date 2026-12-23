@@ -609,7 +609,7 @@ function advance(dt: number): void {
   const controls = input.read();
   if (screen === 'driving') {
     drive.step(controls, dt);
-    for (const impact of drive.impacts) { world.hit(impact); sound?.hit(impact); }
+    for (const impact of drive.impacts) { world.hit(impact); sound?.hit(impact, drive.car); }
     if (!drive.outcome) {
       const line = drive.started ? caller.next(drive.road, drive.spot.s, drive.speed) : null;
       if (line) voice.say(line);

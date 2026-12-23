@@ -1,4 +1,5 @@
 import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
+import { CAR, type Car } from '../sim/car.ts';
 import type { Drive, Impact } from '../sim/drive.ts';
 import engineSource from './engine-worklet.js?raw';
 import type { Samples } from './samples.ts';
@@ -15,6 +16,9 @@ const GATE: readonly { at: number; pops: readonly Pop[] }[] = [
   { at: 0.14, pops: [[1900, 2.2, 0.28, 0.04], [430, 2, 0.55, 0.07]] },
   { at: 0.21, pops: [[1350, 1.8, 0.45, 0.07], [330, 2, 1.15, 0.12], [105, 1.5, 0.8, 0.14]] },
 ];
+
+/** 운전석에서 듣는 자리 -1(왼쪽)..1(오른쪽). 기어봉은 오른손 옆에 있어요. */
+const STICK = 0.35, DOOR = 0.75;
 
 interface Layer { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode }
 
@@ -147,15 +151,19 @@ export class Sound {
     set(this.cover.frequency, drive.isBuried ? 210 : OPEN, drive.isBuried ? 0.16 : 0.02);
   }
 
-  hit({ what, speed, isFatal }: Impact): void {
-    if (what === 'post') return this.knock(speed);
+  /** 부딪힌 자리가 차의 어느 쪽인지에 맞춰 그쪽 귀에 크게 들려요. */
+  hit({ what, speed, x, z, isFatal }: Impact, car: Car): void {
     const { ctx } = this;
+    const right = (x - car.x) * Math.cos(car.psi) + (z - car.z) * Math.sin(car.psi);
+    const pan = clamp(right / CAR.halfWidth, -1, 1) * DOOR;
+    if (what === 'post') return this.knock(speed, pan);
+    const out = this.aside(pan);
     const now = ctx.currentTime, power = clamp(speed / 12, 0.08, 1);
     const burst = new AudioBufferSourceNode(ctx, { buffer: this.noise, playbackRate: what === 'rail' ? 1.5 : 0.7 });
     const envelope = new GainNode(ctx);
     envelope.gain.setValueAtTime(power * 1.5, now);
     envelope.gain.exponentialRampToValueAtTime(0.001, now + 0.16 + power * 0.3);
-    burst.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 700 + power * 2600 })).connect(envelope).connect(this.mix);
+    burst.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 700 + power * 2600 })).connect(envelope).connect(out);
     burst.start(now, Math.random() * 2, 0.6);
     const thud = new OscillatorNode(ctx, { frequency: 88 });
     thud.frequency.exponentialRampToValueAtTime(34, now + 0.18);
@@ -172,7 +180,7 @@ export class Sound {
       const g = new GainNode(ctx);
       g.gain.setValueAtTime(power * 0.1, now);
       g.gain.exponentialRampToValueAtTime(0.0005, now + 0.5);
-      ring.connect(g).connect(this.mix);
+      ring.connect(g).connect(out);
       ring.start(now); ring.stop(now + 0.55);
     }
   }
@@ -190,10 +198,20 @@ export class Sound {
     glass.start(now + 0.015);
   }
 
+  /** 이쪽저쪽에서 들릴 소리를 넣는 곳 */
+  private aside(pan: number): StereoPannerNode {
+    const side = new StereoPannerNode(this.ctx, { pan });
+    side.connect(this.mix);
+    return side;
+  }
+
   /** 와이퍼가 stroke초 동안 쓸고 갔다가 되돌아와요. 고무가 젖은 유리를 스치고, 끝에서 날이 뒤집히며 "톡" 해요. */
   wipe(stroke: number): void {
     const { ctx } = this, now = ctx.currentTime;
-    const rub = new AudioBufferSourceNode(ctx, { buffer: this.noise }), tone = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 620, Q: 0.9 }), gain = new GainNode(ctx, { gain: 0 });
+    const rub = new AudioBufferSourceNode(ctx, { buffer: this.noise }), tone = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 620, Q: 0.9 }), gain = new GainNode(ctx, { gain: 0 }), side = new StereoPannerNode(ctx, { pan: -DOOR });
+    side.pan.setValueAtTime(-DOOR, now);
+    side.pan.linearRampToValueAtTime(DOOR, now + stroke);
+    side.pan.linearRampToValueAtTime(-DOOR, now + stroke * 2);
     // 돌아올 때는 물기가 닦여 조금 더 높고 커요.
     for (const [from, size, pitch] of [[now, 0.17, 620], [now + stroke, 0.21, 780]]) {
       tone.frequency.setValueAtTime(pitch, from);
@@ -202,15 +220,15 @@ export class Sound {
       gain.gain.linearRampToValueAtTime(size * 0.8, from + stroke * 0.8);
       gain.gain.linearRampToValueAtTime(0, from + stroke);
     }
-    rub.connect(tone).connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 1500 })).connect(gain).connect(this.road);
+    rub.connect(tone).connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 1500 })).connect(gain).connect(side).connect(this.road);
     rub.start(now, Math.random(), stroke * 2);
-    this.pop(now + stroke, this.levels.road, [[340, 2, 0.42, 0.05], [1200, 2, 0.12, 0.02]]);
-    this.pop(now + stroke * 2, this.levels.road, [[230, 2, 0.5, 0.07]]);
+    this.pop(now + stroke, this.levels.road, [[340, 2, 0.42, 0.05], [1200, 2, 0.12, 0.02]], DOOR);
+    this.pop(now + stroke * 2, this.levels.road, [[230, 2, 0.5, 0.07]], -DOOR);
   }
 
   /** 플라스틱 봉이 범퍼에 눌리는 짧은 "툭" */
-  private knock(speed: number): void {
-    this.pop(this.ctx.currentTime, clamp(speed / 20, 0.3, 1), [[190, 2.5, 2.2, 0.11], [760, 3, 1.6, 0.05]]);
+  private knock(speed: number, pan: number): void {
+    this.pop(this.ctx.currentTime, clamp(speed / 20, 0.3, 1), [[190, 2.5, 2.2, 0.11], [760, 3, 1.6, 0.05]], pan);
   }
 
   /** 시동 모터를 켜거나, 돌고 있으면 꺼요. */
@@ -231,17 +249,17 @@ export class Sound {
   }
 
   private shift(now: number): void {
-    for (const { at, pops } of GATE) this.pop(now + at, this.levels.engine * (0.85 + Math.random() * 0.3), pops);
+    for (const { at, pops } of GATE) this.pop(now + at, this.levels.engine * (0.85 + Math.random() * 0.3), pops, STICK);
   }
 
-  private pop(at: number, power: number, pops: readonly Pop[]): void {
-    const { ctx } = this;
+  private pop(at: number, power: number, pops: readonly Pop[], pan = 0): void {
+    const { ctx } = this, out = this.aside(pan);
     for (const [frequency, Q, size, length] of pops) {
       const burst = new AudioBufferSourceNode(ctx, { buffer: this.noise });
       const envelope = new GainNode(ctx, { gain: 0.001 });
       envelope.gain.setValueAtTime(Math.max(0.001, power * size), at);
       envelope.gain.exponentialRampToValueAtTime(0.001, at + length);
-      burst.connect(new BiquadFilterNode(ctx, { type: 'bandpass', frequency: frequency * (0.92 + Math.random() * 0.16), Q })).connect(envelope).connect(this.mix);
+      burst.connect(new BiquadFilterNode(ctx, { type: 'bandpass', frequency: frequency * (0.92 + Math.random() * 0.16), Q })).connect(envelope).connect(out);
       burst.start(at, Math.random() * 2, length);
     }
   }
