@@ -127,6 +127,25 @@ test('브레이크를 밟으며 꺾으면 차가 안쪽으로 던져지고, 계�
   }
 });
 
+test('브레이크를 꽉 밟아도 핸들이 먹고, 꺾었다고 더 멀리 가서 서지 않는다', () => {
+  for (const kmh of [45, 60, 80]) {
+    const [bent, straight] = [1, 0].map((steer) => {
+      const car = createCar(0, 0, 0);
+      car.vx = kmh / 3.6;
+      let turned = 0, far = 0;
+      for (let t = 0; car.vx > 0.6; t += 1 / 240) {
+        stepCar(car, { steer, throttle: 0, brake: 1 }, { ...flat, mu: 0.7 }, true, 1 / 240);
+        far += Math.hypot(car.vx, car.vy) / 240;
+        if (t < 1) turned = car.psi + Math.atan2(car.vy, car.vx);
+      }
+      return { turned, far };
+    });
+    // 전에는 1초 동안 어느 속도에서나 9°를 넘지 못했어요.
+    assert.ok(bent.turned > (kmh > 70 ? 0.13 : 0.17), `${kmh} km/h: 1초 동안 ${bent.turned * 57.3}°`);
+    assert.ok(bent.far < straight.far * 1.05, `${kmh} km/h: ${bent.far} ${straight.far}`);
+  }
+});
+
 test('밟고 있으면 핸들을 놓아도 드리프트가 이어지고, 가속까지 놓으면 붙는다', () => {
   for (const kmh of [40, 60]) {
     const kept = slideBy(kmh, true, 3, [[0, 1, 1], [1, 0, 1]]), lifted = slideBy(kmh, true, 3, [[0, 1, 1], [1, 0, 0]]);

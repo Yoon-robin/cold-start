@@ -12,12 +12,13 @@ const G = 9.81;
  * 드리프트가 기본이에요. 핸들을 끝까지 꺾은 채 밟으면 power, 떼면 coast(rad)까지 흘러요.
  * 브레이크를 밟으면 무게가 앞으로 쏠려 뒤가 가벼워지니 brake까지 흘러요. 굽이 앞에서 밟으며 꺾으면 차를 안쪽으로 던질 수 있어요.
  * 뒤는 from에서 풀리기 시작해 to에서 다 풀려요. pull은 그 각으로 끄는 힘, calm은 빠를수록 도는 기세를 누르는 힘이에요.
+ * 진짜 타이어처럼 끝까지 밟으면 핸들이 거의 안 먹어서, 밟으며 꺾은 만큼 앞바퀴의 옆힘을 abs(몫)만큼 남겨 줘요. 서는 거리는 그대로예요.
  * recover는 가속을 완전히 뗐을 때 접지 효과가 사라지기까지 걸리는 초예요.
  * swing은 풀린 뒤가 다시 붙기까지 걸리는 초예요. S자 굽이에서 반대로 넘길 때 차가 펴지는 순간 뒤가 붙어 버리면 돌던 기세가 끊겨요.
  * 가속하며 핸들을 놓으면 keep(rad)보다 크게 흐르던 차는 계속 흐르고, straight보다 작게 흐르던 차는 rest초의 절반이 지난 뒤부터 스스로 펴져요.
  * 바로 펴지면 핸들을 톡톡 눌러 각을 버틸 수 없고, 짧게 맞댄 드리프트도 이어지지 않아요.
  */
-const SLIDE = { power: 0.72, coast: 0.1, brake: 0.24, from: 0.04, to: 0.22, pull: 4, calm: 0.25, recover: 1, swing: 1, straight: 0.23, keep: 0.38, rest: 0.8 } as const;
+const SLIDE = { power: 0.72, coast: 0.1, brake: 0.24, abs: 0.25, from: 0.04, to: 0.22, pull: 4, calm: 0.25, recover: 1, swing: 1, straight: 0.23, keep: 0.38, rest: 0.8 } as const;
 
 export interface Controls { steer: number; throttle: number; brake: number }
 export interface Surface {
@@ -128,7 +129,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const brakeForce = stop * ground.mu * weight * 0.93 * Math.cos(drift) ** 2;
   let forceF = -brakeForce * 0.62 * grab;
   let forceR = drive - engineBrake - brakeForce * 0.38 * grab;
-  const useF = clamp(Math.abs(forceF) / gripF, 0, 1.4), useR = clamp(Math.abs(forceR) / gripR, 0, 2.2);
+  const useF = clamp(Math.abs(forceF) / gripF, 0, 1.4) * (hasAssist ? 1 - SLIDE.abs * stop * Math.abs(car.hand) : 1), useR = clamp(Math.abs(forceR) / gripR, 0, 2.2);
   car.wheelspin += (clamp(drive / gripR - 1, 0, 1) - car.wheelspin) * Math.min(1, 9 * dt);
   forceF = clamp(forceF, -gripF, gripF);
   forceR = clamp(forceR, -gripR, gripR);
@@ -160,7 +161,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
     // 톡 누르면 얌전하고, 버티면 뒤가 풀리면서 확 흘러요.
     const power = counter ? 0 : car.throttle * car.loose * (1 - bite) * moving;
     const goal = -car.hand * Math.max(lerp(SLIDE.coast, SLIDE.power, power), counter ? 0 : SLIDE.brake * stop);
-    turn += SLIDE.pull * (1 + stop) * (1 - cruise * (1 - bite)) * (drift - goal);
+    turn += SLIDE.pull * (1 + 1.5 * stop) * (1 - cruise * (1 - bite)) * (drift - goal);
   }
   moment += CAR.inertia * turn * roll;
 
