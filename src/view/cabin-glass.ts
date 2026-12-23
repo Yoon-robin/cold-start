@@ -247,6 +247,8 @@ export function windscreen(parent: THREE.Group, light: THREE.Color) {
           vec2 d = fract(g) - .25 - h.xy * .5;
           a += isOn * (1. - smoothstep(.05,.2,length(d * vec2(1., .8 + h.x * .5)))) * (.35 + h.y * .5);
         }
+        // 어두운 곳에서 유리의 눈송이가 밝으면 밤하늘의 별처럼 보여요. 가로등 밑에서만 환해져요.
+        a *= mix(.3, 1., smoothstep(.07, .3, uLight.r));
         vec2 uv = vec2(vPane.x / 1.6 + .5, (vPane.y - uOffset) / uSpan);
         vec3 film = texture2D(uFilm, uv).rgb;
         float side = .8 - .2*uv.y - abs(vPane.x);

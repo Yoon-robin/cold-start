@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 
 const BOX = new THREE.Vector3(44, 18, 60);
+/** 전조등 바로 앞의 눈은 따로 촘촘히 채워요. 넓은 상자에 고르게 뿌리면 빛줄기 안에는 몇 송이밖에 없어요. 눈보라에서는 길이 보이도록 이 몫과 밝기를 줄여요. */
+const NEAR = new THREE.Vector3(14, 4, 15), NEAR_SHARE = 0.72, STORM_SHARE = 0.36;
+/** 눈에 남는 줄의 길이(초) */
+const TRAIL = 0.024;
 export const LAMPS = 3;
 
 export interface SnowLight { [name: string]: THREE.IUniform; uCar: { value: THREE.Matrix4 }; uLamps: { value: THREE.Vector3[] }; uTints: { value: THREE.Color[] } }
@@ -35,12 +39,14 @@ export class Snowfall {
     uTime: { value: 0 },
     uEye: { value: new THREE.Vector3() },
     uBox: { value: BOX },
+    uFront: { value: new THREE.Vector3() },
     uDrift: { value: new THREE.Vector3() },
     uFlow: { value: new THREE.Vector3() },
     uCover: { value: 0 },
   };
   private readonly geometry: THREE.InstancedBufferGeometry;
   private readonly most: number;
+  private readonly placed = new THREE.Matrix4();
 
   constructor(count: number) {
     this.most = count;
@@ -52,35 +58,50 @@ export class Snowfall {
       transparent: true, depthWrite: false, ...SHINE, side: THREE.DoubleSide, uniforms: this.uniforms,
       vertexShader: /* glsl */ `
         attribute vec4 seed;
-        uniform vec3 uEye, uBox, uDrift, uFlow; uniform float uTime, uCover;
+        uniform vec3 uEye, uFront, uBox, uDrift, uFlow; uniform float uTime, uCover;
         varying vec2 vShape; varying vec3 vLight;
         ${SNOW_LIGHT}
+        // 등 두 개의 하향등. 등에 가까운 눈이 훨씬 밝고, 등보다 높은 눈은 거의 빛을 못 받아요.
+        float lowBeam(vec3 car) {
+          float sum = 0.;
+          for (float side = -.62; side < 1.; side += 1.24) {
+            vec3 d = car - vec3(side, .68, -2.15);
+            float ahead = max(-d.z, .05), wide = d.x / ahead / .55;
+            sum += exp(-wide * wide) * smoothstep(.12, -.03, d.y / ahead) * smoothstep(.2, .8, -d.z) / (3. + dot(d, d));
+          }
+          return sum;
+        }
         void main() {
-          vec3 p = seed.xyz * uBox + uDrift * (.8 + seed.w * .5);
+          bool isNear = fract(seed.w * 37.) < mix(${NEAR_SHARE}, ${STORM_SHARE}, uStorm);
+          vec3 box = isNear ? vec3(${NEAR.toArray().map((n) => n.toFixed(1)).join(', ')}) : uBox, middle = isNear ? uFront : uEye;
+          vec3 p = seed.xyz * box + uDrift * (.8 + seed.w * .5);
           p += vec3(sin(uTime * 1.3 + seed.w * 40.), 0., cos(uTime * 1.1 + seed.x * 40.)) * .3;
-          p = mod(p - uEye, uBox) - uBox * .5 + uEye;
+          p = mod(p - middle, box) - box * .5 + middle;
           vec3 car = (uCar * vec4(p, 1.)).xyz;
           bool inside = abs(car.x) < 1.05 && car.y < 1.6 && car.z > -2.3 && car.z < 2.4;
-          vec3 tail = p + uFlow * .011;
+          vec3 tail = p + uFlow * ${TRAIL};
           vec4 a = viewMatrix * vec4(p, 1.), b = viewMatrix * vec4(tail, 1.);
-          float size = .004 + seed.w * seed.w * (.008 + uStorm * .006);
+          float grain = isNear ? fract(seed.w * 91.) : seed.w;
+          float size = isNear ? .0042 + grain * grain * .004 : .004 + grain * grain * (.008 + uStorm * .006);
           vec2 dir = (b.xy / max(.1, -b.z)) - (a.xy / max(.1, -a.z));
           dir = length(dir) > 1e-5 ? normalize(dir) : vec2(0., 1.);
           vec4 at = mix(a, b, position.y);
           at.xy += vec2(-dir.y, dir.x) * position.x * size + dir * (position.y * 2. - 1.) * size;
           gl_Position = projectionMatrix * at;
           vShape = vec2(position.x, position.y * 2. - 1.);
-          vLight = snowLight(p, car);
+          vLight = snowLight(p, car) + vec3(1., .9, .76) * lowBeam(car) * uBeam * mix(80., 32., uStorm);
           // 길게 늘어난 만큼 옅어져요.
           vLight *= size / (size + length(tail - p) * .16) * 1.5;
           float near = length(p - uEye);
-          vLight *= smoothstep(.9, 2.6, near) * smoothstep(uBox.z * .5, uBox.z * .3, near) * (1. - uCover);
+          vec3 rim = abs(p - middle) / box;
+          float edge = smoothstep(.5, .4, max(rim.x, max(rim.y, rim.z)));
+          vLight *= smoothstep(.9, 2.6, near) * (isNear ? edge : smoothstep(uBox.z * .5, uBox.z * .3, near)) * (1. - uCover);
           if (inside) gl_Position = vec4(2., 2., 2., 1.);
         }`,
       fragmentShader: /* glsl */ `
         varying vec2 vShape; varying vec3 vLight;
         void main() {
-          float a = smoothstep(1., .2, abs(vShape.x)) * smoothstep(1., .55, abs(vShape.y));
+          float a = smoothstep(1., .2, abs(vShape.x)) * smoothstep(1., .2, abs(vShape.y));
           gl_FragColor = vec4(vLight * a, 1.);
         }`,
     });
@@ -98,6 +119,7 @@ export class Snowfall {
     // 눈이 카메라에 대해 어디서 왔는지: 차 속도 빼기 바람
     u.uFlow.value.copy(velocity).sub(wind);
     u.uCar.value.copy(carInverse);
+    u.uFront.value.set(0, 1.5, -8).applyMatrix4(this.placed.copy(carInverse).invert());
     lamps.forEach((l, i) => {
       u.uLamps.value[i].copy(l.position);
       u.uTints.value[i].copy(l.color).multiplyScalar(l.intensity ? 1 : 0);
