@@ -6,6 +6,7 @@
 //                                           calm은 휴대폰 크기 그대로 CPU만 안 늦춰요. 늦추는 흉내는 한 장의 셈을 두 배쯤 부풀리니, 옛 판과 견줄 때 써요
 //   node tools/look.mjs walk 이름           사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로로. 개발 서버에서만
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
+//   node tools/look.mjs press               단추를 누른 순간 화면이 멈추는 시간(느린 휴대폰 흉내)
 //   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { INSETS, sleep, visit } from './browser.mjs';
@@ -155,6 +156,21 @@ const jobs = {
       console.log(size, await run(`location.host + ' 속도 ' + document.getElementById('kmh').textContent + ' 시간 ' + document.getElementById('time').textContent`), '페이지 오류', errors.length);
       return stitch(pictures, 2);
     }))));
+  },
+  async press() {
+    await visit({ size: 'tall', quality: 'low' }, async ({ call, run }) => {
+      await sleep(2500);
+      await run(`window.requestAnimationFrame = () => 0; window.click = (id) => document.getElementById(id).click(); 1`);
+      const lists = {};
+      for (let lap = 0; lap < 3; lap++) for (const [name, press] of [['출발', `rally.start('sprint')`], ['다시 달리기', `rally.start('sprint')`], ['다른 방식', `rally.start('endless')`], ['메뉴로', `click('leave')`], ['다른 길', `click('another')`]]) {
+        await call('Emulation.setCPUThrottlingRate', { rate: 4 });
+        (lists[name] ??= []).push(await run(`(() => { const from = performance.now(); ${press}; rally.frame(1 / 60); return Math.round(performance.now() - from); })()`));
+        // 멀리 다녀와야 출발선 둘레를 다시 쓰는지 알 수 있어요.
+        await call('Emulation.setCPUThrottlingRate', { rate: 1 });
+        if (name !== '메뉴로' && name !== '다른 길') await run(`for (let s = 0; s < 1200; s += 60) { rally.place(s, 14); rally.frame(1 / 60); } new Promise((r) => setTimeout(r, 200))`);
+      }
+      for (const [name, list] of Object.entries(lists)) console.log(`${name} ${list.toSorted((a, b) => a - b)[1]} ms (${list.join(' ')})`);
+    });
   },
   async leak() {
     console.log(await visit({ size: 'tall', quality: 'low' }, async ({ run }) => {

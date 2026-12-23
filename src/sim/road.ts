@@ -78,6 +78,9 @@ export class Road {
   readonly seed: number;
   readonly samples: Sample[] = [];
   readonly notes: Note[] = [];
+  /** 표본마다 길 방향의 코사인과 사인. 땅 높이를 셈할 때 수십만 번 쓰여서 미리 구해 둬요. */
+  private readonly cos: number[] = [];
+  private readonly sin: number[] = [];
   private readonly rng: Rng;
   private x = 0;
   private y = 0;
@@ -156,9 +159,9 @@ export class Road {
       const p = list[i];
       const dx = x - p.x, dz = z - p.z;
       const d2 = dx * dx + dz * dz;
-      const lat = dx * Math.cos(p.psi) + dz * Math.sin(p.psi);
-      const edge = 1 - (dz / reach) ** 2;
-      const w = (edge * edge) / (d2 + 1) ** 3;
+      const lat = dx * this.cos[i] + dz * this.sin[i];
+      const edge = 1 - (dz / reach) ** 2, near = d2 + 1;
+      const w = (edge * edge) / (near * near * near);
       const mound = p.tunnel > 0 ? p.tunnel * 13 * smoothstep(8.5, 12.5, Math.abs(lat)) : 0;
       sum += w * (p.y + lateralRise(lat, p.slope) + mound);
       total += w;
@@ -270,6 +273,8 @@ export class Road {
         railFrom: last && last.rail === rail ? last.railFrom : last?.tunnel ? -Infinity : s - STEP / 2,
         birch: smoothstep(-0.05, 0.3, noise1(s / 260, seed + 6)),
       });
+      this.cos.push(Math.cos(this.psi));
+      this.sin.push(Math.sin(this.psi));
       const mid = this.psi + (k * STEP) / 2;
       this.x += Math.sin(mid) * STEP;
       this.z -= Math.cos(mid) * STEP;

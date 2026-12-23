@@ -11,6 +11,8 @@ export class Terrain {
   private readonly tiles = new Map<string, THREE.Mesh>();
   private readonly material: THREE.MeshStandardMaterial;
   private road!: Road;
+  /** 출발선. 다시 달리면 늘 여기로 돌아와서 둘레의 타일을 버리지 않아요. */
+  private home!: { x: number; z: number };
   private readonly radius: number;
 
   constructor(radius: number) {
@@ -22,6 +24,7 @@ export class Terrain {
   /** 다른 길로 갈아타요. 질감은 그대로 써요. */
   reset(road: Road): void {
     this.road = road;
+    this.home = road.at(0);
     for (const mesh of this.tiles.values()) mesh.geometry.dispose();
     this.tiles.clear();
     this.group.clear();
@@ -39,7 +42,9 @@ export class Terrain {
     for (const { i, j } of wanted.slice(0, budget)) this.addTile(i, j);
     for (const [key, mesh] of this.tiles) {
       const [i, j] = key.split(',').map(Number);
-      if (Math.hypot((i + 0.5) * SIZE - x, (j + 0.5) * SIZE - z) < this.radius + SIZE * 2) continue;
+      const isNear = (to: { x: number; z: number }) => Math.hypot((i + 0.5) * SIZE - to.x, (j + 0.5) * SIZE - to.z) < this.radius + SIZE * 2;
+      mesh.visible = isNear({ x, z });
+      if (mesh.visible || isNear(this.home)) continue;
       mesh.geometry.dispose();
       this.group.remove(mesh);
       this.tiles.delete(key);

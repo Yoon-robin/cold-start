@@ -106,12 +106,19 @@ export class Roadside {
     this.glow = new THREE.SpriteMaterial({ map: paintGlow(), color: SODIUM.clone().multiplyScalar(0.75), ...SHINE, depthWrite: false, fog: true });
   }
 
+  /** 달리는 방식만 바뀌었으면 출발선 둘레는 그대로 써요. 방식마다 다른 표지는 1 km부터 나와요. */
   reset(road: Road, mode: Mode): void {
+    const isSame = this.road === road;
+    // 남겨 둘 조각이 만들다 만 채로 있으면 안 되니 마저 만들어요.
+    if (isSame && this.job) while (!this.job.next().done);
     this.road = road;
     this.mode = mode;
     this.job = undefined;
-    for (const i of [...this.pieces.keys()]) this.remove(i);
+    for (const i of [...this.pieces.keys()]) if (!isSame || !this.isHome(i)) this.remove(i);
   }
+
+  /** 다시 달리면 늘 출발선으로 돌아와서 그 둘레의 조각은 버리지 않아요. */
+  private isHome(i: number): boolean { return i <= Math.floor((this.ahead - START) / LENGTH) + 1; }
 
   /** 아직 나오지 않은 재료까지 하나씩 담은 견본. 셰이더를 미리 준비하는 데 써요. */
   buildSamples(): THREE.Group {
@@ -132,7 +139,10 @@ export class Roadside {
       }
       if (this.job.next().done) this.job = undefined;
     }
-    for (const i of [...this.pieces.keys()]) if (i < from - 1 || i > to + 1) this.remove(i);
+    for (const [i, piece] of this.pieces) {
+      piece.visible = i >= from - 1 && i <= to + 1;
+      if (!piece.visible && !this.isHome(i)) this.remove(i);
+    }
   }
 
   setCar(inverse: THREE.Matrix4): void { this.uCar.value.copy(inverse); }

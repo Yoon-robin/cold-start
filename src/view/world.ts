@@ -166,11 +166,11 @@ export class World {
     this.isReplaying = false;
     this.wreck.place(drive.road, farthest);
     this.rival.follow(trace, isGuide);
-    const isSame = this.drive && this.drive.course === drive.course && this.drive.mode === drive.mode;
+    const isSameRoad = this.drive?.course === drive.course;
+    if (!isSameRoad || this.drive.mode !== drive.mode) this.roadside.reset(drive.road, drive.mode);
     this.drive = drive;
-    if (!isSame) {
+    if (!isSameRoad) {
       this.terrain.reset(drive.road);
-      this.roadside.reset(drive.road, drive.mode);
       this.trees.reset(drive.course.forest);
       this.flares.place(drive.road);
     }
