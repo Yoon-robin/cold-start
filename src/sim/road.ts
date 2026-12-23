@@ -6,8 +6,12 @@ import { clamp, createRng, lerp, noise1, noise2, smoothstep, type Rng } from './
 
 export const STEP = 2;
 export const RAIL_LAT = 4.75;
+/** 난간의 첫머리는 바깥으로 벌어져 있어서, 살짝 벗어난 차를 길로 돌려보내요(m). */
+const FLARE = { wide: 1.5, long: 12 } as const;
 export const TUNNEL_WALL = 4.9;
 export const START = -80;
+/** 출발 간판이 선 자리(m) */
+export const GATE = 12;
 export const LAMP_GAP = 32;
 /** 가로등 기둥이 길 가운데에서 떨어진 거리. 나무만큼 물러서야 미끄러진 차가 돌아올 틈이 있어요. */
 export const POLE_LAT = 7.6;
@@ -35,6 +39,8 @@ export interface Sample {
   tunnel: number;
   isLit: boolean;
   rail: Side | 0;
+  /** 이 난간이 시작된 자리(m). 터널 벽에 이어져서 드러난 끝이 없으면 -Infinity */
+  railFrom: number;
   /** 자작나무 비율 0..1 */
   birch: number;
 }
@@ -57,6 +63,12 @@ export function crossSection(lat: number, p: Sample): number {
   const size = 0.42 + 0.2 * noise1(p.s / 5 + (lat > 0 ? 400 : 0), 77);
   const berm = size * Math.exp(-(((a - 5.15) / 0.62) ** 2)) * open;
   return -lat * p.bank * smoothstep(8, 4, a) - 0.012 * a + rut + berm;
+}
+
+/** from에서 시작된 난간이 s에서 길 가운데로부터 떨어진 거리(m)와, 길에 견주어 기운 정도 */
+export function railAt(s: number, from: number): { lat: number; lean: number } {
+  const open = clamp(1 - (s - from) / FLARE.long, 0, 1);
+  return { lat: RAIL_LAT + FLARE.wide * open * open, lean: (-2 * FLARE.wide * open) / FLARE.long };
 }
 
 /** 가로등은 난간 맞은편에 서요. */
@@ -99,7 +111,7 @@ export class Road {
       s, x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t), psi: lerp(a.psi, b.psi, t),
       k: lerp(a.k, b.k, t), bank: lerp(a.bank, b.bank, t), slope: lerp(a.slope, b.slope, t),
       ice: lerp(a.ice, b.ice, t), tunnel: lerp(a.tunnel, b.tunnel, t),
-      isLit: a.isLit, rail: a.rail, birch: a.birch,
+      isLit: a.isLit, rail: a.rail, railFrom: a.railFrom, birch: a.birch,
     };
   }
 
@@ -242,11 +254,15 @@ export class Road {
       const slope = clamp(noise1(s / 210, seed + 4) * 1.5, -0.75, 0.75);
       const tunnel = s >= this.tunnelFrom && s <= this.tunnelTo ? 1 : 0;
       const isLit = !tunnel && s > -60 && (s < 90 || noise1(s / 170, seed + 5) > 0.42);
+      const last = this.samples.at(-1);
+      const rail = tunnel || Math.abs(slope) < 0.22 ? 0 : slope > 0 ? -1 : 1;
       this.samples.push({
         s, k, slope, tunnel, isLit, ice: 0,
         x: this.x, y: this.y, z: this.z, psi: this.psi,
         bank: clamp(k * 1.4, -0.055, 0.055) * (1 - tunnel),
-        rail: tunnel || Math.abs(slope) < 0.22 ? 0 : slope > 0 ? -1 : 1,
+        rail,
+        // 충돌은 가장 가까운 표본으로 봐서, 난간은 첫 표본의 반 걸음 앞에서 시작돼요.
+        railFrom: last && last.rail === rail ? last.railFrom : last?.tunnel ? -Infinity : s - STEP / 2,
         birch: smoothstep(-0.05, 0.3, noise1(s / 260, seed + 6)),
       });
       const mid = this.psi + (k * STEP) / 2;
@@ -256,4 +272,15 @@ export class Road {
       this.psi += k * STEP;
     }
   }
+}
+
+/** 멈춘 차를 세워 두는 자리: 길 가운데에서 떨어진 거리(m). 반사 봉 바깥이라 달리는 자리를 막지 않아요. */
+const REST_LAT = 6.15;
+
+/** 간 거리(m)에 차를 세울 자리. 터널 안이었으면 그 앞이에요. */
+export function findRest(road: Road, distance: number): { s: number; lat: number } {
+  road.extend(distance + 20);
+  let s = distance;
+  while (road.at(s - 6).tunnel > 0 || road.at(s).tunnel > 0 || road.at(s + 6).tunnel > 0) s -= 2;
+  return { s, lat: -(road.at(s).rail || 1) * REST_LAT };
 }

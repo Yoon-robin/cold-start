@@ -1,6 +1,8 @@
-import { SPLIT, SPRINT, type Drive } from '../sim/drive.ts';
-import { findNext, isTooFast, paceOf } from '../sim/notes.ts';
-import type { Note } from '../sim/road.ts';
+import { SPRINT, type Drive, type Catch } from '../sim/drive.ts';
+import type { Goal } from '../sim/goal.ts';
+import { findNext, isTooFast, nameCorner, paceOf, STORM_NEAR } from '../sim/notes.ts';
+import { GATE, RAIL_LAT, type Note } from '../sim/road.ts';
+import { Coach } from './coach.ts';
 import { isNewcomer, type Best } from './store.ts';
 
 const get = <T extends Element = HTMLElement>(id: string): T => {
@@ -8,13 +10,46 @@ const get = <T extends Element = HTMLElement>(id: string): T => {
   if (!element) throw new Error(`#${id}가 없어요`);
   return element as unknown as T;
 };
-const GRADE = ['헤어핀', '1', '2', '3', '4', '5', '6'];
+
+/** 같은 글을 다시 넣어도 브라우저는 글자 자리를 새로 셈해요. 매 장 부르니 바뀐 때만 써요. */
+export function write(element: Pick<Element, 'textContent'>, text: string): void {
+  if (element.textContent !== text) element.textContent = text;
+}
 
 export function formatTime(seconds: number): string {
   const c = Math.floor(seconds * 100);
   return `${Math.floor(c / 6000)}:${String(Math.floor(c / 100) % 60).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}`;
 }
+/** 목표는 딱 떨어지는 초라서 소수점 아래를 빼요. */
+export const formatGoal = ({ time }: Goal) => formatTime(time).slice(0, -3);
 export const formatDistance = (m: number) => (m < 1000 ? `${Math.floor(m)} m` : `${(Math.floor(m / 10) / 100).toFixed(2)} km`);
+
+/** 구간마다 견준 차이(초). 숫자는 흘끗 보고, 말은 처음 온 사람이 읽어요. */
+export function describeGap(seconds: number, rival: '기록' | '목표') {
+  const side = Math.sign(Math.round(seconds * 100)) + 0, size = Math.abs(seconds).toFixed(2);
+  if (!side) return { side, number: size, words: `${rival}${rival === '기록' ? '과' : '와'} 똑같아요` };
+  return { side, number: `${side < 0 ? '−' : '+'}${size}`, words: `${rival}보다 ${side < 0 ? '빨라요' : '늦어요'}` };
+}
+
+/** "끝까지"의 결과 한 줄: 최고 기록과 얼마나 차이 나는지 [이름, 값] */
+export function describeReach(distance: number, before: number): [string, string] {
+  if (!before) return ['최고 기록', '이번에 새로 썼어요'];
+  const isBest = distance > before;
+  return [`${isBest ? '이전' : '최고'} 기록 ${formatDistance(before)}`, `${formatDistance(Math.ceil(Math.abs(distance - before)))} ${isBest ? '더 갔어요' : '모자라요'}`];
+}
+
+type Box = Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>;
+/** to 자리에 있는 것을 from 자리와 크기로 보이게 하는 변환. 가운데를 기준으로 키우고 줄여요. */
+export function toPlace(from: Box, to: Box): string {
+  const x = from.x + from.width / 2 - to.x - to.width / 2, y = from.y + from.height / 2 - to.y - to.height / 2;
+  return `translate(${x}px, ${y}px) scale(${from.height / to.height})`;
+}
+
+/** 길을 보는 눈의 가장자리에서도 표지가 바뀐 것을 알아채게 해요. 움직임을 줄인 사람에게는 바로 바꿔요. */
+function move(element: HTMLElement, from: Keyframe, duration: number, delay = 0): void {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  element.animate([from, {}], { duration, delay, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'backwards' });
+}
 
 /** 굽이의 급한 정도를 그대로 닮은 화살표 */
 function arrow(note: Note): string {
@@ -36,8 +71,20 @@ function arrow(note: Note): string {
   return `<g transform="translate(32 32) scale(${note.side} 1) translate(${-cx} ${-cy})"><path d="M${points.join('L')}"/><path d="M${tip[0]}L${x.toFixed(1)} ${y.toFixed(1)}L${tip[1]}"/></g>`;
 }
 
+/** 출발 전에, 무엇을 목표로 누구와 달리는지 */
+function describeRival(best: Best, goal: Goal | undefined, isNew: boolean): string {
+  if (isNew) return '\n앞차의 브레이크등이 켜지면 같이 속도를 줄여요';
+  if (best.trace.length) return `${goal ? `\n다음 목표는 ${formatGoal(goal)}예요` : ''}\n내 최고 기록의 차가 함께 달려요`;
+  return goal ? `\n목표 ${formatGoal(goal)}의 차가 함께 달려요` : '';
+}
+
 /** 길 가운데에서 이보다 멀면(m) 눈에 파묻혀 빠져나오는 데 10초 넘게 걸리거나 못 나와요. */
 const TOO_DEEP = 9;
+/** "끝까지"에서 최고 기록이 이만큼(m) 남으면 간 거리 대신 남은 거리를 보여 줘요. */
+const CLOSING = 500;
+
+/** 잡은 드리프트를 이만큼(초) 보여 주고, 이보다 짧은 것(m)은 말하지 않아요. */
+const CATCH_TIME = 1.8, SHORT = 10;
 
 export class Hud {
   private readonly root = get('hud');
@@ -55,74 +102,115 @@ export class Hud {
   private readonly hint = get('hint');
   private shown: Note | undefined;
   private shownAfter: Note | undefined;
+  /** 이번 굽이에서 이미 빨개진 적이 있는지. 빠르기가 경계에서 오르내려도 표지가 거듭 튀지 않게 해요. */
+  private wasFast = false;
   private splits = 0;
   private deltaUntil = 0;
   private hasPassedBest = false;
   private stuck = 0;
   private isNew = false;
+  /** 마지막으로 본 잡은 드리프트, 이번 판에서 가장 길었던 것, 그것이 이 길의 새 기록인지 */
+  private caught: Catch | null = null;
+  private longest = 0;
+  private isLongest = false;
+  private readonly coach = new Coach();
 
   set isVisible(value: boolean) { this.root.hidden = !value; }
 
+  /** 굽이 표지(shown)는 그대로 둬요. 여기서 잊으면 다음 update가 바뀐 줄 몰라 지난 판의 표지가 남아요. */
   reset(): void {
-    this.shown = this.shownAfter = undefined;
-    this.splits = this.stuck = this.deltaUntil = 0;
+    this.splits = this.stuck = this.deltaUntil = this.longest = 0;
+    this.caught = null;
+    this.coach.restart();
     this.hasPassedBest = false;
     this.delta.hidden = true;
     this.hint.hidden = true;
     this.isNew = isNewcomer();
   }
 
-  update(drive: Drive, best: Best, dt: number): void {
+  /** goal은 "정상"에서 다음에 넘을 목표예요. 아직 기록이 없으면 그 목표와 견줘요. */
+  update(drive: Drive, best: Best, goal: Goal | undefined, dt: number): void {
     const { car, mode } = drive;
     const v = drive.speed;
-    this.time.textContent = formatTime(drive.time);
-    this.far.textContent = mode === 'sprint' ? `정상까지 ${formatDistance(Math.max(0, SPRINT - drive.distance))}` : formatDistance(drive.distance);
-    const goal = mode === 'sprint' ? SPRINT : best.endless || 5000;
-    this.bar.style.transform = `scaleX(${Math.min(1, drive.distance / goal)})`;
+    write(this.time, formatTime(drive.time));
+    const whole = mode === 'sprint' ? SPRINT : best.endless || 5000, left = Math.max(0, whole - drive.distance);
+    const isClosing = best.endless > 0 && left > 0 && left < CLOSING;
+    write(this.far, mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));
+    this.bar.style.transform = `scaleX(${Math.min(1, drive.distance / whole)})`;
     this.lead.hidden = mode !== 'endless';
-    this.lead.textContent = `눈보라 ${Math.max(0, Math.round(drive.lead / 10) * 10)} m 뒤`;
-    this.lead.classList.toggle('near', drive.lead < 100);
-    this.kmh.textContent = String(Math.round(v * 3.6));
-    this.slide.hidden = drive.slide < 4;
-    if (!this.slide.hidden) this.slide.textContent = `드리프트 ${Math.round(drive.slideAngle * 57.3)}°  ${Math.round(drive.slide)} m`;
-    this.gear.textContent = car.gear < 0 ? 'R' : String(car.gear + 1);
-    this.rev.style.setProperty('--rev', Math.min(1, car.rpm / 7000).toFixed(3));
+    write(this.lead, `눈보라 ${Math.max(0, Math.round(drive.lead / 10) * 10)} m 뒤`);
+    this.lead.classList.toggle('near', drive.lead < STORM_NEAR);
+    write(this.kmh, String(Math.round(v * 3.6)));
+    const { caught } = drive, isNewCatch = caught !== null && caught !== this.caught;
+    if (isNewCatch) {
+      this.isLongest = best.slide > 0 && caught.length > Math.max(best.slide, this.longest);
+      this.longest = Math.max(this.longest, caught.length);
+      this.caught = caught;
+      if (caught.length >= SHORT) move(this.slide, { transform: 'scale(1.2)' }, 280);
+    }
+    // 잡은 드리프트는 잠깐 남아서 얼마였는지 보여 줘요. 부딪히거나 돌아서 놓치면 바로 사라져요.
+    const isCaught = drive.slide < 4 && caught !== null && caught.length >= SHORT && drive.time < caught.time + CATCH_TIME;
+    this.slide.hidden = (drive.slide < 4 && !isCaught) || Boolean(drive.outcome);
+    this.slide.classList.toggle('caught', isCaught);
+    if (!this.slide.hidden) write(this.slide, isCaught ? `드리프트 ${Math.round(caught.length)} m${this.isLongest ? ', 새 기록' : ''}` : `드리프트 ${Math.round(drive.slideAngle * 57.3)}°  ${Math.round(drive.slide)} m`);
+    write(this.gear, car.gear < 0 ? 'R' : String(car.gear + 1));
+    this.rev.style.setProperty('--rev', Math.min(1, drive.rpm / 7000).toFixed(3));
 
-    const [next, after] = findNext(drive.road, drive.spot.s, 2);
-    if (next !== this.shown) { this.shown = next; this.paint(this.note, next); }
-    if (after !== this.shownAfter) { this.shownAfter = after; this.paint(this.after, after); }
-    const gap = next.s - drive.spot.s;
-    this.note.querySelector('.gap')!.textContent = gap > 5 ? `${Math.round(gap / 5) * 5} m` : '지금';
-    this.note.querySelector('.pace')!.textContent = next.kind === 'corner' ? `${paceOf(next)} km/h` : '';
-    this.note.classList.toggle('fast', isTooFast(next, gap, v));
+    // 끝난 뒤의 굽이는 달릴 일이 없으니 알리지 않아요. 출발 간판을 지나기 전에는 간판을 가려요.
+    const [next, after] = drive.outcome || drive.spot.s < GATE ? [] : findNext(drive.road, drive.spot.s, 2);
+    if (next !== this.shown) {
+      const from = next && next === this.shownAfter ? this.after.getBoundingClientRect() : undefined;
+      this.shown = next;
+      this.wasFast = false;
+      this.paint(this.note, next);
+      if (next) move(this.note, from ? { transform: toPlace(from, this.note.getBoundingClientRect()) } : { opacity: 0 }, 340);
+    }
+    if (after !== this.shownAfter) {
+      this.shownAfter = after;
+      this.paint(this.after, after);
+      if (after) move(this.after, { opacity: 0 }, 200, 180);
+    }
+    // 앞에 알릴 것이 없을 때 지난 굽이의 빨간 불이 남지 않게 해요.
+    const isFast = next !== undefined && isTooFast(next, next.s - drive.spot.s, v);
+    this.note.classList.toggle('fast', isFast);
+    if (isFast && !this.wasFast) { this.wasFast = true; move(this.note, { transform: 'scale(1.12)' }, 360); }
+    if (next) {
+      const gap = next.s - drive.spot.s;
+      write(this.note.querySelector('.gap')!, gap > 5 ? `${Math.round(gap / 5) * 5} m` : '지금');
+      write(this.note.querySelector('.pace')!, next.kind === 'corner' ? `${paceOf(next)} km/h` : '');
+    }
 
     if (mode === 'sprint' && drive.splits.length > this.splits) {
       this.splits = drive.splits.length;
-      const before = best.sprint?.[this.splits - 1];
+      const before = (best.sprint ?? goal?.splits)?.[this.splits - 1];
       if (before !== undefined) {
-        const d = drive.splits[this.splits - 1] - before;
-        this.pop(`${(this.splits * SPLIT).toLocaleString()} m  ${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`, d < 0, drive.time);
+        const { side, number, words } = describeGap(drive.splits[this.splits - 1] - before, best.sprint ? '기록' : '목표');
+        this.pop(words, side <= 0, drive.time, number);
       }
     }
     if (mode === 'endless') {
       const km = Math.floor(drive.distance / 1000);
       if (km > this.splits) { this.splits = km; this.pop(`${km} km 지났어요`, true, drive.time); }
-      if (!this.hasPassedBest && best.endless && drive.distance > best.endless) { this.hasPassedBest = true; this.pop('최고 기록을 넘었어요', true, drive.time); }
+      if (!this.hasPassedBest && best.endless && drive.distance > best.endless) { this.hasPassedBest = true; this.pop('최고 기록이에요', true, drive.time); }
     }
     if (drive.time > this.deltaUntil) this.delta.hidden = true;
 
     this.stuck = drive.started && v < 0.8 ? this.stuck + dt : 0;
     const { classList } = document.documentElement;
-    const [go, back, again] = classList.contains('pad') ? ['RT를 당기면', 'LT를 당기고 있으면 후진 · X는 처음부터', 'X를 누르면']
-      : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '오른쪽 위 멈춤 단추에서'] : ['W 또는 ↑ 를 누르면', 'S를 누르고 있으면 후진 · R은 처음부터', 'R을 누르면'];
-    const text = !drive.started ? `${go} 출발해요${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${this.isNew ? '\n밟은 채 꺾으면 미끄러지고, 반대로 꺾으면 잡혀요\n표지판이 빨개지면 브레이크를 밟아요' : mode === 'sprint' && best.trace.length ? '\n내 최고 기록의 차가 함께 달려요' : ''}`
-      : this.stuck <= 1.6 ? '' : Math.abs(drive.spot.lat) > TOO_DEEP ? `숲에 깊이 빠졌어요\n${again} 처음부터 달려요` : back;
-    if (this.hint.textContent !== text) this.hint.textContent = text;
+    const [go, back, again, slow] = classList.contains('pad') ? ['RT를 당기면', 'LT를 당기고 있으면 후진 · X는 처음부터', 'X를 누르면', 'LT를 당겨']
+      : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '오른쪽 위 멈춤 단추에서', '브레이크를 밟아'] : ['W 또는 ↑ 를 누르면', 'S를 누르고 있으면 후진 · R은 처음부터', 'R을 누르면', 'S를 눌러'];
+    const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, isCaught: isNewCatch, speed: drive.speed, isOff: Math.abs(drive.spot.lat) > RAIL_LAT, isOver: Boolean(drive.outcome) }, slow) : '';
+    const text = !drive.started ? `${go} 출발해요${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n${formatDistance(best.endless)}에 서 있는 내 차를 지나면 새 기록이에요` : ''}${this.isNew ? '\n밟은 채 꺾으면 미끄러지고, 반대로 꺾으면 잡혀요' : ''}${mode === 'sprint' ? describeRival(best, goal, this.isNew) : ''}`
+      : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : Math.abs(drive.spot.lat) > TOO_DEEP ? `숲에 깊이 빠졌어요\n${again} 처음부터 달려요` : back;
+    write(this.hint, text);
     this.hint.hidden = !text;
+    // 세로 화면에서는 두 글이 같은 자리에 와요.
+    if (text) this.slide.hidden = true;
   }
 
-  private pop(text: string, isAhead: boolean, now: number): void {
-    this.delta.textContent = text;
+  private pop(words: string, isAhead: boolean, now: number, number = ''): void {
+    this.delta.querySelector('b')!.textContent = number;
+    this.delta.querySelector('span')!.textContent = words;
     this.delta.classList.toggle('ahead', isAhead);
     this.delta.hidden = false;
     this.deltaUntil = now + 4;
@@ -133,7 +221,7 @@ export class Hud {
     if (!note) return;
     element.querySelector('svg')!.innerHTML = arrow(note);
     const word = element.querySelector('.word')!;
-    word.textContent = note.kind === 'corner' ? `${note.side < 0 ? '좌' : '우'} ${GRADE[note.grade]}${note.isLong ? ' 길게' : ''}` : note.kind === 'ice' ? '빙판' : '터널';
+    word.textContent = note.kind === 'corner' ? nameCorner(note) : note.kind === 'ice' ? '빙판' : '터널';
     element.dataset.kind = note.kind;
   }
 }

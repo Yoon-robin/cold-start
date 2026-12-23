@@ -3,14 +3,18 @@ import { TRACE_STEP } from '../sim/trace.ts';
 
 export interface Settings {
   quality: 'low' | 'high'; view: 'cabin' | 'hood';
+  /** 화면 밝기. 1이 본래 밝기 */
+  light: number;
   /** 세로 시야(도) */
   sight: number;
   /** 소리 크기 0..1. volume은 전체, 나머지는 소리마다 */
   volume: number; engine: number; road: number; music: number;
-  hasVoice: boolean; hasAssist: boolean; hasShake: boolean; hasLens: boolean;
+  /** 코드라이버가 굽이를 말로 불러 주는지 */
+  hasCalls: boolean;
+  hasAssist: boolean; hasShake: boolean; hasLens: boolean;
 }
-/** trace는 sprint 기록을 세울 때 달린 자취. 없으면 비어 있어요. */
-export interface Best { sprint: number[] | null; endless: number; trace: number[] }
+/** trace는 sprint 기록을 세울 때 달린 자취. 없으면 비어 있어요. reach는 "정상"을 아직 완주하지 못한 길에서 가장 멀리 간 거리(m), slide는 이 길에서 잡은 가장 긴 드리프트(m) */
+export interface Best { sprint: number[] | null; endless: number; reach: number; slide: number; trace: number[] }
 
 const SETTINGS = 'cold-start.settings', RECORDS = 'cold-start.records';
 /** 자취는 길마다 10 KB쯤이라 따로 둬요. 기록을 읽을 때마다 모든 길의 자취를 풀지 않게요. */
@@ -20,6 +24,9 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 /** 저장소가 막혔거나 꽉 찼을 때, 적어도 이 창을 닫을 때까지는 기억해요. */
 const unsaved = new Map<string, Record<string, unknown>>();
+
+/** 이 창을 닫으면 사라질 기록이 있으면 true */
+export const hasUnsavedRecords = () => unsaved.has(RECORDS);
 
 function load(key: string): Record<string, unknown> {
   const kept = unsaved.get(key);
@@ -50,9 +57,10 @@ export function loadSettings(): Settings {
   return {
     quality: s.quality === 'low' || s.quality === 'high' ? s.quality : isTouch() ? 'low' : 'high',
     volume: number('volume', 0, 1, 0.8), engine: number('engine', 0, 1, 1), road: number('road', 0, 1, 1), music: number('music', 0, 1, 0.7),
-    sight: number('sight', 46, 76, 58),
+    light: number('light', 0.8, 1.8, 1), sight: number('sight', 46, 76, 58),
     hasLens: bool('hasLens', !matchMedia('(prefers-reduced-motion: reduce)').matches),
-    hasVoice: bool('hasVoice', true),
+    // 기기에 든 기계 목소리라 어색해서, 켠 사람에게만 들려줘요. 예전 이름(hasVoice)은 모두 켜진 채 저장돼 있어서 읽지 않아요.
+    hasCalls: bool('hasCalls', false),
     hasAssist: bool('hasAssist', true),
     hasShake: bool('hasShake', !matchMedia('(prefers-reduced-motion: reduce)').matches),
     view: s.view === 'hood' ? 'hood' : 'cabin',
@@ -63,10 +71,11 @@ export const saveSettings = (settings: Settings) => save(SETTINGS, { ...settings
 
 export function loadBest(code: number): Best {
   const best = load(RECORDS)[code];
-  if (!isObject(best)) return { sprint: null, endless: 0, trace: [] };
-  const { sprint, endless } = best;
+  if (!isObject(best)) return { sprint: null, endless: 0, reach: 0, slide: 0, trace: [] };
+  const { sprint, endless, reach, slide } = best;
+  const distance = (v: unknown) => (typeof v === 'number' && v > 0 ? v : 0);
   const isValid = Array.isArray(sprint) && sprint.length === SPRINT / SPLIT && sprint.every((t) => typeof t === 'number' && t > 0);
-  return { sprint: isValid ? (sprint as number[]) : null, endless: typeof endless === 'number' && endless > 0 ? endless : 0, trace: isValid ? loadTrace(code, sprint as number[]) : [] };
+  return { sprint: isValid ? (sprint as number[]) : null, endless: distance(endless), reach: distance(reach), slide: distance(slide), trace: isValid ? loadTrace(code, sprint as number[]) : [] };
 }
 
 /** 기록과 시간이 맞지 않는 자취(하나만 저장된 경우)는 쓰지 않아요. */
@@ -76,22 +85,30 @@ function loadTrace(code: number, sprint: number[]): number[] {
   return Math.abs((marks.length / 3) * TRACE_STEP - sprint[sprint.length - 1]) < 1 ? marks : [];
 }
 
-/** 구간마다 이전 기록보다 몇 초 빠르고(−) 늦었는지(+). 지나온 구간만 나와요. */
-export function compareSections(splits: readonly number[], before: readonly number[]): number[] {
-  return splits.map((t, i) => t - (splits[i - 1] ?? 0) - (before[i] - (before[i - 1] ?? 0)));
+/** 아직 어느 길에서도 기록을 남기지 않았으면 true */
+export const isNewcomer = () => !Object.values(load(RECORDS)).some((best) => isObject(best) && (best.sprint || best.endless));
+
+/** 자취만 빼고 기록을 고쳐 저장해요. */
+function saveBest(code: number, { trace: _, ...best }: Best): void { save(RECORDS, { ...load(RECORDS), [code]: best }); }
+
+/** 이 길에서 잡은 가장 긴 드리프트면 남겨요. */
+export function saveSlide(code: number, slide: number): void {
+  const best = loadBest(code);
+  if (slide > best.slide) saveBest(code, { ...best, slide });
 }
 
-/** 아직 어느 길에서도 기록을 남기지 않았으면 true */
-export const isNewcomer = () => Object.keys(load(RECORDS)).length === 0;
+/** "정상"을 완주하지 못했을 때, 어디까지 갔는지 남겨요. */
+export function saveReach(code: number, distance: number): void {
+  const best = loadBest(code);
+  if (!best.sprint && distance > best.reach) saveBest(code, { ...best, reach: distance });
+}
 
 /** 더 나은 기록이면 저장하고 true */
 export function saveResult(code: number, mode: Mode, splits: readonly number[], distance: number, trace: readonly number[] = []): boolean {
   const best = loadBest(code);
   const isBetter = mode === 'sprint' ? !best.sprint || splits[splits.length - 1] < best.sprint[best.sprint.length - 1] : distance > best.endless;
   if (!isBetter) return false;
-  const { sprint, endless } = best;
-  const next = mode === 'sprint' ? { sprint: [...splits], endless } : { sprint, endless: distance };
   if (mode === 'sprint') save(traceKey(code), { marks: trace });
-  save(RECORDS, { ...load(RECORDS), [code]: next });
+  saveBest(code, mode === 'sprint' ? { ...best, sprint: [...splits], reach: 0 } : { ...best, endless: distance });
   return true;
 }

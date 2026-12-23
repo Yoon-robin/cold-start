@@ -1,20 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive } from '../src/sim/drive.ts';
-import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, START, STEP } from '../src/sim/road.ts';
+import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, RAIL_LAT, railAt } from '../src/sim/road.ts';
+import { placeAt } from './place.ts';
 
 const COAST = { steer: 0, throttle: 0, brake: 0 };
 const TICK = 1 / 240;
-
-function placeAt(course: Course, s: number, lat: number, speed: number): Drive {
-  const drive = new Drive('endless', course);
-  drive.road.extend(s + 300);
-  const p = drive.road.at(s);
-  Object.assign(drive.car, { x: p.x + Math.cos(p.psi) * lat, z: p.z + Math.sin(p.psi) * lat, psi: p.psi, vx: speed, gear: 2 });
-  drive.spot = drive.road.locate(drive.car.x, drive.car.z, Math.round((s - START) / STEP));
-  drive.started = true;
-  return drive;
-}
 
 test('난간이 시작되는 곳에서 차가 옆으로 순간 이동하지 않는다', () => {
   const course = new Course(42);
@@ -31,6 +22,79 @@ test('난간이 시작되는 곳에서 차가 옆으로 순간 이동하지 않�
     }
   }
   assert.ok(most < 0.1, `한 걸음에 ${most.toFixed(2)} m`);
+});
+
+test('난간은 어느 쪽에서도 뚫거나 걸치고 지나갈 수 없다', () => {
+  for (const seed of [42, 1234]) {
+    const course = new Course(seed);
+    course.road.extend(2500);
+    const starts = course.road.samples.filter((p, i, all) => i > 0 && p.s > 60 && p.rail && !all[i - 1].rail && !all[i - 1].tunnel);
+    assert.ok(starts.length >= 3);
+    for (const p of starts) for (const lat of [4.8, 5.6, 6.3, 7.5]) for (const turn of [-0.3, 0, 0.3]) for (const speed of [6, 18]) {
+      const drive = placeAt(course, p.s - 7, lat * p.rail, speed, 'endless', turn * p.rail);
+      for (let i = 0; i < 1200 && !drive.outcome; i++) {
+        drive.step({ ...COAST, throttle: drive.speed < 8 ? 1 : 0 }, TICK);
+        const { car, road } = drive, sin = Math.sin(car.psi), cos = Math.cos(car.psi);
+        const over = [[2.1, 0.85], [2.1, -0.85], [-2.1, 0.85], [-2.1, -0.85]].flatMap(([fx, fy]) => {
+          const spot = road.locate(car.x + sin * fx + cos * fy, car.z - cos * fx + sin * fy, drive.spot.index);
+          const q = road.samples[spot.index];
+          return q.rail ? [spot.lat * q.rail - railAt(spot.s, q.railFrom).lat] : [];
+        });
+        assert.ok(Math.min(...over) > -0.4 || Math.max(...over) < 0.4, `길 ${seed}, ${p.s} m, 옆으로 ${lat} m, ${turn} rad: ${Math.min(...over).toFixed(2)}~${Math.max(...over).toFixed(2)} m, 난간 ${drive.spot.s - p.railFrom} m`);
+      }
+    }
+  }
+});
+
+test('난간은 닿은 자리의 난간이 뻗은 쪽에 똑바로 밀어낸다', () => {
+  const course = new Course(42);
+  course.road.extend(2500);
+  const starts = course.road.samples.filter((p, i, all) => i > 0 && p.s > 60 && p.rail && !all[i - 1].rail && !all[i - 1].tunnel);
+  let count = 0;
+  for (const { s, rail, railFrom } of starts) {
+    const drive = placeAt(course, s + 1, rail * 4.4, 15, 'endless', rail * 0.12);
+    for (let i = 0; i < 240 && !drive.impacts.some((m) => m.what === 'rail'); i++) drive.step(COAST, TICK);
+    const hit = drive.impacts.find((m) => m.what === 'rail');
+    if (!hit) continue;
+    count++;
+    const { road } = drive, spot = road.locate(hit.x, hit.z, drive.spot.index);
+    const [a, b] = [-1, 1].map((d) => { const p = road.at(spot.s + d), lat = rail * railAt(p.s, railFrom).lat; return { x: p.x + Math.cos(p.psi) * lat, z: p.z + Math.sin(p.psi) * lat }; });
+    const along = ((b.x - a.x) * hit.nx + (b.z - a.z) * hit.nz) / Math.hypot(b.x - a.x, b.z - a.z);
+    assert.ok(Math.abs(along) < 0.06, `${s} m: ${along.toFixed(3)}`);
+  }
+  assert.ok(count >= 3);
+});
+
+test('터널 벽에 이어진 난간은 벌어지지 않고, 가로등은 난간 쪽에 서지 않는다', () => {
+  let joined = 0;
+  for (const seed of [7, 42, 1234, 31337]) {
+    const { road } = new Course(seed);
+    road.extend(6000);
+    road.samples.forEach((p, i, all) => {
+      if (!p.rail) return;
+      assert.notEqual(lampSide(p), p.rail);
+      if (!all[i - 1]?.tunnel) return;
+      joined++;
+      assert.equal(railAt(p.s, p.railFrom).lat, RAIL_LAT);
+    });
+  }
+  assert.ok(joined > 0);
+});
+
+test('난간 바깥에 있는 차는 난간을 뚫고 길로 들어오지 못한다', () => {
+  const course = new Course(42);
+  course.road.extend(2500);
+  const { samples } = course.road;
+  const middles = samples.filter((p, i) => p.s > 60 && p.rail && p.s - p.railFrom === 21 && samples[i + 10]?.rail === p.rail);
+  assert.ok(middles.length >= 3);
+  for (const p of middles) for (const speed of [3, 9]) {
+    const drive = placeAt(course, p.s, 6.6 * p.rail, speed, 'endless', -0.5 * p.rail);
+    for (let i = 0; i < 480 && !drive.outcome; i++) {
+      drive.step({ ...COAST, throttle: 1 }, TICK);
+      if (samples[drive.spot.index].rail !== p.rail) break;
+      assert.ok(drive.spot.lat * p.rail > RAIL_LAT, `${p.s} m, ${speed} m/s: 옆으로 ${(drive.spot.lat * p.rail).toFixed(2)} m`);
+    }
+  }
 });
 
 test('터널 입구 옆의 벽은 뚫고 지나갈 수 없다', () => {

@@ -1,10 +1,15 @@
 import { SPRINT } from '../sim/drive.ts';
 import type { Road } from '../sim/road.ts';
+import type { Bend } from '../sim/trace.ts';
 
 const WIDTH = 460, HEIGHT = 96, EDGE = 14, GAP = 12;
+/** 이보다 작은 차이(초)는 색을 칠하지 않아요. */
+const SAME = 0.15;
 
-/** "정상"까지 가는 길의 모양. 출발은 왼쪽, 정상은 오른쪽에 오게 돌려요. */
-export function drawMap(road: Road): string {
+export interface Run { distance: number; bends: Bend[]; worst?: Bend; finest?: Bend }
+
+/** "정상"까지 가는 길의 모양. 출발은 왼쪽, 정상은 오른쪽에 오게 돌려요. 달린 뒤에는 간 데까지 진하게, 벌고 잃은 굽이는 색으로 그려요. */
+export function drawMap(road: Road, run?: Run): string {
   road.extend(SPRINT + 20);
   const line = Array.from({ length: SPRINT / GAP + 1 }, (_, i) => road.at(i * GAP));
   const first = line[0], last = line[line.length - 1];
@@ -17,5 +22,12 @@ export function drawMap(road: Road): string {
   const tunnels: string[] = [];
   flat.forEach((p, i) => { if (p.isTunnel && i) tunnels.push(`M${at(flat[i - 1])}L${at(p)}`); });
   const [x, y] = at(flat[0]).split(' '), [ex, ey] = at(flat[flat.length - 1]).split(' ').map(Number);
-  return `<path class="road" d="M${flat.map(at).join('L')}"/><path class="tunnel" d="${tunnels.join('')}"/><circle cx="${x}" cy="${y}" r="5"/><path class="top" d="M${ex - 8} ${ey + 5}L${ex} ${ey - 9}L${ex + 8} ${ey + 5}Z"/>`;
+  const part = (name: string, from: number, to: number) => {
+    const points = flat.slice(Math.round(from / GAP), Math.round(to / GAP) + 1).map(at);
+    return points.length > 1 ? `<path class="${name}" d="M${points.join('L')}"/>` : '';
+  };
+  // 색을 못 가려도 알도록 늦은 곳에는 +, 빠른 곳에는 −를 적어요.
+  const badge = (name: string, sign: string, bend?: Bend) => bend ? `<g class="${name}" transform="translate(${at(flat[Math.min(flat.length - 1, Math.round((bend.note.s + bend.note.end) / 2 / GAP))])})"><circle r="11"/><path d="${sign}"/></g>` : '';
+  const ran = run ? part('ran', 0, run.distance) + run.bends.map((b) => Math.abs(b.gap) < SAME ? '' : part(b.gap > 0 ? 'lost' : 'won', b.from, b.to)).join('') + badge('won', 'M-5 0H5', run.finest) + badge('lost', 'M-5 0H5M0 -5V5', run.worst) : '';
+  return `<path class="line" d="M${flat.map(at).join('L')}"/><path class="tunnel" d="${tunnels.join('')}"/>${ran}<circle class="from" cx="${x}" cy="${y}" r="5"/><path class="top" d="M${ex - 8} ${ey + 5}L${ex} ${ey - 9}L${ex + 8} ${ey + 5}Z"/>`;
 }

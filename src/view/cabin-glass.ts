@@ -53,17 +53,17 @@ export function bonnet(body: THREE.Group, m: Finishes) {
     const x = (u - 0.5) * 1620;
     return range(15).map((t): Point => [x, height(x, t), -996 - t * 1170]);
   }));
-  part(body, m.enamel, paintwork, 0x374f63);
+  part(body, m.lacquer, paintwork, 0x374f63);
   part(body, m.enamel, pad(1620, 72, 112, 30, 8).translate(0, 848, -989), 0x171c21);
   for (const s of [-1, 1]) {
     const ridge = range(18).map((t): Point => [s * 648, height(648, t) + 0.4, -996 - 1170 * t]);
     part(body, m.enamel, tube(ridge, 2.3, 5), 0x0b1016);
-    const snow = skin(range(57).map(t => {
-      const x = 590 + Math.sin(t * 13) * 28 + 22 * (rand() - 0.5);
-      const depth = 8 + 8 * Math.sin(11 * t + 1) + rand() * 9;
-      return [0, 0.08, 0.23, 0.47, 0.66, 0.89, 1].map((u): Point => {
+    const snow = skin(range(90).map(t => {
+      const x = 640 + Math.sin(t * 9) * 26 + Math.sin(t * 23 + 2) * 11;
+      const depth = 12 + 6 * Math.sin(11 * t + 1) + 3 * Math.sin(31 * t);
+      return [0, 0.05, 0.13, 0.23, 0.35, 0.47, 0.58, 0.69, 0.8, 0.91, 1].map((u): Point => {
         const at = x + (800 - x) * u;
-        return [s * at, height(at, t) + Math.sin(u * Math.PI) * depth - 2, -996 - 1170 * t];
+        return [s * at, height(at, t) + Math.sin(u * Math.PI) * (depth + (rand() - 0.5) * 9) - 2, -996 - 1170 * t];
       });
     }));
     part(body, m.snow, snow, 0xabbcc9);
@@ -105,6 +105,92 @@ function film() {
     g.beginPath(); g.moveTo(118, 431); g.bezierCurveTo(199, 363, 342, 368, 414, 428); g.stroke();
     for (const x of [119, 612]) for (let i = 0; i < 4; i++) g.fillRect(x, 475 + i * 3, 280, 1);
   });
+}
+
+/** 앞유리에 거미줄처럼 가는 금. 부딪힌 순간 퍼지고, 그 뒤로도 조금씩 더 자라요. */
+export function cracks(parent: THREE.Group, light: THREE.Color) {
+  const rand = createRng(907);
+  const at: number[] = [], reach: number[] = [], glint: number[] = [];
+  // 좌표는 금이 시작한 점에서 잰 유리 위의 거리(m)예요.
+  const line = (points: [number, number][], width: number) => points.slice(1).forEach(([x, y], i) => {
+    const [px, py] = points[i], l = Math.hypot(x - px, y - py) || 1;
+    const nx = (-(y - py) / l) * width, ny = ((x - px) / l) * width, shine = 0.25 + 0.75 * rand() ** 2;
+    for (const [a, b, s] of [[px, py, 1], [px, py, -1], [x, y, 1], [x, y, 1], [px, py, -1], [x, y, -1]]) {
+      at.push(a + nx * s, b + ny * s, 0);
+      reach.push(Math.hypot(a, b));
+      glint.push(shine);
+    }
+  });
+  const spokes = range(19).map((t) => {
+    const from = t * Math.PI * 2 * (18 / 19) + rand() * 0.2, far = 0.16 + 0.75 * rand() ** 1.7;
+    let angle = from;
+    const points: [number, number][] = [[0, 0]];
+    while (Math.hypot(...points[points.length - 1]) < far) {
+      const [x, y] = points[points.length - 1], step = 0.014 + rand() * 0.035;
+      angle = from + (angle - from) * 0.8 + (rand() - 0.5) * 0.34;
+      points.push([x + Math.cos(angle) * step, y + Math.sin(angle) * step]);
+    }
+    line(points, 0.0007 + rand() * 0.0006);
+    if (rand() < 0.55) {
+      const [x, y] = points[Math.floor(points.length * 0.55)], turn = from + (rand() < 0.5 ? -0.7 : 0.7);
+      line([[x, y], [x + Math.cos(turn) * 0.06, y + Math.sin(turn) * 0.06], [x + Math.cos(turn * 0.95 + from * 0.05) * (0.1 + rand() * 0.1), y + Math.sin(turn) * 0.15]], 0.0006);
+    }
+    return points;
+  });
+  const on = (points: [number, number][], r: number) => points.find((p) => Math.hypot(...p) >= r);
+  for (const r of [0.012, 0.022, 0.036, 0.055, 0.085, 0.13]) spokes.forEach((spoke, i) => {
+    const a = on(spoke, r * (0.9 + rand() * 0.25)), b = on(spokes[(i + 1) % spokes.length], r * (0.9 + rand() * 0.25));
+    if (a && b && rand() < 1.05 - r * 4) line([a, [(a[0] + b[0]) * 0.51, (a[1] + b[1]) * 0.51], b], 0.0006);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  geometry.setAttribute('reach', new THREE.Float32BufferAttribute(reach, 1));
+  geometry.setAttribute('glint', new THREE.Float32BufferAttribute(glint, 1));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    uniforms: { uReach: { value: 0 }, uLight: { value: light }, uFrom: { value: new THREE.Vector2() } },
+    vertexShader: `
+      attribute float reach, glint;
+      uniform float uReach; uniform vec2 uFrom;
+      varying float vShow, vGlint; varying vec2 vPane;
+      void main() {
+        vec2 q = position.xy + uFrom;
+        float t = q.y / ${(SPAN / 1000).toFixed(5)};
+        vShow = uReach - reach; vGlint = glint; vPane = vec2(q.x, t);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(q.x, ${BASE / 1000} + ${RISE / 1000} * t, -1. + ${RUN / 1000} * t - .001, 1.);
+      }`,
+    fragmentShader: `
+      uniform vec3 uLight;
+      varying float vShow, vGlint; varying vec2 vPane;
+      void main() {
+        if (vShow < 0. || vPane.y < 0. || vPane.y > 1. || abs(vPane.x) > .8 - .2 * vPane.y) discard;
+        float a = .35 + .5 * vGlint;
+        gl_FragColor = vec4((uLight * 2.2 + vec3(.05, .055, .06)) * vGlint * a, a * .8);
+      }`,
+  });
+  const mesh = new THREE.Mesh(geometry, mat);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.renderOrder = 6;
+  parent.add(mesh);
+  let age = 0, limit = 0;
+  return {
+    mesh,
+    /** x는 차 가운데에서 잰 자리, size는 금이 퍼지는 거리(m) */
+    open(x: number, size: number): void {
+      mat.uniforms.uFrom.value.set(x, 0.24);
+      age = 0; limit = size;
+      mesh.visible = true;
+    },
+    close(): void { mesh.visible = false; },
+    update(dt: number): void {
+      if (!mesh.visible) return;
+      age += dt;
+      mat.uniforms.uReach.value = limit * (0.7 * Math.min(1, age / 0.07) + 0.3 * (1 - Math.exp(-age * 0.9)));
+    },
+  };
 }
 
 export function windscreen(parent: THREE.Group, light: THREE.Color) {

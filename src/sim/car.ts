@@ -10,10 +10,14 @@ const G = 9.81;
 
 /**
  * 드리프트가 기본이에요. 핸들을 끝까지 꺾은 채 밟으면 power, 떼면 coast(rad)까지 흘러요.
+ * 브레이크를 밟으면 무게가 앞으로 쏠려 뒤가 가벼워지니 brake까지 흘러요. 굽이 앞에서 밟으며 꺾으면 차를 안쪽으로 던질 수 있어요.
  * 뒤는 from에서 풀리기 시작해 to에서 다 풀려요. pull은 그 각으로 끄는 힘, calm은 빠를수록 도는 기세를 누르는 힘이에요.
  * recover는 가속을 완전히 뗐을 때 접지 효과가 사라지기까지 걸리는 초예요.
+ * swing은 풀린 뒤가 다시 붙기까지 걸리는 초예요. S자 굽이에서 반대로 넘길 때 차가 펴지는 순간 뒤가 붙어 버리면 돌던 기세가 끊겨요.
+ * 가속하며 핸들을 놓으면 keep(rad)보다 크게 흐르던 차는 계속 흐르고, straight보다 작게 흐르던 차는 rest초의 절반이 지난 뒤부터 스스로 펴져요.
+ * 바로 펴지면 핸들을 톡톡 눌러 각을 버틸 수 없고, 짧게 맞댄 드리프트도 이어지지 않아요.
  */
-const SLIDE = { power: 0.72, coast: 0.1, from: 0.04, to: 0.22, pull: 4, calm: 0.25, recover: 1 } as const;
+const SLIDE = { power: 0.72, coast: 0.1, brake: 0.24, from: 0.04, to: 0.22, pull: 4, calm: 0.25, recover: 1, swing: 1, straight: 0.23, keep: 0.38, rest: 0.8 } as const;
 
 export interface Controls { steer: number; throttle: number; brake: number }
 export interface Surface {
@@ -30,14 +34,15 @@ export interface Car {
   x: number; z: number; psi: number;
   vx: number; vy: number; r: number;
   steer: number; hand: number;
-  bite: number; throttle: number; gear: number; shift: number; rpm: number; wheelspin: number;
+  /** brake는 밟은 만큼 0..1. 후진하느라 밟은 것은 세지 않아요. free는 핸들을 놓고 지난 만큼 0..1. */
+  bite: number; loose: number; free: number; throttle: number; brake: number; gear: number; shift: number; rpm: number; wheelspin: number;
   /** 뒷바퀴와 앞바퀴의 미끄럼 정도 0..1+ (소리·눈보라용) */
   slipRear: number; slipFront: number;
   ax: number; ay: number;
 }
 
 export function createCar(x: number, z: number, psi: number): Car {
-  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, bite: 0, throttle: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
+  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, bite: 0, loose: 0, free: 0, throttle: 0, brake: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
 }
 
 function torque(rpm: number): number {
@@ -66,7 +71,9 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const counter = car.hand * drift > 0;
   const extra = Math.abs(drift) * 0.75;
   const lock = counter ? Math.min(0.6, hasAssist ? Math.max(limit, extra) : limit + extra) : limit;
-  const cruise = car.throttle * (1 - Math.abs(car.hand));
+  car.free = car.hand === 0 ? Math.min(1, car.free + dt / SLIDE.rest) : 0;
+  // 가속만 밟은 채 흐르는 차를 그대로 두는 정도
+  const cruise = car.throttle * (1 - Math.abs(car.hand)) * lerp(1, smoothstep(SLIDE.straight, SLIDE.keep, Math.abs(drift)), smoothstep(0.5, 1, car.free));
   const follow = cruise + (counter ? Math.abs(car.hand) : 0);
   const wanted = clamp(car.hand * lock + drift * (hasAssist ? lerp(0.82, 0.55, follow) : 0.45) * roll, -0.75, 0.75);
   car.steer = approach(car.steer, wanted, 8 * dt);
@@ -84,8 +91,10 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   if (Math.abs(car.vx) < 0.6 && stop > 0.1 && gas < 0.1) car.gear = -1;
   else if (isReverse && (gas > 0.1 || car.vx > 0.8)) car.gear = 0;
   if (car.gear < 0) { gas = input.brake; stop = 0; }
+  car.brake = stop;
   // 미끄러지며 가속을 뗀 만큼만 잠시 접지를 되찾아요. 직선에서 연타해도 쌓이지 않아요.
   const loose = smoothstep(SLIDE.from, SLIDE.to, Math.abs(drift));
+  car.loose = Math.max(loose, car.loose - dt / SLIDE.swing);
   const moving = smoothstep(4, 10, car.vx);
   const previous = car.throttle;
   car.throttle = approach(previous, gas, 6 * dt);
@@ -115,7 +124,8 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const engineBrake = (1 - car.throttle) * (260 + car.rpm * 0.11) * Math.sign(car.vx) * clamp(Math.abs(car.vx), 0, 1);
 
   const grab = clamp(car.vx / 0.4, -1, 1);
-  const brakeForce = stop * ground.mu * weight * 0.93;
+  // 옆으로 흐르는 바퀴는 가는 쪽을 거슬러 버텨요. 차 방향으로만 세우면 흐르며 밟을 때 길이 거꾸로 휘어요.
+  const brakeForce = stop * ground.mu * weight * 0.93 * Math.cos(drift) ** 2;
   let forceF = -brakeForce * 0.62 * grab;
   let forceR = drive - engineBrake - brakeForce * 0.38 * grab;
   const useF = clamp(Math.abs(forceF) / gripF, 0, 1.4), useR = clamp(Math.abs(forceR) / gripR, 0, 2.2);
@@ -143,12 +153,14 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   // 돌던 기세는 늘 조금 눌러 줘요. 보조가 켜져 있으면 핸들과 가속이 고른 각까지만 흘러요. 돌아 버리지 않아요.
   // 진행 방향과 나란한 눈의 저항은 차를 돌리지 않아요.
   const path = clamp((car.ay + car.vy * ground.drag) / Math.max(speed, 3), -1, 1);
-  let turn = SLIDE.calm * speed * (path - car.r) * (hasAssist ? 1 : 0.4);
+  // 반대로 넘기는 동안: 차는 펴졌지만 뒤는 아직 풀려 있고, 새 쪽으로 핸들과 가속을 버티고 있을 때
+  const carry = counter ? 0 : (car.loose - loose) * Math.abs(car.hand) * car.throttle;
+  let turn = SLIDE.calm * speed * (path - car.r) * (hasAssist ? 1 - carry : 0.4);
   if (hasAssist) {
     // 톡 누르면 얌전하고, 버티면 뒤가 풀리면서 확 흘러요.
-    const power = counter ? 0 : car.throttle * loose * (1 - bite);
-    const goal = -car.hand * lerp(SLIDE.coast, SLIDE.power, power) * moving;
-    turn += SLIDE.pull * (1 - cruise * (1 - bite)) * (drift - goal);
+    const power = counter ? 0 : car.throttle * car.loose * (1 - bite) * moving;
+    const goal = -car.hand * Math.max(lerp(SLIDE.coast, SLIDE.power, power), counter ? 0 : SLIDE.brake * stop);
+    turn += SLIDE.pull * (1 + stop) * (1 - cruise * (1 - bite)) * (drift - goal);
   }
   moment += CAR.inertia * turn * roll;
 

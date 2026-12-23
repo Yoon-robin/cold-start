@@ -16,32 +16,55 @@ export function paint(width: number, height: number, draw: (g: CanvasRenderingCo
 
 // 질감은 백만 점씩 구우니, 해시 대신 미리 뽑아 둔 난수표를 읽어요.
 const TABLE = (() => { const rng = createRng(99); return Float32Array.from({ length: 65536 }, () => rng() * 2 - 1); })();
-function noise2(x: number, y: number, seed: number, period: number): number {
-  const i = Math.floor(x), j = Math.floor(y);
-  let u = x - i, v = y - j;
-  u *= u * (3 - 2 * u); v *= v * (3 - 2 * v);
-  const x0 = ((i % period) + period) % period, y0 = ((j % period) + period) % period;
-  const x1 = x0 + 1 === period ? 0 : x0 + 1, y1 = y0 + 1 === period ? 0 : y0 + 1;
-  const r0 = y0 * 347 + seed * 7919, r1 = y1 * 347 + seed * 7919;
-  const a = TABLE[(r0 + x0) & 65535], b = TABLE[(r0 + x1) & 65535], c = TABLE[(r1 + x0) & 65535], d = TABLE[(r1 + x1) & 65535];
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+/**
+ * 가장자리가 이어지는 잡음 한 겹을 out에 더해요. across와 along은 가로와 세로에 들어가는 잡음 칸 수예요.
+ * 여는 시간의 절반이 여기였어요. 한 줄 안에서 되풀이되는 값은 미리 구해 둬요.
+ */
+function addNoise(out: Float32Array, size: number, across: number, along: number, seed: number, period: number, gain: number): void {
+  const left = new Uint16Array(size), right = new Uint16Array(size), blend = new Float64Array(size);
+  for (let i = 0; i < size; i++) {
+    const x = (i / size) * across, cell = Math.floor(x), f = x - cell;
+    left[i] = cell % period;
+    right[i] = (left[i] + 1) % period;
+    blend[i] = f * f * (3 - 2 * f);
+  }
+  for (let j = 0, at = 0; j < size; j++) {
+    const y = (j / size) * along, cell = Math.floor(y), f = y - cell, v = f * f * (3 - 2 * f), row = cell % period;
+    const r0 = row * 347 + seed * 7919, r1 = ((row + 1) % period) * 347 + seed * 7919;
+    for (let i = 0; i < size; i++, at++) {
+      const u = blend[i], a = TABLE[(r0 + left[i]) & 65535], c = TABLE[(r1 + left[i]) & 65535];
+      const top = a + (TABLE[(r0 + right[i]) & 65535] - a) * u, bottom = c + (TABLE[(r1 + right[i]) & 65535] - c) * u;
+      out[at] += (top + (bottom - top) * v) * gain;
+    }
+  }
 }
 
-interface Relief { size: number; height: (u: number, v: number) => number; color: (u: number, v: number, h: number) => [number, number, number, number]; strength: number }
+/** 갈수록 잘고 옅어지는 잡음을 여러 겹 쌓아요. */
+function addFbm(out: Float32Array, size: number, period: number, seed: number, octaves: number, gain = 1): Float32Array {
+  for (let i = 0; i < octaves; i++) addNoise(out, size, period * 2 ** i, period * 2 ** i, seed + i, period * 2 ** i, gain * 0.5 ** (i + 1));
+  return out;
+}
 
-/** 높이 함수 하나에서 색(알파는 거칠기)과 법선을 같이 구워요. 가장자리가 이어져요. */
-function bake({ size, height, color, strength }: Relief, alpha: (h: number) => number = () => 1): { map: THREE.DataTexture; normalMap: THREE.DataTexture } {
-  const heights = new Float32Array(size * size);
-  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) heights[j * size + i] = height(i / size, j / size);
+type Rgba = [number, number, number, number];
+interface Relief { size: number; heights: Float32Array; strength: number; /** 점의 색을 out에 적어요. 알파는 거칠기 */ color: (at: number, h: number, out: Rgba) => void }
+
+/** 높이에서 색과 법선을 같이 구워요. 가장자리가 이어져요. */
+function bake({ size, heights, color, strength }: Relief, alpha: (h: number) => number = () => 1): { map: THREE.DataTexture; normalMap: THREE.DataTexture } {
   const colors = new Uint8Array(size * size * 4), normals = new Uint8Array(size * size * 4);
-  const at = (i: number, j: number) => heights[((j + size) % size) * size + ((i + size) % size)];
-  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
-    const o = (j * size + i) * 4;
-    const c = color(i / size, j / size, at(i, j));
-    for (let n = 0; n < 4; n++) colors[o + n] = clamp(c[n], 0, 1) * 255;
-    const dx = (at(i - 1, j) - at(i + 1, j)) * strength, dy = (at(i, j - 1) - at(i, j + 1)) * strength;
-    const l = 1 / Math.hypot(dx, dy, 1);
-    normals.set([(dx * l * 0.5 + 0.5) * 255, (dy * l * 0.5 + 0.5) * 255, (l * 0.5 + 0.5) * 255, alpha(at(i, j)) * 255], o);
+  const c: Rgba = [0, 0, 0, 0];
+  for (let j = 0, at = 0; j < size; j++) {
+    const above = ((j + size - 1) % size) * size, below = ((j + 1) % size) * size, row = j * size;
+    for (let i = 0; i < size; i++, at++) {
+      const o = at * 4, h = heights[at];
+      color(at, h, c);
+      for (let n = 0; n < 4; n++) colors[o + n] = clamp(c[n], 0, 1) * 255;
+      const dx = (heights[row + ((i + size - 1) % size)] - heights[row + ((i + 1) % size)]) * strength, dy = (heights[above + i] - heights[below + i]) * strength;
+      const l = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+      normals[o] = (dx * l * 0.5 + 0.5) * 255;
+      normals[o + 1] = (dy * l * 0.5 + 0.5) * 255;
+      normals[o + 2] = (l * 0.5 + 0.5) * 255;
+      normals[o + 3] = alpha(h) * 255;
+    }
   }
   const finish = (data: Uint8Array, isColor: boolean) => {
     const t = new THREE.DataTexture(data, size, size);
@@ -57,46 +80,38 @@ function bake({ size, height, color, strength }: Relief, alpha: (h: number) => n
   return { map: finish(colors, true), normalMap: finish(normals, false) };
 }
 
-const fbm = (u: number, v: number, period: number, seed: number, octaves: number) => {
-  let sum = 0, gain = 0.5;
-  for (let i = 0; i < octaves; i++, period *= 2, gain *= 0.5) sum += noise2(u * period, v * period, seed + i, period) * gain;
-  return sum;
-};
-
 export const ROAD_SPAN = 16;
 
-/** 다져진 눈길: 바퀴 자국은 어둡고 매끈하고, 가장자리는 희고 푸석해요. u는 길 폭 16m, v는 길이 16m. */
+/** 다져진 눈길: 바퀴 자국은 어둡고 매끈하고, 가장자리는 희고 푸석해요. 가로는 길 폭 16m, 세로는 길이 16m. */
 export function bakeRoad(size: number) {
+  const layer = () => new Float32Array(size * size);
+  // 길 방향으로 길게 늘어진 타이어 자국
+  const heights = layer();
+  addNoise(heights, size, 150, 6, 11, 6, 0.3);
+  addNoise(heights, size, 64, 3, 12, 3, 0.25);
+  const chunk = addFbm(layer(), size, 40, 20, 4), patch = addFbm(layer(), size, 5, 30, 4), sway = layer(), wide = layer();
+  addNoise(sway, size, 0, 4, 5, 4, 0.16);
+  for (let at = 0; at < heights.length; at++) {
+    const a = (wide[at] = Math.abs(((at % size) / size - 0.5) * ROAD_SPAN + sway[at]));
+    const loose = smoothstep(2.6, 4.2, a);
+    heights[at] = heights[at] * 0.7 * (1 - loose) + chunk[at] * (0.22 + loose * 0.3);
+  }
   return bake({
-    size,
-    strength: 5,
-    height(u, v) {
-      const lat = (u - 0.5) * ROAD_SPAN + noise2(v * 4, 1, 5, 4) * 0.16;
-      const a = Math.abs(lat);
-      const loose = smoothstep(2.6, 4.2, a);
-      // 길 방향으로 길게 늘어진 타이어 자국
-      const tread = noise2(u * 150, v * 6, 11, 6) * 0.3 + noise2(u * 64, v * 3, 12, 3) * 0.25;
-      const chunk = fbm(u, v, 40, 20, 4);
-      return tread * 0.7 * (1 - loose) + chunk * (0.22 + loose * 0.3);
-    },
-    color(u, v, h) {
-      const lat = (u - 0.5) * ROAD_SPAN + noise2(v * 4, 1, 5, 4) * 0.16;
-      const a = Math.abs(lat);
+    size, heights, strength: 5,
+    color(at, h, out) {
+      const a = wide[at];
       const rut = Math.max(Math.exp(-(((a - 0.85) / 0.42) ** 2)), 0.8 * Math.exp(-(((a - 2.3) / 0.4) ** 2)));
-      const patch = smoothstep(-0.25, 0.4, fbm(u, v, 5, 30, 4));
-      const wear = clamp(rut * (0.35 + patch * 0.65), 0, 1);
+      const wear = clamp(rut * (0.35 + smoothstep(-0.25, 0.4, patch[at]) * 0.65), 0, 1);
       const base = 0.87 + h * 0.1 - wear * 0.36;
-      return [base, base * (1.005 + wear * 0.01), base * (1.02 + wear * 0.03), 0.92 - wear * 0.42];
+      out[0] = base; out[1] = base * (1.005 + wear * 0.01); out[2] = base * (1.02 + wear * 0.03); out[3] = 0.92 - wear * 0.42;
     },
   });
 }
 
 export function bakeSnow(size: number) {
   return bake({
-    size,
-    strength: 2.2,
-    height: (u, v) => fbm(u, v, 5, 50, 6) * 1.1,
-    color: (_u, _v, h) => [0.88 + h * 0.07, 0.9 + h * 0.07, 0.94 + h * 0.05, 1],
+    size, heights: addFbm(new Float32Array(size * size), size, 5, 50, 6, 1.1), strength: 2.2,
+    color(_at, h, out) { out[0] = 0.88 + h * 0.07; out[1] = 0.9 + h * 0.07; out[2] = 0.94 + h * 0.05; out[3] = 1; },
   });
 }
 
@@ -112,11 +127,8 @@ export function bakeClumps(size: number): THREE.DataTexture {
       heights[at] = Math.max(heights[at], Math.sqrt(d) * r * flat);
     }
   }
-  return bake({
-    size, strength: 1,
-    height: (u, v) => heights[Math.round(v * size) * size + Math.round(u * size)] * 0.42 + fbm(u, v, 24, 70, 4) * 2.4,
-    color: () => [0, 0, 0, 0],
-  }, (h) => clamp(0.32 + h / 13, 0, 1)).normalMap;
+  for (let at = 0; at < heights.length; at++) heights[at] *= 0.42;
+  return bake({ size, heights: addFbm(heights, size, 24, 70, 4, 2.4), strength: 1, color() {} }, (h) => clamp(0.32 + h / 13, 0, 1)).normalMap;
 }
 
 /** 할로겐 하향등 무늬: 위는 어둡게 잘리고, 가운데 아래가 가장 밝아요. */
@@ -137,7 +149,9 @@ export function paintBeam(): THREE.CanvasTexture {
       const streak = 1 + 0.07 * softNoise(x * 24, y * 5, 3);
       const light = (upper * fall * (spots * 0.72 + wide * 0.34) + wide * 0.13 * near * smoothstep(0.95, 0, Math.abs(y - 0.1))) * streak * smoothstep(1, 0.75, Math.hypot(x, y));
       const v = clamp(light, 0, 1) ** (1 / 2.2) * 255;
-      image.data.set([v, v, v, 255], (j * 512 + i) * 4);
+      const o = (j * 512 + i) * 4;
+      image.data[o] = image.data[o + 1] = image.data[o + 2] = v;
+      image.data[o + 3] = 255;
     }
     g.putImageData(image, 0, 0);
   });

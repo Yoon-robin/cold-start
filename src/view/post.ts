@@ -30,19 +30,78 @@ const Rush = {
     }`,
 };
 
-/** 앞 단계가 그린 깊이를 함께 받는 단계 */
-class RushPass extends ShaderPass {
-  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, dt: number, isMasked: boolean): void {
-    this.uniforms.tDepth.value = readBuffer.depthTexture;
-    super.render(renderer, writeBuffer, readBuffer, dt, isMasked);
-  }
-}
-
-const Grade = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFade: { value: 1 }, uLens: { value: 1 } },
+// 빙판에 앞 풍경을 비춰요. 빙판 그림은 투명도가 1을 넘는데, 넘은 만큼이 매끈한 정도예요(snow.ts).
+// 이미 그린 화면에서 빛이 튕겨 가는 길을 되짚어 부딪힌 곳의 색을 가져와요. 화면 밖이면 밤하늘이 비쳐요.
+const Mirror = {
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uProject: { value: new THREE.Matrix4() }, uUnproject: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Matrix4() }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uSky: { value: new THREE.Color() }, uBody: { value: new THREE.Matrix4() }, uHasPaint: { value: false } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime, uFade, uLens; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uProject, uUnproject, uEye, uBody; uniform bool uHasPaint; uniform vec3 uUp, uSky; varying vec2 vUv;
+    float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + 1.), f.x), f.y); }
+    highp vec3 place(vec2 at) { highp vec4 p = uUnproject * vec4(vec3(at, texture2D(tDepth, at).r) * 2. - 1., 1.); return p.xyz / p.w; }
+    // 보닛이 바라보는 쪽(차 좌표). cabin-glass.ts의 bonnet이 그리는 모양의 기울기예요.
+    vec3 bonnet(vec3 at) {
+      float v = abs(at.x) / .8, t = clamp((-.996 - at.z) / 1.17, 0., 1.), crease = (v - .51 - t * .12) * 11.;
+      float side = (-70. * v - 294. * pow(v, 5.) - 286. * crease * exp(-crease * crease)) / 800.;
+      return normalize(vec3(-sign(at.x) * side, 1., -(45. + 505. * pow(t, 4.)) / 1170.));
+    }
+    void main() {
+      vec4 own = texture2D(tDiffuse, vUv);
+      bool isPaint = own.a < 0.;
+      float ice = isPaint ? min(-own.a, 1.) : clamp(own.a - 1., 0., 1.);
+      if (ice < .02 || isPaint && !uHasPaint) { gl_FragColor = vec4(own.rgb, clamp(own.a, 0., 1.)); return; }
+      highp vec3 from = place(vUv);
+      vec3 look = normalize(from);
+      // 얼음은 거울처럼 평평하지 않고 살짝 울어요.
+      highp vec2 ground = (uEye * vec4(from, 1.)).xz;
+      vec2 wave = vec2(soft(ground * .9), soft(ground * .9 + 40.)) - .5 + (vec2(soft(ground * 5.), soft(ground * 5. + 40.)) - .5) * .4;
+      vec3 up = normalize(uUp + (vec4(wave.x, 0., wave.y, 0.) * uEye).xyz * .022);
+      if (isPaint) up = bonnet((uBody * vec4(from, 1.)).xyz) * mat3(uBody);
+      vec3 ray = reflect(look, up);
+      float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+      vec3 seen = uSky;
+      float t = .5 * (1. + shift * .3), last = 0.;
+      if (isPaint) {
+        // 부딪히는 것이 없으면 그쪽 하늘이 비쳐요. 가로등 불빛과 번짐도 여기서 와요.
+        highp vec4 p = uProject * vec4(ray, 0.);
+        vec2 at = p.xy / p.w * .5 + .5;
+        vec2 rim = smoothstep(vec2(0.), vec2(.12), at) * smoothstep(vec2(0.), vec2(.12), 1. - at);
+        vec4 s = texture2D(tDiffuse, at);
+        if (p.w > 0. && s.a > .9) seen = mix(uSky, min(s.rgb, 8.), rim.x * rim.y);
+      }
+      for (int i = 0; i < 20; i++) {
+        highp vec4 p = uProject * vec4(from + ray * t, 1.);
+        vec2 at = p.xy / p.w * .5 + .5;
+        if (p.w < 0. || at.x < 0. || at.x > 1. || at.y > 1.) break;
+        float over = place(at).z - (from.z + ray.z * t);
+        if (over > 0. && over < 1. + (t - last) * 1.5 && abs(texture2D(tDiffuse, at).a - 1.) < .1) {
+          float near = last, far = t;
+          for (int k = 0; k < 4; k++) {
+            float mid = (near + far) * .5;
+            p = uProject * vec4(from + ray * mid, 1.); at = p.xy / p.w * .5 + .5;
+            if (place(at).z > from.z + ray.z * mid) far = mid; else near = mid;
+          }
+          // 거친 얼음에서는 비친 그림이 위아래로 번져요. 멀리서 온 빛일수록 더 번져요.
+          float blur = (.004 + .02 * (1. - ice)) * far / (far + 6.);
+          vec4 sum = vec4(0.);
+          for (float k = -1.5; k <= 1.5; k++) { vec4 s = texture2D(tDiffuse, at + vec2(0., (k + shift - .5) * blur * 2.)); sum += vec4(min(s.rgb, 8.), 1.) * step(.9, s.a) * step(s.a, 1.1); }
+          vec2 rim = smoothstep(vec2(0.), vec2(.06), at) * smoothstep(vec2(0.), vec2(.06), 1. - at);
+          if (sum.a > 0.) seen = mix(uSky, sum.rgb / sum.a, rim.x * rim.y);
+          break;
+        }
+        last = t; t *= 1.32;
+      }
+      float bounce = .04 + .96 * pow(1. - clamp(dot(-look, up), 0., 1.), 5.);
+      gl_FragColor = vec4(mix(own.rgb, seen, bounce * ice), isPaint ? 0. : 1.);
+    }`,
+};
+
+const Grade = {
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFade: { value: 1 }, uLens: { value: 1 }, uLight: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float uTime, uFade, uLens, uLight; varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(41.31, 289.17)) + uTime * 61.) * 43758.5453); }
     vec3 film(vec3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
     void main() {
@@ -57,6 +116,8 @@ const Grade = {
       color = mix(vec3(l) * vec3(.74, .92, 1.22), color, smoothstep(.0, .05, l));
       color = film(color);
       color = mix(color * 12.92, 1.055 * pow(max(color, 0.), vec3(1. / 2.4)) - .055, step(.0031308, color));
+      // 밝기 설정: 어두운 곳만 들어 올려요. 전조등과 표지판은 하얗게 날아가지 않아요.
+      color = pow(color, vec3(1. / uLight));
       color += (hash(gl_FragCoord.xy) - .5) * .026;
       gl_FragColor = vec4(color * uFade, 1.);
     }`,
@@ -66,16 +127,19 @@ export class Post {
   readonly composer: EffectComposer;
   private readonly grade: ShaderPass;
   private readonly bloom: UnrealBloomPass;
-  private readonly rush = new RushPass(Rush);
-  private readonly camera: THREE.Camera;
+  private readonly mirror = new ShaderPass(Mirror);
+  private readonly rush = new ShaderPass(Rush);
+  private readonly camera: THREE.PerspectiveCamera;
   /** 지난 프레임의 시점(세계 → 화면) */
   private readonly before = new THREE.Matrix4();
+  private isFirst = true;
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples: number) {
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number) {
     this.camera = camera;
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, depthTexture: new THREE.DepthTexture(4, 4) });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
+    this.composer.addPass(this.mirror);
     this.composer.addPass(this.rush);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.75, 1.1);
     this.composer.addPass(this.bloom);
@@ -94,9 +158,28 @@ export class Post {
     this.rush.enabled = isOn;
   }
 
-  render(dt: number, fade: number): void {
+  /** 화면 밝기. 1이 본래 밝기예요. */
+  setLight(light: number): void { this.grade.uniforms.uLight.value = light; }
+
+  /** ice는 앞에 보이는 빙판이 바라보는 쪽(세계 좌표), body는 보닛이 보일 때 차의 자리. 둘 다 없으면 비추는 단계를 건너뛰어요. */
+  render(dt: number, fade: number, ice: THREE.Vector3 | null, body: THREE.Matrix4 | null, sky: THREE.Color): void {
     const { camera, before } = this;
     camera.updateMatrixWorld();
+    const depth = this.composer.readBuffer.depthTexture;
+    this.rush.uniforms.tDepth.value = this.mirror.uniforms.tDepth.value = depth;
+    // 첫 그림에는 빙판이 없어도 켜요. 셰이더를 그때 만들어 두면 첫 빙판에서 멈칫하지 않아요.
+    this.mirror.enabled = ice !== null || body !== null || this.isFirst;
+    this.isFirst = false;
+    if (ice || body) {
+      const { uniforms } = this.mirror;
+      uniforms.uHasPaint.value = body !== null;
+      uniforms.uProject.value.copy(camera.projectionMatrix);
+      uniforms.uUnproject.value.copy(camera.projectionMatrixInverse);
+      uniforms.uEye.value.copy(camera.matrixWorld);
+      if (ice) uniforms.uUp.value.copy(ice).transformDirection(camera.matrixWorldInverse);
+      if (body) uniforms.uBody.value.copy(body).invert().multiply(camera.matrixWorld);
+      uniforms.uSky.value.copy(sky);
+    }
     const now = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorld.clone().invert());
     this.rush.uniforms.uBack.value.copy(now).invert().premultiply(before);
     before.copy(now);

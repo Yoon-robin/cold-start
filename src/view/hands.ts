@@ -5,6 +5,10 @@ import type { Finishes } from './cabin-finish.ts';
 const FOLLOW = 0.36;
 const UP = new THREE.Vector3(0, 1, 0);
 const WRIST = new THREE.Vector3(44, -47, 44);
+/** 기어봉을 쥔 손의 방향(핸들 축에서 본). 핸들이 누운 만큼 세워요. */
+const AT_LEVER = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 0, -0.12));
+/** 기어봉으로 갈 때 팔꿈치가 물러나는 만큼 */
+const ELBOW_BACK = new THREE.Vector3(135, -15, 120);
 type Section = [x: number, y: number, z: number, width: number, depth: number];
 
 // x는 테 바깥쪽, y는 검지 쪽, z는 운전자 쪽이에요. 엄지와 손끝은 테의 곡률을 따라가요.
@@ -146,18 +150,27 @@ export class Hands {
       this.group.add(arm);
       return { angle: side < 0 ? Math.PI - 0.62 : 0.585, elbow: new THREE.Vector3(side * 295, -315, 300), hand, arm };
     });
-    this.update(0);
+    this.update(0, 0, new THREE.Vector3());
   }
 
-  update(spin: number) {
+  /** reach는 오른손이 핸들(0)에서 기어봉(1)까지 간 정도, lever는 기어봉의 자리(핸들 축에서 본) */
+  update(spin: number, reach: number, lever: THREE.Vector3) {
     for (const { angle, elbow, hand, arm } of this.sides) {
+      const isRight = angle < 1.5;
       const at = angle + spin * FOLLOW;
       hand.position.set(Math.cos(at) * this.radius, Math.sin(at) * this.radius, 0);
-      hand.rotation.z = at;
+      hand.rotation.set(0, 0, at);
+      if (isRight && reach > 0) {
+        // 테와 계기판을 뚫지 않게 운전자 쪽으로 둥글게 떼어 옮겨요.
+        hand.position.lerp(lever, reach).z += 200 * reach * (1 - reach);
+        hand.quaternion.slerp(AT_LEVER, reach);
+      }
       arm.position.copy(WRIST);
-      if (angle > 1.5) arm.position.y *= -1;
+      if (!isRight) arm.position.y *= -1;
       arm.position.applyQuaternion(hand.quaternion).add(hand.position);
-      const way = elbow.clone().sub(arm.position);
+      const way = elbow.clone();
+      if (isRight) way.addScaledVector(ELBOW_BACK, reach);
+      way.sub(arm.position);
       arm.scale.y = way.length();
       arm.quaternion.setFromUnitVectors(UP, way.normalize());
     }

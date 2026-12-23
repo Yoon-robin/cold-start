@@ -2,6 +2,26 @@ import * as THREE from 'three';
 
 /** 이보다 멀리 비추는 점광원만 가로등으로 봐요. 계기판 불빛은 안개를 밝히지 않아요. */
 export const LAMP_REACH = 46;
+/** 갓 없이 사방을 비추는 불(터널등과 결승의 불꽃 신호)은 이만큼 닿게 둬서 가로등과 갈라요. */
+export const BARE_REACH = 48;
+
+/** 갓이 yaw(x축에서 z축 쪽으로 잰 각) 쪽의 길을 보는 가로등. three.js의 점광원에는 방향을 담을 칸이 없어서 닿는 거리의 소수 자리에 실어요. */
+export const shadedReach = (yaw: number) => LAMP_REACH + (((yaw / (Math.PI * 2)) % 1) + 1) % 1 * 0.99;
+
+// 가로등의 갓은 위로 새는 빛과 기둥 뒤로 가는 빛을 막아요. 갓이 없으면 등과 가까운 눈 비탈이 길보다 밝고 밋밋해져요.
+const LAMP_FADE = 'light.color *= getDistanceAttenuation( lightDistance, pointLight.distance, pointLight.decay );';
+if (!THREE.ShaderChunk.lights_pars_begin.includes(LAMP_FADE)) throw new Error('three.js의 점광원 셰이더가 바뀌었어요');
+THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(LAMP_FADE, /* glsl */ `${LAMP_FADE}
+    #ifndef INDOORS
+    float aim = pointLight.distance - ${LAMP_REACH.toFixed(1)};
+    if (aim >= 0. && aim < 1.) {
+      aim *= ${((Math.PI * 2) / 0.99).toFixed(5)};
+      float under = dot(light.direction, (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
+      light.color *= mix(.05, 1., smoothstep(-.02, .5, under)) * (1. - .2 * smoothstep(.6, .95, under));
+      float ahead = dot(-light.direction, (viewMatrix * vec4(cos(aim), 0., sin(aim), 0.)).xyz);
+      light.color *= mix(.32, 1., smoothstep(-.75, -.12, ahead));
+    }
+    #endif`);
 
 // 가로등 빛이 눈안개에 번지는 모습: 눈에서 물체까지 가는 동안 안개가 되비추는 빛을 더해요(점광원의 산란 적분).
 // 멀리서 새로 켜지는 등은 눈에 띄지 않게 서서히 밝아져요.

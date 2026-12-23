@@ -1,5 +1,6 @@
 import type { Controls } from '../sim/car.ts';
 import { clamp } from '../sim/random.ts';
+import type { Shake } from './rumble.ts';
 
 export type Action = 'pause' | 'restart' | 'view' | 'mute' | 'confirm' | 'back' | 'previous' | 'next' | 'less' | 'more' | 'hud' | 'full' | 'record' | 'wiper' | 'lens' | 'play' | 'nextSong' | 'previousSong';
 type Pedal = 'left' | 'right' | 'gas' | 'brake';
@@ -12,14 +13,20 @@ const ACTIONS: Record<string, Action> = { Escape: 'pause', KeyP: 'pause', KeyR: 
   KeyH: 'hud', KeyF: 'full', KeyV: 'record', KeyE: 'wiper', KeyB: 'lens', KeyK: 'play', BracketRight: 'nextSong', BracketLeft: 'previousSong',
 };
 const PAD_ACTIONS: [number, Action][] = [[9, 'pause'], [3, 'view'], [2, 'restart'], [0, 'confirm'], [1, 'back'], [12, 'previous'], [13, 'next'], [14, 'less'], [15, 'more']];
+/** 왼쪽 스틱도 메뉴에서는 십자 단추처럼 써요: 단추 번호와 겹치지 않는 번호, 축, 미는 쪽, 동작 */
+const STICK_ACTIONS: [number, 0 | 1, 1 | -1, Action][] = [[100, 1, -1, 'previous'], [101, 1, 1, 'next'], [102, 0, -1, 'less'], [103, 0, 1, 'more']];
+/** 떨림을 새로 부탁하는 간격과 한 번의 길이(ms). 길이가 간격보다 길어야 끊기지 않고, 화면이 멈추면 저절로 그쳐요. */
+const RUMBLE = { every: 50, last: 120 } as const;
 
 /** 이보다 돌리면 빈 뒷자리가 보여요. */
 const GLANCE = 1.25;
 
 const findPad = () => navigator.getGamepads?.().find((g) => g?.connected && g.mapping === 'standard');
 
-/** 화면의 조작 안내를 마지막으로 쓴 것에 맞춰요. */
-const guideFor = (device: 'keyboard' | 'pad') => document.documentElement.classList.toggle('pad', device === 'pad');
+/** 화면의 조작 안내와 페달을 마지막으로 쓴 것 하나에 맞춰요. 휴대폰에 패드를 붙이면 페달이 비켜나고, 화면을 건드리면 돌아와요. */
+function guideFor(device: 'keyboard' | 'pad' | 'touch'): void {
+  for (const name of ['pad', 'touch']) document.documentElement.classList.toggle(name, name === device);
+}
 
 /** 키보드, 게임패드, 터치를 하나의 조작으로 모아요. */
 export class Input {
@@ -30,10 +37,15 @@ export class Input {
   private readonly held = new Set<string>();
   private readonly padHeld = new Set<number>();
   private isStickLook = false;
+  private rumbledAt = -Infinity;
+  private isRumbling = false;
+  private canRumble = true;
   /** 눌린 키와 단추를 모두 놓아요. */
   private release = () => {};
 
   constructor(touch: HTMLElement, stage: HTMLElement) {
+    if (matchMedia('(pointer: coarse)').matches) guideFor('touch');
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') guideFor('touch'); });
     stage.addEventListener('pointerdown', (e) => stage.setPointerCapture(e.pointerId));
     stage.addEventListener('pointermove', (e) => {
       if (!stage.hasPointerCapture(e.pointerId)) return;
@@ -112,9 +124,39 @@ export class Input {
     const [x, y] = [pad.axes[2], pad.axes[3]];
     if (Math.hypot(x, y) > 0.2) { this.isStickLook = true; this.glance.x = -x * GLANCE; this.glance.y = -y * 0.5; }
     else if (this.isStickLook) { this.isStickLook = false; this.glance.x = this.glance.y = 0; }
-    for (const [i, action] of PAD_ACTIONS) {
-      if (!pad.buttons[i].pressed) this.padHeld.delete(i);
-      else if (!this.padHeld.has(i)) { this.padHeld.add(i); this.onAction(action); }
+    for (const [i, action] of PAD_ACTIONS) this.pressPad(i, action, pad.buttons[i].pressed);
+    for (const [id, axis, side, action] of STICK_ACTIONS) {
+      // 놓는 문턱을 낮게 둬서, 스틱이 살짝 떨려도 두 칸을 가지 않아요.
+      const push = pad.axes[axis] * side;
+      this.pressPad(id, action, push > (this.padHeld.has(id) ? 0.35 : 0.65) && push > Math.abs(pad.axes[1 - axis]));
     }
+  }
+
+  private pressPad(id: number, action: Action, isPressed: boolean): void {
+    if (!isPressed) return void this.padHeld.delete(id);
+    if (this.padHeld.has(id)) return;
+    this.padHeld.add(id);
+    guideFor('pad');
+    // 멈출 것이 없는 메뉴와 결과 화면에서는 Start가 A와 같아요.
+    if (!this.onAction(action) && action === 'pause') this.onAction('confirm');
+  }
+
+  /** 마지막으로 쓴 것이 패드일 때만 떨어요. 떨지 못하는 패드나 브라우저에서는 아무 일도 없어요. */
+  rumble({ heavy, light }: Shake, now: number): void {
+    const motor = this.canRumble && document.documentElement.classList.contains('pad') ? findPad()?.vibrationActuator : null;
+    if (!motor?.playEffect) return;
+    const isOn = heavy > 0.02 || light > 0.02;
+    if (!isOn) {
+      if (this.isRumbling) void motor.reset();
+      this.isRumbling = false;
+      return;
+    }
+    if (now - this.rumbledAt < RUMBLE.every) return;
+    this.rumbledAt = now;
+    this.isRumbling = true;
+    motor.playEffect('dual-rumble', { duration: RUMBLE.last, strongMagnitude: heavy, weakMagnitude: light }).catch((error: unknown) => {
+      this.canRumble = false;
+      console.warn('이 게임패드는 떨지 못해요', error);
+    });
   }
 }

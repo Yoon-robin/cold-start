@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { CAR } from '../src/sim/car.ts';
+import { addMark, findMark, findPull, findSteer, TRACE_STEP } from '../src/sim/trace.ts';
+import { Road } from '../src/sim/road.ts';
+import { buildShell, buildTails, poseWheel } from '../src/view/sedan.ts';
+
+const shell = buildShell();
+
+/** from에서 dir로 쏜 선이 side 면에 처음 닿는 거리(m). 안 닿으면 Infinity */
+function reach(side: THREE.Side, from: THREE.Vector3, dir: THREE.Vector3): number {
+  return new THREE.Raycaster(from, dir).intersectObject(new THREE.Mesh(shell, new THREE.MeshBasicMaterial({ side })))[0]?.distance ?? Infinity;
+}
+
+test('앞차는 뒤에서도 옆에서도 속이 비쳐 보이지 않는다', () => {
+  let hits = 0, holes = 0;
+  const look = (from: THREE.Vector3, dir: THREE.Vector3) => {
+    const any = reach(THREE.DoubleSide, from, dir);
+    if (any === Infinity) return;
+    hits++;
+    // 화면에는 나를 보는 면만 그려져요. 그 면이 훨씬 뒤에 있으면 구멍이에요.
+    if (reach(THREE.FrontSide, from, dir) > any + 0.1) holes++;
+  };
+  for (let y = 0.3; y < 1.4; y += 0.05) {
+    for (let x = -0.8; x <= 0.8; x += 0.08) look(new THREE.Vector3(x, y, 9), new THREE.Vector3(0, 0, -1));
+    for (let z = -2; z <= 2; z += 0.2) for (const side of [-1, 1]) look(new THREE.Vector3(side * 9, y, z), new THREE.Vector3(-side, 0, 0));
+  }
+  assert.ok(hits > 1000 && holes / hits < 0.01, `${holes}/${hits}`);
+});
+
+test('앞차의 크기는 부딪힘에 쓰는 차와 같고, 등은 차체보다 뒤에 보인다', () => {
+  shell.computeBoundingBox();
+  const { min, max } = shell.boundingBox!;
+  assert.ok(Math.abs(max.z - CAR.halfLength) < 0.03 && Math.abs(min.z + CAR.halfLength) < 0.03);
+  assert.ok(max.x > CAR.halfWidth && max.x < CAR.halfWidth + 0.2);
+  const at = buildTails().getAttribute('position');
+  for (let i = 0; i < at.count; i += 11) assert.ok(reach(THREE.FrontSide, new THREE.Vector3(at.getX(i), at.getY(i), 9), new THREE.Vector3(0, 0, -1)) > 9 - at.getZ(i));
+});
+
+test('앞차의 바퀴는 넷 다 앞으로 구르고, 앞바퀴만 꺾인다', () => {
+  for (let i = 0; i < 4; i++) {
+    const at = (steer: number, roll: number, x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(poseWheel(new THREE.Matrix4(), i, steer, roll));
+    const hub = at(0, 0, 0, 0, 0), side = i % 2 ? 1 : -1;
+    assert.ok(Math.abs(hub.y - CAR.wheelRadius) < 1e-9 && Math.abs(hub.z - (i < 2 ? -CAR.front : CAR.rear)) < 1e-9);
+    assert.ok((at(0, 0, 0.1, 0, 0).x - hub.x) * side > 0.09, '덮개가 밖을 봐요');
+    // 앞(-z)으로 구르면 맨 위의 점이 앞으로 가요.
+    assert.ok(at(0, 0.3, 0, 0.3, 0).z < hub.z - 0.05);
+    const nose = [0, 0.4].map((steer) => at(steer, 0, 0, 0, side < 0 ? 0.3 : -0.3));
+    assert.ok(nose[0].z < hub.z && (i < 2 ? nose[1].x > hub.x + 0.1 : Math.abs(nose[1].x - hub.x) < 1e-9));
+  }
+});
+
+test('앞차의 앞바퀴는 실제로 가는 쪽을 본다. 뒤가 흐르면 반대로 꺾인다', () => {
+  assert.equal(findSteer(0, { speed: 15, side: 0 }, 0), 0);
+  // 오른쪽 굽이를 그냥 돌면 오른쪽으로, 머리를 0.3 rad 안쪽으로 넣고 흐르면 왼쪽으로 꺾어요.
+  assert.ok(findSteer(0, { speed: 12, side: 0 }, 0.5) > 0.03);
+  assert.ok(findSteer(0.3, { speed: 12, side: 0 }, 0.5) < -0.2);
+  assert.ok(Math.abs(findSteer(2, { speed: 12, side: 0 }, 0)) <= 0.6);
+  // 자취에서 읽은 옆 빠르기: 머리를 돌린 채 그쪽으로 곧게 가면 바퀴도 곧아요.
+  const road = new Road(1234), trace: number[] = [];
+  for (let i = 0; i < 9; i++) addMark(trace, road, { s: 100 + i * 3, lat: i * 0.3, index: 0 }, road.at(100 + i * 3).psi + Math.atan2(0.3, 3));
+  const time = TRACE_STEP * 4, pace = findPull(trace, time);
+  assert.ok(Math.abs(pace.side - 1.2) < 0.05);
+  assert.ok(Math.abs(findSteer(findMark(trace, time)!.turn, pace, 0)) < 0.02);
+});

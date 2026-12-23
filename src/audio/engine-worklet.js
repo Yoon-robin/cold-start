@@ -37,6 +37,8 @@ class Engine extends AudioWorkletProcessor {
       this.load += (params.load[0] - this.load) * 0.00022;
       const { rpm, load } = this;
       const noise = Math.random() * 2 - 1;
+      // 시동이 꺼지는 엔진은 느리게 터지지 않고, 어느 아래로 처지면 그냥 멎어요.
+      const alive = Math.min(1, Math.max(0, (rpm - 520) / 220));
       this.wander += (noise - this.wander) * 0.0002;
       const step = (rpm * (1 + this.wander * 0.5)) / 30 / sampleRate;
       this.quarter += step;
@@ -47,11 +49,11 @@ class Engine extends AudioWorkletProcessor {
         // 연소는 세기도 때도 매번 조금씩 달라요. 공회전일수록 들쭉날쭉해요. 너무 고르면 기계가 낸 음처럼 들려요.
         const uneven = 0.5 + 0.5 * Math.exp(-(rpm - 850) / 900);
         this.shift = (Math.random() - 0.5) * 0.16 * uneven;
-        const power = POWER[this.next % 4] * (1 + (Math.random() - 0.5) * 0.7 * uneven) * (0.6 + load * 0.4) * 60 / Math.pow(rpm, 0.2);
+        const power = POWER[this.next % 4] * (1 + (Math.random() - 0.5) * 0.7 * uneven) * (0.6 + load * 0.4) * 60 / Math.pow(rpm, 0.2) * alive;
         const part = Math.min(1, late / step);
         kick += power * part;
         this.carry = power * (1 - part);
-        this.puff = 1;
+        this.puff = alive;
         this.next++;
         if (this.next === 4) { this.next = 0; this.quarter -= 4; }
       }

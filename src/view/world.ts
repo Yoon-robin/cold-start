@@ -1,20 +1,28 @@
 import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
-import type { Drive } from '../sim/drive.ts';
+import { gazeAlong, type Drive, type Impact } from '../sim/drive.ts';
 import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
+import { Burst } from './burst.ts';
 import { Cabin, EYE, HOOD_EYE } from './cabin.ts';
-import { createSky, LAMP_REACH } from './haze.ts';
+import { BARE_REACH, createSky, shadedReach } from './haze.ts';
 import { Post } from './post.ts';
 import { Rival } from './rival.ts';
+import { Flares } from './flares.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
 import { LAMPS, Snowfall } from './snowfall.ts';
+import { Stormfront } from './stormfront.ts';
 import { Terrain } from './terrain.ts';
 import { paintBeam } from './textures.ts';
 import { Trees } from './trees.ts';
+import { Wreck } from './wreck.ts';
 
 export type View = 'cabin' | 'hood';
 export type Quality = 'low' | 'high';
+/** 전조등의 세기 */
+const BEAM = 1900;
 const FOG = new THREE.Color(0.0105, 0.0165, 0.0255);
+/** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
+const WHITEOUT = new THREE.Color(0.05, 0.05, 0.052);
 
 // 전조등은 등 하나가 점이 아니라 넓은 반사경이에요. 가까운 눈벽을 하얗게 태워 굽이 표지를 가리지 않도록 18 m 안쪽에서는 거의 더 밝아지지 않게 해요.
 const FALLOFF = 'getDistanceAttenuation( lightDistance, spotLight.distance';
@@ -23,8 +31,8 @@ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replac
   'getDistanceAttenuation( spotLight.distance > 100. ? length( vec2( lightDistance, 18. ) ) : lightDistance, spotLight.distance');
 
 const PRESET = {
-  low: { trees: 105, land: 125, ahead: 200, shadow: 1024, samples: 4, snow: 7000, ratio: 2, mirrorEvery: 3 },
-  high: { trees: 165, land: 190, ahead: 300, shadow: 2048, samples: 4, snow: 16000, ratio: 2, mirrorEvery: 2 },
+  low: { trees: 105, land: 125, ahead: 200, shadow: 1024, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3 },
+  high: { trees: 165, land: 190, ahead: 300, shadow: 2048, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2 },
 } as const;
 
 /** 주행 상태를 읽어 화면을 그려요. 주행을 바꾸지는 않아요. */
@@ -50,7 +58,11 @@ export class World {
   private readonly moon = new THREE.DirectionalLight(0x86a8e0, 0.14);
   private readonly fog = new THREE.FogExp2(FOG, 0.0105);
   private readonly snowfall: Snowfall;
+  private readonly burst: Burst;
+  private readonly front: Stormfront;
   private readonly rival = new Rival();
+  private readonly flares = new Flares();
+  private readonly wreck = new Wreck();
   private readonly sky = createSky();
   private drive!: Drive;
   private readonly terrain: Terrain;
@@ -61,6 +73,12 @@ export class World {
   glance: { readonly x: number; readonly y: number } = { x: 0, y: 0 };
   private readonly turned = { x: 0, y: 0 };
   private jolt = 0;
+  /** 부딪히면 몸이 가던 쪽으로 쏠려요(m, 차에서 본 오른쪽과 앞). */
+  private readonly lean = { right: 0, ahead: 0, vr: 0, va: 0 };
+  /** 전조등에 남은 전기 0..1 */
+  private power = 1;
+  /** 사고가 난 뒤 지난 시간. 멀쩡하면 null */
+  private wrecked: number | null = null;
   private look = 0;
   private now = 0;
   private frame = 0;
@@ -73,6 +91,8 @@ export class World {
   constructor(canvas: HTMLCanvasElement, quality: Quality) {
     this.preset = PRESET[quality];
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false });
+    // 셰이더가 잘 만들어졌는지 묻는 동안 화면이 멈춰요. 개발할 때만 물어요.
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -81,7 +101,7 @@ export class World {
     this.scene.fog = this.fog;
     this.cabin = new Cabin(this.rearTarget.texture);
     this.body.add(this.cabin.group);
-    this.headlight = new THREE.SpotLight(0xffe6c4, 1900, 190, 0.66, 0.3, 1.45);
+    this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, 190, 0.66, 0.3, 1.45);
     this.headlight.map = paintBeam();
     this.headlight.castShadow = true;
     this.headlight.shadow.mapSize.setScalar(this.preset.shadow);
@@ -98,49 +118,59 @@ export class World {
     this.body.add(this.headlight, this.headlight.target, this.tail, this.tail.target, dash);
     this.moon.position.set(-0.5, 1, 0.35);
     for (let i = 0; i < LAMPS; i++) {
-      const lamp = new THREE.PointLight(SODIUM, 0, LAMP_REACH, 1.7);
+      const lamp = new THREE.PointLight(SODIUM, 0, BARE_REACH, 1.7);
       this.lamps.push(lamp);
       this.scene.add(lamp);
     }
     this.snowfall = new Snowfall(this.preset.snow);
+    this.burst = new Burst(this.preset.burst, this.snowfall.light);
+    this.front = new Stormfront(this.snowfall.light);
     this.terrain = new Terrain(this.preset.land);
     this.roadside = new Roadside(this.preset.ahead);
     this.trees = new Trees(this.preset.trees);
-    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.sky);
+    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.flares.group, this.wreck.group, this.sky);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples);
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
     this.body.add(this.rearCamera);
     this.body.rotation.order = 'YXZ';
     this.resize();
-    // 터널이나 내 기록의 차가 처음 보이는 순간 멈칫하지 않게 해요.
+    // 터널이나 내 기록의 차, 튀는 눈과 금 간 유리가 처음 보이는 순간 멈칫하지 않게 해요.
     this.renderer.setRenderTarget(this.rearTarget);
     this.renderer.compile(this.roadside.buildSamples(), this.camera, this.scene);
     this.renderer.compile(this.rival.group, this.camera, this.scene);
+    this.renderer.compile(this.flares.group, this.camera, this.scene);
+    this.renderer.compile(this.wreck.group, this.camera, this.scene);
+    this.renderer.compile(this.front.mesh, this.camera, this.scene);
+    this.renderer.compile(this.burst.mesh, this.camera, this.scene);
+    this.renderer.compile(this.cabin.cracks.mesh, this.camera, this.scene);
     this.renderer.setRenderTarget(null);
   }
 
-  /** 새 주행을 보여 줘요. 길이 바뀌었을 때만 풍경을 비우고 다시 채워요. trace는 함께 달릴 차의 자취예요. */
-  show(drive: Drive, trace: readonly number[]): void {
-    this.rival.trace = trace;
+  /** 새 주행을 보여 줘요. 길이 바뀌었을 때만 풍경을 비우고 다시 채워요. trace는 함께 달릴 차의 자취이고, isGuide면 그 차가 앞에서 길을 보여 줘요. farthest(m)에는 지난번에 묻힌 내 차가 서 있어요. */
+  show(drive: Drive, { trace = [], isGuide = false, farthest = 0 }: { trace?: readonly number[]; isGuide?: boolean; farthest?: number } = {}): void {
+    this.wreck.place(drive.road, farthest);
+    this.rival.follow(trace, isGuide);
     const isSame = this.drive && this.drive.course === drive.course && this.drive.mode === drive.mode;
     this.drive = drive;
     if (!isSame) {
       this.terrain.reset(drive.road);
       this.roadside.reset(drive.road, drive.mode);
       this.trees.reset(drive.course.forest);
+      this.flares.place(drive.road);
     }
     this.settle();
-    this.fade = 0;
   }
 
   set hasWipers(isOn: boolean) { this.cabin.hasWipers = isOn; }
   get hasWipers(): boolean { return this.cabin.hasWipers; }
+  set onWipe(listener: (stroke: number) => void) { this.cabin.onWipe = listener; }
 
   /** 카스테레오 화면에 곡 이름을 띄워요. 없으면 라디오 주파수 */
   setSong(title: string | null): void { this.cabin.paintRadio(title); }
 
   setLens(isOn: boolean): void { this.post.setLens(isOn); }
+  setLight(light: number): void { this.post.setLight(light); }
 
   get gl(): WebGLRenderingContext | WebGL2RenderingContext { return this.renderer.getContext(); }
 
@@ -153,7 +183,12 @@ export class World {
     this.roadside.update(drive.spot.s, Infinity);
     this.trees.update(car.x, car.z);
     Object.assign(this.suspension, { y: drive.height(car.x, car.z), vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 });
+    Object.assign(this.lean, { right: 0, ahead: 0, vr: 0, va: 0 });
     this.jolt = this.look = 0;
+    this.wrecked = null;
+    this.burst.clear();
+    this.cabin.cracks.close();
+    this.cabin.settle(car.gear);
   }
 
   resize(): void {
@@ -180,51 +215,112 @@ export class World {
     this.terrain.update(car.x, car.z, 1);
     this.roadside.update(spot.s, 1);
     this.trees.update(car.x, car.z);
+    this.plow(dt, speed);
+    if (this.drive.gust > 0 && tunnel < 1) {
+      const p = road.at(spot.s), rate = this.drive.gust ** 2 * (1 - tunnel) * this.preset.burst * 0.35;
+      this.burst.gust(car.x, drive.height(car.x, car.z), car.z, Math.sin(p.psi), -Math.cos(p.psi), speed, rate * dt);
+    }
     this.moveBody(dt, speed);
     this.moveCamera(dt, speed);
-    this.rival.update(road, drive.time, spot.s);
+    this.rival.update(dt, drive, this.burst, this.preset.burst / 1200);
 
-    const isCaught = drive.outcome?.kind === 'crash' && drive.outcome.cause === 'storm';
-    this.buried = isCaught ? Math.min(1, this.buried + dt * 1.6) : 0;
-    const storm = Math.min(1, drive.storm + drive.chase * 0.4 + this.buried);
+    this.buried = drive.isBuried ? Math.min(1, this.buried + dt * 1.6) : 0;
+    const storm = Math.min(1, drive.storm + drive.chase * 0.4 + this.drive.gust * 0.3 + this.buried);
     // 눈이 짙을수록 빛이 퍼져 먼 곳과 하늘이 희뿌예져요.
-    this.fog.color.copy(FOG).multiplyScalar(1 + storm * storm * 1.6 + this.buried * 9);
-    this.fog.density = lerp(0.0105 + storm * 0.0125, 0.0045, tunnel) + this.buried ** 2 * 0.25;
+    this.fog.color.copy(FOG).multiplyScalar(1 + storm * storm * 1.6).lerp(WHITEOUT, this.buried);
+    this.fog.density = lerp(0.0105 + storm * 0.0125, 0.0045, tunnel) + this.buried ** 2 * 0.1;
     this.hemi.intensity = lerp(0.1, 0.03, tunnel);
     this.moon.intensity = 0.14 * (1 - tunnel);
-    const spots = findLamps(road, spot.s, LAMPS);
+    const spots = findLamps(road, spot.s, LAMPS, [
+      ...this.flares.burn(dt, this.now, drive.mode === 'sprint' ? spot.s : Infinity, this.burst, this.shake),
+      ...this.wreck.update(this.now, this.camera.getWorldPosition(new THREE.Vector3()), spot.s, this.shake),
+    ]);
     this.lamps.forEach((lamp, i) => {
-      const at = spots[i];
-      lamp.intensity = at ? lerp(105, 20, tunnel) : 0;
-      if (at) lamp.position.copy(at);
+      const found = spots[i];
+      lamp.intensity = found ? found.power ?? lerp(105, 20, tunnel) : 0;
+      if (found) { lamp.position.copy(found.at); lamp.color.copy(found.color); lamp.distance = found.yaw === undefined ? BARE_REACH : shadedReach(found.yaw); }
     });
-    const isBraking = car.gear >= 0 && drive.speed > 1 && car.ax < -2.2;
-    this.tail.intensity = isBraking ? 44 : 8;
+    this.tail.intensity = 8 + 36 * car.brake;
 
     this.body.updateMatrixWorld(true);
     const eye = this.camera.getWorldPosition(new THREE.Vector3());
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
+    // 따라잡히면 앞질러 지나가며 앞을 덮어요.
+    this.front.update(dt, road, spot.s - drive.lead + this.buried * 46, drive.mode === 'endless' ? smoothstep(175, 120, drive.lead) : 0);
     const velocity = new THREE.Vector3(car.vx * s + car.vy * c, 0, -car.vx * c + car.vy * s);
     const carInverse = this.body.matrixWorld.clone().invert();
     this.roadside.setCar(carInverse);
+    const beam = this.beam(dt);
+    this.headlight.intensity = BEAM * beam;
+    this.snowfall.light.uBeam.value = beam;
+    this.burst.update(dt, eye);
     this.snowfall.update(dt, eye, carInverse, velocity,
-      this.lamps.map((l) => new THREE.Vector4(l.position.x, l.position.y, l.position.z, l.intensity ? 1 : 0)), tunnel, storm);
+      this.lamps, tunnel, storm,
+      new THREE.Vector3(s, 0, -c).multiplyScalar(this.drive.gust * 34));
 
-    let lampLight = 0;
-    for (const at of spots) lampLight += 16 / (10 + at.distanceToSquared(eye));
-    const light = new THREE.Color(0.05, 0.062, 0.08).add(SODIUM.clone().multiplyScalar(lampLight * 0.42));
+    const light = new THREE.Color(0.05, 0.062, 0.08);
+    for (const { at, color } of spots) light.add(color.clone().multiplyScalar(6.7 / (10 + at.distanceToSquared(eye))));
     this.cabin.isInside = this.view === 'cabin';
     this.cabin.update({
-      hand: car.hand, kmh: speed * 3.6, rpm: car.rpm, now: this.now, light,
+      hand: car.hand, gear: car.gear, kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light,
       gust: { x: car.ay, z: -car.ax }, wetness: (0.45 + storm * 0.4) * (1 - tunnel),
     }, dt);
 
     this.renderer.shadowMap.needsUpdate = true;
     if (this.view === 'cabin' && this.frame % this.preset.mirrorEvery === 0) this.renderRear();
-    this.post.render(dt, this.fade);
+    this.post.render(dt, this.fade, this.findIce(), this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
   }
 
-  addJolt(speed: number): void { this.jolt = Math.min(1.6, this.jolt + speed * 0.12); }
+  /** 앞에 보이는 빙판이 바라보는 쪽. 없으면 null */
+  private findIce(): THREE.Vector3 | null {
+    const { road, spot } = this.drive;
+    const ice = road.notes.find((note) => note.kind === 'ice' && note.end + 8 > spot.s && note.s - 8 < spot.s + 130);
+    if (!ice) return null;
+    const a = road.at(ice.s), b = road.at(ice.end);
+    const along = new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z).normalize();
+    return new THREE.Vector3(0, 1, 0).addScaledVector(along, -along.y).normalize();
+  }
+
+  hit(impact: Impact): void {
+    const { car } = this.drive;
+    const { what, x, z, nx, nz, isFatal } = impact;
+    const speed = what === 'post' ? 1 : impact.speed;
+    this.jolt = Math.min(1.6, this.jolt + speed * 0.12);
+    const s = Math.sin(car.psi), c = Math.cos(car.psi);
+    const ahead = nx * s - nz * c, right = nx * c + nz * s;
+    const push = Math.min(speed, 18);
+    this.lean.va = clamp(this.lean.va - ahead * push * 0.13, -2.4, 2.4);
+    this.lean.vr = clamp(this.lean.vr - right * push * 0.13, -2.4, 2.4);
+    this.suspension.vp += ahead * push * 0.06 * this.shake;
+    this.suspension.vr += right * push * 0.05 * this.shake;
+    this.burst.hit(impact, this.drive.height(x, z));
+    if (!isFatal) return;
+    this.wrecked = 0;
+    const side = (x - car.x) * c + (z - car.z) * s;
+    this.cabin.cracks.open(clamp(side * 0.7, -0.5, 0.5), 0.35 + push * 0.035);
+  }
+
+  /** 전조등의 세기. 사고가 나면 깜박이다 한쪽만 남아요. 흔들림을 끈 사람에게는 깜박이지 않아요. */
+  private beam(dt: number): number {
+    // 시동 모터가 전기를 다 끌어가는 동안 전조등이 어두워져요.
+    this.power += (Number(!this.drive.isCranking) - this.power) * Math.min(1, dt * 16);
+    if (this.wrecked === null) return lerp(0.45, 1, this.power);
+    const t = (this.wrecked += dt);
+    return t > 0.75 || !this.shake ? 0.5 : noise1(t * 34, 11) > -0.2 ? 0.8 : 0.2;
+  }
+
+  /** 길가의 깊은 눈을 헤치면 앞바퀴에서 눈이 튀어 올라요. */
+  private plow(dt: number, speed: number): void {
+    const { car, road, spot } = this.drive;
+    const s = Math.sin(car.psi), c = Math.cos(car.psi);
+    if (speed < 5) return;
+    for (const side of [-0.7, 0.7]) {
+      const x = car.x + s * 1.9 + c * side, z = car.z - c * 1.9 + s * side;
+      const at = road.locate(x, z, spot.index);
+      const deep = smoothstep(3.7, 5, Math.abs(at.lat)) * (1 - road.at(at.s).tunnel);
+      if (deep > 0) this.burst.plow(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, deep * speed * this.preset.burst * 0.011 * dt);
+    }
+  }
 
   private tunnelDepth(): number {
     const s = this.drive.spot.s;
@@ -238,7 +334,7 @@ export class World {
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     const h = (f: number, r: number) => this.drive.height(car.x + s * f + c * r, car.z - c * f + s * r);
     const fl = h(CAR.front, -0.7), fr = h(CAR.front, 0.7), rl = h(-CAR.rear, -0.7), rr = h(-CAR.rear, 0.7);
-    const rough = this.shake * clamp(speed / 26, 0, 1) * (0.35 + 1.5 * smoothstep(3.6, 5.2, Math.abs(this.drive.spot.lat)));
+    const rough = this.shake * (clamp(speed / 26, 0, 1) * (0.35 + 1.5 * smoothstep(3.6, 5.2, Math.abs(this.drive.spot.lat)) + this.drive.gust * 1.4) + Number(this.drive.isCranking) * 0.7);
     const bump = (seed: number) => noise1(this.now * 9 + speed * 0.01, seed) * rough;
     const target = {
       y: (fl + fr + rl + rr) / 4 + bump(1) * 0.012,
@@ -258,23 +354,27 @@ export class World {
   }
 
   private moveCamera(dt: number, speed: number): void {
-    const { car } = this.drive;
+    const { car, road, spot } = this.drive;
     const isCabin = this.view === 'cabin';
-    // 미끄러질 때는 차 앞이 아니라 가는 쪽을 봐요.
-    const drift = car.vx > 3 ? Math.atan2(car.vy, car.vx) : 0;
-    this.look += (clamp(drift * 0.8 + car.steer * 0.15, -0.6, 0.6) - this.look) * Math.min(1, 5 * dt);
+    this.look += (gazeAlong(road, car, spot.s) - this.look) * Math.min(1, 5 * dt);
     this.jolt *= Math.exp(-5 * dt);
+    const { lean } = this;
+    const n = Math.ceil(dt / 0.006), step = dt / n;
+    for (let i = 0; i < n; i++) {
+      lean.vr -= (lean.right * 150 + lean.vr * 13) * step; lean.right += lean.vr * step;
+      lean.va -= (lean.ahead * 150 + lean.va * 13) * step; lean.ahead += lean.va * step;
+    }
     for (const axis of ['x', 'y'] as const) this.turned[axis] += (this.glance[axis] - this.turned[axis]) * Math.min(1, 12 * dt);
     const kick = this.jolt * this.shake;
     const eye = isCabin ? EYE : HOOD_EYE;
     const local = new THREE.Vector3(
-      eye.x - clamp(car.ay, -7, 7) * 0.0045 + noise1(this.now * 24, 5) * 0.03 * kick,
+      eye.x - clamp(car.ay, -7, 7) * 0.0045 + noise1(this.now * 24, 5) * 0.03 * kick + lean.right * this.shake,
       eye.y + noise1(this.now * 22, 6) * 0.03 * kick,
-      eye.z - clamp(car.ax, -7, 5) * 0.004,
+      eye.z - clamp(car.ax, -7, 5) * 0.004 - lean.ahead * this.shake,
     );
     this.camera.position.copy(local).applyMatrix4(this.body.matrixWorld);
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(
-      (isCabin ? -0.1 : -0.06) + this.turned.y + noise1(this.now * 20, 7) * 0.03 * kick, this.turned.x - this.look, noise1(this.now * 19, 8) * 0.04 * kick - this.suspension.roll * 0.4, 'YXZ'));
+      (isCabin ? -0.1 : -0.06) + this.turned.y + noise1(this.now * 20, 7) * 0.03 * kick - lean.ahead * 0.9 * this.shake, this.turned.x - this.look, noise1(this.now * 19, 8) * 0.04 * kick - this.suspension.roll * 0.4 - lean.right * 0.8 * this.shake, 'YXZ'));
     this.camera.quaternion.copy(this.body.quaternion).multiply(turn);
     this.sky.position.copy(this.camera.position);
     const wide = (this.sight + smoothstep(12, 36, speed) * 7) * (Math.PI / 180);
@@ -285,10 +385,6 @@ export class World {
   }
 
   private renderRear(): void {
-    // 뒤따라오는 눈보라는 거울에 먼저 보여요.
-    const { density } = this.fog, color = this.fog.color.clone(), chase = this.drive.chase * (1 - this.buried);
-    this.fog.density += chase * 0.07;
-    this.fog.color.multiplyScalar(1 + chase * 4);
     this.cabin.group.visible = false;
     this.snowfall.mesh.visible = false;
     this.renderer.setRenderTarget(this.rearTarget);
@@ -296,8 +392,6 @@ export class World {
     this.renderer.setRenderTarget(null);
     this.cabin.group.visible = true;
     this.snowfall.mesh.visible = true;
-    this.fog.density = density;
-    this.fog.color.copy(color);
     this.renderer.shadowMap.needsUpdate = false;
   }
 

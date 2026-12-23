@@ -1,0 +1,116 @@
+// 게임을 직접 보고 재는 도구. 개발 서버(5183)를 켜 두고 써요. 사진은 shots/에 남아요.
+//   node tools/look.mjs film 이름 '준비 코드' '(t, drive) => ({ steer, throttle, brake })' [간격 0.1] [장수 8] [크기 pc]   이어지는 장면
+//   node tools/look.mjs screens 이름        메뉴·주행·멈춤·결과를 PC·세로·가로로
+//   node tools/look.mjs places 이름 '[{"s":470}, {"s":2300,"view":"hood"}]' [크기 pc] [길 번호]
+//   node tools/look.mjs pace [phone|pc] [cabin|hood]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
+//   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { sleep, visit } from './browser.mjs';
+
+const OUT = new URL('../shots/', import.meta.url);
+const save = (name, data) => { mkdirSync(OUT, { recursive: true }); writeFileSync(new URL(`${name}.jpg`, OUT), Buffer.from(data, 'base64')); console.log(`shots/${name}.jpg`); };
+const STILL = `window.requestAnimationFrame = () => 0; new Promise((r) => setTimeout(r, 150))`;
+/** 출발할 때 겹쳐 두는 이전 장면이 걷힐 때까지(ms). 그 전에 찍으면 앞 사진의 자리가 보여요. */
+const DISSOLVE = 500;
+/** 가짜 게임패드로 조작을 넣어요. 진짜 입력이 지나가는 길을 그대로 지나요. */
+const PAD = `(() => { const b = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), axes = [0, 0, 0, 0];
+  window.hold = ({ steer = 0, throttle = 0, brake = 0 }) => { axes[0] = steer && Math.sign(steer) * (Math.abs(steer) ** (1 / 1.4) * .92 + .08); b[7].value = throttle; b[6].value = brake; };
+  navigator.getGamepads = () => [{ connected: true, mapping: 'standard', axes, buttons: b }]; })()`;
+
+/** 시험 운전자를 bot(drive, 세기)으로 부를 수 있게 해요. */
+const BOT = `import('/test/bot.ts').then((m) => { window.bot = m.botInput; })`;
+
+/** 같은 일이 'RunTask'로도 한 번 더 적혀서 이것만 세요. */
+const TASK = 'ThreadControllerImpl::RunTask';
+/** 스레드마다 실제로 CPU를 쓴 시간을 기록해요. stop()은 화면 시계로 두 때 사이에 쓴 시간(ms)을 재는 함수를 줘요. */
+async function startTrace({ call, run, on }) {
+  const events = [];
+  on('Tracing.dataCollected', ({ value }) => { for (const e of value) if (e.name === 'thread_name' || e.name === 'pace' || e.tdur > 0 && e.name === TASK) events.push(e); });
+  await call('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['toplevel', 'blink.user_timing', '__metadata'] } });
+  const mark = await run(`performance.mark('pace').startTime`);
+  return async () => {
+    const done = new Promise((ready) => on('Tracing.tracingComplete', ready));
+    await call('Tracing.end'); await done;
+    const own = events.find((e) => e.name === 'pace'), zero = own.ts / 1000 - mark;
+    const gpu = events.find((e) => e.name === 'thread_name' && e.args.name === 'CrGpuMain');
+    const spent = (thread) => {
+      const tasks = events.filter((e) => e.name === TASK && e.pid === thread?.pid && e.tid === thread.tid);
+      return (from, to) => tasks.reduce((sum, e) => { const at = e.ts / 1000 - zero, end = at + e.dur / 1000; return sum + Math.max(0, Math.min(end, to) - Math.max(at, from)) * (e.tdur / Math.max(e.dur, 1)); }, 0);
+    };
+    return { game: spent(own), gpu: spent(gpu) };
+  };
+}
+
+const jobs = {
+  async film(name, setup, controls, every = 0.1, count = 8, size = 'pc') {
+    save(name, await visit({ size }, async ({ run, capture, stitch }) => {
+      await run(STILL); await run(PAD); await run(BOT);
+      await run(`window.film = { t: 0, controls: ${controls}, step() { hold(this.controls(this.t, rally.drive)); rally.frame(1 / 60); this.t += 1 / 60; } }; ${setup}; 1`);
+      await sleep(DISSOLVE);
+      const pictures = [];
+      for (let i = 0; i < +count; i++) {
+        await run(`(() => { for (const until = film.t + ${+every} - 1e-6; film.t < until;) film.step(); })()`);
+        pictures.push({ data: await capture(), name: await run(`film.t.toFixed(2) + '초 ' + Math.round(rally.drive.speed * 3.6) + ' km/h'`) });
+      }
+      return stitch(pictures, size === 'tall' ? 8 : 4);
+    }));
+  },
+  async screens(name) {
+    await Promise.all(['pc', 'tall', 'wide'].map(async (size) => save(`${name}-${size}`, await visit({ size }, async ({ run, capture, stitch }) => {
+      const pictures = [], take = async (label, wait) => { await sleep(wait); pictures.push({ data: await capture(), name: label }); };
+      await take('메뉴', 1500);
+      await run(`rally.start('sprint'); rally.place(60, 15)`); await take('주행', 1300);
+      await run(`document.getElementById('pauseButton').click()`); await take('멈춤', 500);
+      await run(`document.getElementById('resume').click(); rally.drive.outcome = { kind: 'crash', cause: 'tree' }; 1`); await take('결과', 2500);
+      const out = await run(`[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility() && e.id !== 'stage' && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className || e.tagName)`);
+      if (out.length) console.log(size, '화면 밖:', out.join(', '));
+      return stitch(pictures, size === 'tall' ? 4 : 2);
+    }))));
+  },
+  async places(name, list, size = 'pc', code = 1234) {
+    save(name, await visit({ size, code: +code }, async ({ run, capture, stitch }) => {
+      await run(STILL); await run(PAD);
+      const pictures = [];
+      for (const { s, v = 14, view = 'cabin', lat = 0, mode = 'sprint' } of JSON.parse(list)) {
+        await run(`rally.start('${mode}'); rally.world.view = '${view}'; rally.place(${+s}, ${+v}, ${+lat}); for (let i = 0; i < 40; i++) rally.frame(1 / 60); 1`);
+        await sleep(DISSOLVE);
+        pictures.push({ data: await capture(), name: `${s} m` });
+      }
+      return stitch(pictures, size === 'tall' ? 4 : 2);
+    }));
+  },
+  async pace(kind = 'phone', view = 'cabin') {
+    const isPhone = kind === 'phone';
+    const slow = isPhone ? 4 : 1;
+    console.log(kind, await visit({ size: isPhone ? 'tall' : 'pc', quality: isPhone ? 'low' : 'high' }, async ({ call, run, on }) => {
+      await call('Emulation.setDeviceMetricsOverride', isPhone ? { width: 393, height: 740, deviceScaleFactor: 3, mobile: true } : { width: 1904, height: 1022, deviceScaleFactor: 1, mobile: false });
+      await run(PAD); await run(BOT);
+      await call('Emulation.setCPUThrottlingRate', { rate: slow });
+      const stop = await startTrace({ call, run, on });
+      const { text, late, from, to, count } = await run(`(async () => { rally.start('sprint'); rally.world.view = '${view}';
+        const gaps = [], late = []; let last = performance.now(); const from = last;
+        await new Promise((done) => { const tick = (t) => { hold(bot(rally.drive, .45)); const g = t - last; last = t; gaps.push(g); if (g > 50 && t - from > 1000) late.push([Math.round(rally.drive.distance), t - g, t]);
+          t - from < 15000 && !rally.drive.outcome ? requestAnimationFrame(tick) : done(); }; requestAnimationFrame(tick); });
+        const list = gaps.slice(5).sort((a, b) => a - b), q = (p) => list[Math.floor((list.length - 1) * p)].toFixed(1);
+        const text = [Math.round(list.length / list.reduce((a, b) => a + b) * 1000) + ' fps', 'p50 ' + q(.5), 'p95 ' + q(.95), 'p99 ' + q(.99), '해상도 배율 ' + rally.world.scale].join(', '); return { text, late, from, to: last, count: gaps.length }; })()`);
+      const { game, gpu } = await stop();
+      // 느린 CPU 흉내는 이 창만 쉬게 하는 것이라 쓴 시간에는 안 잡혀요. 그래서 배수를 곱해 견줘요.
+      // 멈춘 시간의 4분의 3을 쓰지 않았으면 다른 프로그램이 막은 거예요. 일부러 멈춘 장은 95%를 썼고 밖을 기다린 장은 16%였어요.
+      const blame = ([place, a, b]) => { const own = game(a, b) * slow, draw = gpu(a, b), most = (b - a) * 0.75; return `${place} m ${Math.round(b - a)} ms ${own > most ? '게임' : draw > most ? '그래픽' : '밖'}(${Math.round(own)}+${Math.round(draw)})`; };
+      return `${text}\n  한 장에 쓴 시간: 게임 ${(game(from, to) * slow / count).toFixed(1)} ms, 그래픽 ${(gpu(from, to) / count).toFixed(1)} ms\n  1초 뒤부터 50 ms 넘음: ${late.map(blame).join(', ') || '없음'}`;
+    }));
+  },
+  async leak() {
+    console.log(await visit({ size: 'tall', quality: 'low' }, async ({ run }) => {
+      await run(STILL);
+      return run(`(() => { const w = rally.world, gl = w.gl, live = { 버퍼: 0, 질감: 0 }, out = []; w.adapt = () => {};
+        for (const [make, free, k] of [['createBuffer', 'deleteBuffer', '버퍼'], ['createTexture', 'deleteTexture', '질감']]) { const m = gl[make].bind(gl), d = gl[free].bind(gl); gl[make] = () => { live[k]++; return m(); }; gl[free] = (o) => { if (o) live[k]--; d(o); }; }
+        for (let lap = 0; lap < 4; lap++) { rally.start('endless'); for (let s = 50; s < 3000; s += 6) { rally.place(s, 20); w.render(1 / 60); } out.push('버퍼 ' + live.버퍼 + ' 질감 ' + live.질감); }
+        return out.join(' | '); })()`);
+    }));
+  },
+};
+
+const [job, ...args] = process.argv.slice(2);
+if (!Object.hasOwn(jobs, job)) { console.log(`할 일: ${Object.keys(jobs).join(', ')}`); process.exit(1); }
+await jobs[job](...args);

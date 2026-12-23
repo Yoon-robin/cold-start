@@ -6,7 +6,7 @@ const TENS = ['', '십', '이십', '삼십', '사십', '오십', '육십', '칠�
 export function speakNumber(meters: number): string {
   const n = Math.round(meters / 10) * 10;
   const hundreds = Math.floor(n / 100);
-  return (hundreds ? (hundreds > 1 ? ['', '', '이', '삼', '사', '오'][hundreds] ?? '' : '') + '백' : '') + TENS[(n % 100) / 10];
+  return ['', '백', '이백', '삼백', '사백', '오백'][hundreds] + TENS[(n % 100) / 10];
 }
 
 export function speakNote(note: Note): string {
@@ -15,9 +15,18 @@ export function speakNote(note: Note): string {
   return `${side} ${GRADE_WORD[note.grade]}${note.isLong ? ' 길게' : ''}`;
 }
 
-type Corner = Extract<Note, { kind: 'corner' }>;
-/** 굽이마다 옆으로 버틸 힘(g). 완만한 굽이일수록 빨라서 핸들이 조금만 늦어도 멀리 밀리니 여유를 더 둬요. */
-const GRIP: Record<Corner['grade'], number> = { 0: 0.5, 1: 0.5, 2: 0.5, 3: 0.5, 4: 0.47, 5: 0.43, 6: 0.36 };
+export type Corner = Extract<Note, { kind: 'corner' }>;
+const GRADE = ['헤어핀', '1', '2', '3', '4', '5', '6'];
+/** 화면에 적는 굽이 이름 */
+export const nameCorner = (note: Corner) => `${note.side < 0 ? '좌' : '우'} ${GRADE[note.grade]}${note.isLong ? ' 길게' : ''}`;
+
+/**
+ * 굽이마다 옆으로 버틸 힘(g). 완만한 굽이일수록 빨라서 핸들이 조금만 늦어도 멀리 밀리니 여유를 더 둬요.
+ * 급한 굽이는 드리프트로 안쪽을 자르며 돌아서 눈길의 마찰만큼 써도 괜찮아요. 조작감(car.ts)을 바꾸면 다시 재야 해요.
+ */
+const GRIP: Record<Corner['grade'], number> = { 0: 0.7, 1: 0.7, 2: 0.7, 3: 0.62, 4: 0.55, 5: 0.46, 6: 0.36 };
+/** 브레이크로 줄일 수 있는 빠르기(m/s²). 다져진 눈에서는 6쯤이고, 빙판과 늦은 발을 생각해 낮춰 잡아요. */
+const BRAKING = 4;
 const limitOf = (note: Corner) => GRIP[note.grade] * 9.81 * GRADE_RADIUS[note.grade];
 
 /** 그 굽이를 도는 권장 속도(km/h). 이 속도면 표지판이 빨개지지 않게 내려서 맞춰요. */
@@ -26,8 +35,14 @@ export const paceOf = (note: Corner) => Math.floor((Math.sqrt(limitOf(note)) * 3
 /** 지금 브레이크를 밟아야 굽이에 맞는 속도로 들어갈 수 있으면 true. 반응하는 0.5초도 셈에 넣어요. */
 export function isTooFast(note: Note, gap: number, speed: number): boolean {
   if (note.kind !== 'corner') return false;
-  return speed ** 2 > limitOf(note) + 2 * 3.2 * Math.max(0, gap - speed * 0.5);
+  return speed ** 2 > limitOf(note) + 2 * BRAKING * Math.max(0, gap - speed * 0.5);
 }
+
+/** 굽이에 들어선 순간의 빠르기(m/s) */
+export interface Entry { corner: Corner; speed: number }
+
+/** s(m)에서 난 사고가 그 굽이에 너무 빨리 들어간 탓인지. 굽이를 나오고 얼마 안 가서 밀려난 것도 그 굽이 탓이에요. */
+export const wasTooFast = ({ corner, speed }: Entry, s: number): boolean => speed * 3.6 > paceOf(corner) * 1.1 && s < corner.end + 60;
 
 /** 다음에 올 노트들. 이미 지난 것은 빼요. */
 export function findNext(road: Road, s: number, count: number): Note[] {
@@ -40,6 +55,9 @@ export function findNext(road: Road, s: number, count: number): Note[] {
   return next;
 }
 
+/** 눈보라가 이보다 가까우면(m) 바로 뒤로 보고 말과 빨간 표시로 알려요. */
+export const STORM_NEAR = 90;
+
 /** 코드라이버: 속도에 맞춰 미리, 이어지는 굽이는 한 번에 불러요. */
 export class Caller {
   private index = 0;
@@ -48,7 +66,7 @@ export class Caller {
   /** 뒤따라오는 눈보라가 바짝 붙으면 한 번 알려요. 멀리 떨어졌다 다시 붙으면 또 알려요. */
   warn(lead: number): string | null {
     if (lead > 180) this.hasWarned = false;
-    if (lead > 90 || this.hasWarned) return null;
+    if (lead > STORM_NEAR || this.hasWarned) return null;
     this.hasWarned = true;
     return '눈보라 바로 뒤';
   }

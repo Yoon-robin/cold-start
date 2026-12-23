@@ -1,5 +1,5 @@
 import { hash, noise1 } from '../sim/random.ts';
-import { crossSection, POST_GAP, POST_LAT, RAIL_LAT, TUNNEL_WALL, type Road, type Sample, type Side } from '../sim/road.ts';
+import { crossSection, POST_GAP, POST_LAT, RAIL_LAT, railAt, TUNNEL_WALL, type Road, type Sample, type Side } from '../sim/road.ts';
 import { frame, frost, iron, mound, rubber, sides, steel, type Frame, type Parts } from './fixtures.ts';
 
 // 차 쪽 두 봉우리가 충돌면에 닿고, 위아래 끝은 뒤로 말려요.
@@ -11,11 +11,14 @@ const profile = [
 
 const cap = [[-1, -0.45, 0.52], [-0.87, 0.53, 0.98], [0.05, 1, 1], [0.88, 0.62, 0.96], [1, -0.88, 0.52]];
 
+/** 난간이 지나는 자리. 첫머리는 바깥으로 벌어져요. */
+const latAt = (p: Sample, side: Side, from: number) => side * railAt(p.s, from).lat;
+
 function height(p: Sample, side: Side) {
   return 0.704 - side * RAIL_LAT * p.bank + 0.016 * noise1(p.s * 0.4, 53);
 }
 
-export function reflector(parts: Parts, f: Frame, side: Side, radius: number, soft = false) {
+function reflector(parts: Parts, f: Frame, side: Side, radius: number, soft = false) {
   const base = soft ? parts.soft : parts.metal;
   base.rod(f(0, 0, -0.036), f(0, 0, 0.018), radius * 1.24, rubber, 10, radius * 1.21, true);
   base.rod(f(0, 0, 0.016), f(0, 0, 0.025), radius * 1.19, steel, 10, radius * 1.1);
@@ -23,7 +26,7 @@ export function reflector(parts: Parts, f: Frame, side: Side, radius: number, so
 }
 
 function post(parts: Parts, p: Sample, side: Side) {
-  const h = height(p, side), f = frame(p, side * RAIL_LAT, h);
+  const h = height(p, side), lat = latAt(p, side, p.railFrom), f = frame(p, lat, h);
   const m = parts.metal;
   m.rod(f(side * 0.265, -1.25), f(side * 0.265, 0.127), 0.072, 0x909699, 8);
   m.box(f, iron, side * 0.15, 0, 0, 0.154, 0.217, 0.116);
@@ -46,7 +49,7 @@ function post(parts: Parts, p: Sample, side: Side) {
     const t = j * Math.PI / 5, dx = Math.cos(t) * (0.33 + hash(p.s, j, 6) * 0.14), dz = Math.sin(t) * length;
     for (const r of [1, 0.48, 0.069]) {
       const x = 0.273 + r * dx;
-      const floor = crossSection(side * (RAIL_LAT + x), p) - h;
+      const floor = crossSection(lat + side * x, p) - h;
       const y = floor + pile * (1 - r * r) - 0.083 * r ** 3 + hash(j, p.s, 22) * 0.019;
       snow.vertex(f(side * x, y, r * dz), frost, 0, 0, r < 0.2 ? 0.48 : r > 0.7 ? 0.54 : 0.83);
     }
@@ -56,14 +59,14 @@ function post(parts: Parts, p: Sample, side: Side) {
   }
   if (p.s % 8 === 0) {
     m.box(f, steel, side * 0.127, 0.219, 0, 0.042, 0.216, 0.035);
-    const lens = frame(p, side * (RAIL_LAT + 0.126), h + 0.318, p.psi + side * 0.18);
+    const lens = frame(p, lat + side * 0.126, h + 0.318, p.psi + side * 0.18);
     reflector(parts, lens, side, 0.059);
     mound(parts.snow, lens, 0, 0.067, -0.008, 0.066, 0.023, 0.044);
   }
 }
 
-function terminal(parts: Parts, p: Sample, side: Side, dir: number) {
-  const f = frame(p, side * RAIL_LAT, height(p, side)), m = parts.metal;
+function terminal(parts: Parts, p: Sample, side: Side, dir: number, from: number) {
+  const f = frame(p, latAt(p, side, from), height(p, side)), m = parts.metal;
   const base = m.size;
   for (let i = 0; i <= 10; i++) {
     const t = Math.PI * i / 10;
@@ -82,22 +85,23 @@ export function rails(parts: Parts, road: Road, from: number, to: number) {
   const { zinc, snow, soft } = parts;
   for (let s = from; s < to; s += 4) {
     const first = road.at(s), mid = road.at(s + 2);
-    const p = first.rail ? first : mid, side = p.rail;
+    const p = first.rail ? first : mid, side = p.rail, { railFrom } = p;
     if (!side) continue;
     // 충돌은 가장 가까운 2 m 표본으로 판정해서 시작과 끝은 표본 사이에 있어요.
     const entry = road.at(p.s - 2).rail !== side;
     const begin = entry ? p.s - 1 : p.s;
     const end = mid.rail !== side ? s + 1 : road.at(s + 4).rail !== side ? s + 3 : s + 4;
-    if (entry) terminal(parts, road.at(begin), side, 1);
-    if (end < s + 4) terminal(parts, road.at(end), side, -1);
+    if (entry) terminal(parts, road.at(begin), side, 1, railFrom);
+    if (end < s + 4) terminal(parts, road.at(end), side, -1, railFrom);
     post(parts, p, side);
     const tint = 0.82 + 0.3 * hash(s, 4, 8), shift = hash(s, 5, 4) * 0.012;
+    const isBent = railAt(begin, railFrom).lean !== 0;
     const count = end - begin, n = profile.length;
     for (let j = 0; j <= count + 1; j++) {
-      if (j === 1 && Math.abs(p.k) < 0.025) continue;
-      if (j === 3 && count === 4 && Math.abs(p.k) < 0.018) continue;
+      if (j === 1 && !isBent && Math.abs(p.k) < 0.025) continue;
+      if (j === 3 && count === 4 && !isBent && Math.abs(p.k) < 0.018) continue;
       const t = j === 0 ? -0.109 : j - 1;
-      const q = road.at(begin + t), f = frame(q, side * RAIL_LAT, height(q, side) + shift);
+      const q = road.at(begin + t), f = frame(q, latAt(q, side, railFrom), height(q, side) + shift);
       const dent = 0.048 * Math.max(0, noise1(q.s * 0.73, 577) - 0.46);
       for (let k = 0; k < n; k++) {
         const [x, y] = profile[k], i = zinc.size;
@@ -107,7 +111,7 @@ export function rails(parts: Parts, road: Road, from: number, to: number) {
       }
     }
     // 겹친 판 끝의 얇은 절단면이 옆에서 보이는 두께를 만들어요.
-    const lip = road.at(begin - 0.109), edge = frame(lip, side * RAIL_LAT, height(lip, side) + shift);
+    const lip = road.at(begin - 0.109), edge = frame(lip, latAt(lip, side, railFrom), height(lip, side) + shift);
     const edgeStart = zinc.size, dent = 0.048 * Math.max(0, noise1(lip.s * 0.73, 577) - 0.46);
     for (const [x, y] of profile) {
       const i = zinc.size;
@@ -120,7 +124,7 @@ export function rails(parts: Parts, road: Road, from: number, to: number) {
     let covered = false;
     const steps = Math.ceil(count * 2.25);
     for (let j = 0; j <= steps; j++) {
-      const q = road.at(begin + j * count / steps), f = frame(q, side * RAIL_LAT, height(q, side));
+      const q = road.at(begin + j * count / steps), f = frame(q, latAt(q, side, railFrom), height(q, side));
       const depth = 0.042 + 0.067 * noise1(q.s * 0.67, 16) + 0.041 * noise1(q.s * 2.9, 15);
       const h = Math.max(0, depth), wide = 0.009 + h * 0.63;
       for (const [x, y, l] of cap) {

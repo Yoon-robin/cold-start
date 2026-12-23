@@ -3,18 +3,40 @@ import * as THREE from 'three';
 const BOX = new THREE.Vector3(44, 18, 60);
 export const LAMPS = 3;
 
+export interface SnowLight { [name: string]: THREE.IUniform; uCar: { value: THREE.Matrix4 }; uLamps: { value: THREE.Vector3[] }; uTints: { value: THREE.Color[] } }
+
+/** 날리는 눈이 전조등과 가로등에서 받는 빛. car는 차에서 본 자리예요. */
+export const SNOW_LIGHT = /* glsl */ `
+  uniform mat4 uCar; uniform vec3 uLamps[${LAMPS}], uTints[${LAMPS}]; uniform float uStorm, uBeam;
+  vec3 snowLight(vec3 p, vec3 car) {
+    float ahead = -car.z - 2.;
+    float cone = smoothstep(.55, .12, abs(car.x) / max(ahead, .1)) * smoothstep(.34, .02, (car.y - .7) / max(ahead, .1)) * step(0., ahead);
+    vec3 light = vec3(1., .85, .66) * cone * uBeam * (5.5 + uStorm * 9.) / (1. + ahead * ahead * .016) + vec3(.008, .0105, .015);
+    for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uLamps[i] - p; light += uTints[i] * 5. / (3. + dot(d, d)); }
+    return light;
+  }`;
+
 /** 카메라 둘레를 돌며 다시 쓰이는 눈송이. 빠를수록 바람과 속도 방향으로 늘어나요. */
+/** 빛을 더하기만 하고 투명도는 그대로 두는 섞기. 화면의 투명도에는 빙판의 매끈함이 들어 있어요(post.ts). */
+export const SHINE = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
+
 export class Snowfall {
   readonly mesh: THREE.Mesh;
+  readonly light = {
+    uCar: { value: new THREE.Matrix4() },
+    uLamps: { value: Array.from({ length: LAMPS }, () => new THREE.Vector3()) },
+    uTints: { value: Array.from({ length: LAMPS }, () => new THREE.Color(0)) },
+    uStorm: { value: 0 },
+    /** 전조등의 세기 0..1 */
+    uBeam: { value: 1 },
+  };
   private readonly uniforms = {
+    ...this.light,
     uTime: { value: 0 },
     uEye: { value: new THREE.Vector3() },
     uBox: { value: BOX },
     uDrift: { value: new THREE.Vector3() },
     uFlow: { value: new THREE.Vector3() },
-    uCar: { value: new THREE.Matrix4() },
-    uLamps: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) },
-    uStorm: { value: 0 },
     uCover: { value: 0 },
   };
   private readonly geometry: THREE.InstancedBufferGeometry;
@@ -27,11 +49,12 @@ export class Snowfall {
     g.setIndex([0, 1, 2, 0, 2, 3]);
     g.setAttribute('seed', new THREE.InstancedBufferAttribute(Float32Array.from({ length: count * 4 }, Math.random), 4));
     const material = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: this.uniforms,
+      transparent: true, depthWrite: false, ...SHINE, side: THREE.DoubleSide, uniforms: this.uniforms,
       vertexShader: /* glsl */ `
         attribute vec4 seed;
-        uniform vec3 uEye, uBox, uDrift, uFlow; uniform float uTime, uStorm, uCover; uniform mat4 uCar; uniform vec4 uLamps[${LAMPS}];
+        uniform vec3 uEye, uBox, uDrift, uFlow; uniform float uTime, uCover;
         varying vec2 vShape; varying vec3 vLight;
+        ${SNOW_LIGHT}
         void main() {
           vec3 p = seed.xyz * uBox + uDrift * (.8 + seed.w * .5);
           p += vec3(sin(uTime * 1.3 + seed.w * 40.), 0., cos(uTime * 1.1 + seed.x * 40.)) * .3;
@@ -47,10 +70,7 @@ export class Snowfall {
           at.xy += vec2(-dir.y, dir.x) * position.x * size + dir * (position.y * 2. - 1.) * size;
           gl_Position = projectionMatrix * at;
           vShape = vec2(position.x, position.y * 2. - 1.);
-          float ahead = -car.z - 2.;
-          float cone = smoothstep(.55, .12, abs(car.x) / max(ahead, .1)) * smoothstep(.34, .02, (car.y - .7) / max(ahead, .1)) * step(0., ahead);
-          vLight = vec3(1., .85, .66) * cone * (5.5 + uStorm * 9.) / (1. + ahead * ahead * .016) + vec3(.008, .0105, .015);
-          for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uLamps[i].xyz - p; vLight += vec3(1., .5, .14) * uLamps[i].w * 5. / (3. + dot(d, d)); }
+          vLight = snowLight(p, car);
           // 길게 늘어난 만큼 옅어져요.
           vLight *= size / (size + length(tail - p) * .16) * 1.5;
           float near = length(p - uEye);
@@ -69,16 +89,19 @@ export class Snowfall {
     this.mesh.renderOrder = 2;
   }
 
-  update(dt: number, eye: THREE.Vector3, carInverse: THREE.Matrix4, velocity: THREE.Vector3, lamps: THREE.Vector4[], cover: number, storm: number): void {
+  update(dt: number, eye: THREE.Vector3, carInverse: THREE.Matrix4, velocity: THREE.Vector3, lamps: THREE.PointLight[], cover: number, storm: number, gust: THREE.Vector3): void {
     const u = this.uniforms;
-    const wind = new THREE.Vector3(1.4 + storm * 6, -1.7 - storm * 1.6, 0.8 + storm * 2);
+    const wind = new THREE.Vector3(1.4 + storm * 6, -1.7 - storm * 1.6, 0.8 + storm * 2).add(gust);
     u.uTime.value += dt;
     u.uDrift.value.addScaledVector(wind, dt);
     u.uEye.value.copy(eye);
     // 눈이 카메라에 대해 어디서 왔는지: 차 속도 빼기 바람
     u.uFlow.value.copy(velocity).sub(wind);
     u.uCar.value.copy(carInverse);
-    lamps.forEach((l, i) => u.uLamps.value[i].copy(l));
+    lamps.forEach((l, i) => {
+      u.uLamps.value[i].copy(l.position);
+      u.uTints.value[i].copy(l.color).multiplyScalar(l.intensity ? 1 : 0);
+    });
     u.uCover.value = cover;
     u.uStorm.value = storm;
     this.geometry.instanceCount = Math.floor(this.most * (0.16 + storm * 0.84));

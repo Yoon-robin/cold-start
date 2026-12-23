@@ -1,0 +1,183 @@
+import * as THREE from 'three';
+import type { Impact } from '../sim/drive.ts';
+import { SNOW_LIGHT, type SnowLight } from './snowfall.ts';
+
+/** 가루: 퍼지며 떠 있는 눈. 덩이: 튀어서 떨어지는 눈. 불티: 쇠가 긁힌 자국. 연기: 가루와 같지만 떠올라요. */
+const SMOKE = -1, POWDER = 0, CHUNK = 1, SPARK = 2;
+const spread = (size: number) => (Math.random() - 0.5) * 2 * size;
+
+/** 부딪히거나 눈둑을 헤칠 때 튀는 것들. 처음 자리와 빠르기만 적어 두면 움직임은 GPU가 풀어요. */
+export class Burst {
+  readonly mesh: THREE.Mesh;
+  private readonly start: THREE.InstancedBufferAttribute;
+  private readonly motion: THREE.InstancedBufferAttribute;
+  private readonly look: THREE.InstancedBufferAttribute;
+  private readonly now = { value: 0 };
+  private readonly eye = { value: new THREE.Vector3() };
+  private readonly most: number;
+  private next = 0;
+  private quiet = Infinity;
+
+  constructor(count: number, light: SnowLight) {
+    this.most = count;
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    const add = (name: string, size: number) => {
+      const attribute = new THREE.InstancedBufferAttribute(new Float32Array(count * size), size).setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute(name, attribute);
+      return attribute;
+    };
+    this.start = add('start', 4);
+    this.motion = add('motion', 4);
+    this.look = add('look', 2);
+    g.instanceCount = count;
+    const material = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      // 투명도 채널은 어디를 흐리게 할지 적는 곳이라 건드리지 않아요.
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+      uniforms: { ...light, uNow: this.now, uEye: this.eye },
+      vertexShader: /* glsl */ `
+        attribute vec4 start, motion; attribute vec2 look;
+        uniform float uNow; uniform vec3 uEye;
+        varying vec2 vAt; varying vec4 vTint; varying float vKind, vSeed;
+        ${SNOW_LIGHT}
+        void main() {
+          float t = uNow - start.w, life = motion.w, kind = look.y;
+          gl_Position = vec4(2., 2., 2., 1.);
+          vAt = position.xy; vKind = kind; vSeed = fract(start.x * 7.3 + start.z * 3.1); vTint = vec4(0.);
+          if (life <= 0. || t < 0. || t > life) return;
+          float drag = kind < .5 ? 2.6 : kind < 1.5 ? .7 : .9;
+          vec3 fall = kind < -.5 ? vec3(.7, 1.1, .4) : kind < .5 ? vec3(.5, -.45, .3) : vec3(0., -9.8 / drag, 0.);
+          vec3 p = start.xyz + (motion.xyz - fall) * (1. - exp(-drag * t)) / drag + fall * t;
+          vec3 car = (uCar * vec4(p, 1.)).xyz;
+          // 앞유리 안쪽으로는 들어오지 않아요.
+          if (abs(car.x) < .9 && car.y < 1.5 && car.z < 1.7 && car.z > max(0., car.y - .9) * 1.256 - 1.1) return;
+          vec4 at = viewMatrix * vec4(p, 1.);
+          float age = t / life, near = length(p - uEye);
+          if (kind < 1.5) {
+            float size = look.x * (kind < .5 ? 1. + 2.6 * (1. - exp(-2.2 * t)) : 1.);
+            float turn = vSeed * 6.28 + t * (kind < .5 ? .3 : 5.);
+            at.xy += mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * size;
+            float a = kind < .5 ? .33 * smoothstep(0., .05, t) * (1. - age) * (1. - age) : smoothstep(1., .7, age);
+            // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
+            vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .55 * exp(-.45 * length(car - vec3(0., .7, -2.8)));
+            vTint = vec4(lit * vec3(.92, .97, 1.08) * (kind < .5 ? 1. : 1.4), a * smoothstep(.8, 2., near));
+          } else {
+            vec3 v = (motion.xyz - fall) * exp(-drag * t) + fall;
+            vec4 tail = viewMatrix * vec4(p - v * .02, 1.);
+            vec2 along = at.xy / -at.z - tail.xy / -tail.z;
+            along = length(along) > 1e-5 ? normalize(along) : vec2(0., 1.);
+            at = mix(tail, at, position.y * .5 + .5);
+            at.xy += vec2(-along.y, along.x) * position.x * look.x;
+            vTint = vec4(vec3(12., 4.4, .9) * (1. - age) * (1. - age) * smoothstep(.7, 2.4, near), 0.);
+          }
+          gl_Position = projectionMatrix * at;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec2 vAt; varying vec4 vTint; varying float vKind, vSeed;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + vSeed * 50.) * 4375.85); }
+        float cloud(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f);
+          return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + 1.), f.x), f.y);
+        }
+        void main() {
+          if (vKind > 1.5) { gl_FragColor = vec4(vTint.rgb * smoothstep(1., .2, abs(vAt.x)), 0.); return; }
+          float r = length(vAt), a = vTint.a;
+          if (vKind < .5) a *= smoothstep(1., .1, r + (cloud(vAt * 2.4 + 7.) * .6 + cloud(vAt * 6.) * .4 - .5) * .9);
+          else a *= smoothstep(1., .5, r + (cloud(vAt * 2.) - .5) * .8);
+          gl_FragColor = vec4(vTint.rgb * a, a);
+        }`,
+    });
+    this.mesh = new THREE.Mesh(g, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 3;
+    this.mesh.visible = false;
+  }
+
+  clear(): void {
+    (this.motion.array as Float32Array).fill(0);
+    this.motion.needsUpdate = true;
+    this.quiet = Infinity;
+  }
+
+  /** 부딪힌 자리에서 밀려난 쪽으로 튀어요. y는 그 자리 땅의 높이예요. */
+  hit({ what, speed, x, z, nx, nz }: Impact, y: number): void {
+    if (what === 'post') return;
+    const power = Math.min(1, speed / 16);
+    const toss = (kind: number, count: number, size: number, life: number, reach: number, lift: number) => {
+      for (let i = 0; i < count; i++) {
+        const v = reach * (0.3 + Math.random());
+        this.add(kind, x + spread(0.3), y + 0.35 + Math.random() * 0.5, z + spread(0.3),
+          nx * v + spread(reach * 0.8), lift * (0.2 + Math.random()), nz * v + spread(reach * 0.8), size * (0.5 + Math.random()), life * (0.6 + Math.random() * 0.4));
+      }
+    };
+    if (what !== 'tree') toss(SPARK, Math.round(3 + power * 45), 0.0024, 0.6, 2 + speed * 0.35, 1 + speed * 0.22);
+    if (what === 'wall') return;
+    toss(POWDER, Math.round(power * this.most * 0.055), 0.3, 2.6, 1.5 + speed * 0.22, 1.5 + speed * 0.3);
+    toss(CHUNK, Math.round(power * this.most * 0.16), 0.02, 1.5, 1.5 + speed * 0.2, 1.5 + speed * 0.28);
+    if (what !== 'tree' || speed < 3) return;
+    // 흔들린 나무가 이고 있던 눈을 쏟아요.
+    for (let i = 0; i < this.most * 0.3; i++) {
+      const isPowder = i % 5 === 0, far = Math.sqrt(Math.random()) * 2.6, turn = Math.random() * 6.28;
+      this.add(isPowder ? POWDER : CHUNK, x + Math.cos(turn) * far, y + 2.5 + Math.random() * 4.5, z + Math.sin(turn) * far,
+        spread(0.5), isPowder ? -2.5 : -Math.random() * 2, spread(0.5), isPowder ? 0.35 : 0.007 + Math.random() * 0.02, isPowder ? 3 : 1.8, Math.random() * 0.45);
+    }
+  }
+
+  /** 눈둑을 헤치는 바퀴에서 앞으로 밀려 올라오는 눈 */
+  plow(x: number, y: number, z: number, vx: number, vz: number, amount: number): void {
+    const count = Math.floor(amount + Math.random());
+    for (let i = 0; i < count; i++) {
+      const isPowder = Math.random() < 0.3;
+      const carry = isPowder ? 1.1 + Math.random() * 0.5 : 0.8 + Math.random() * 0.5;
+      this.add(isPowder ? POWDER : CHUNK, x + spread(0.5), y + 0.1 + Math.random() * 0.3, z + spread(0.5),
+        vx * carry + spread(1.6), 1.2 + Math.random() * (isPowder ? 1.4 : 4), vz * carry + spread(1.6), isPowder ? 0.2 + Math.random() * 0.2 : 0.007 + Math.random() * 0.016, isPowder ? 0.8 : 1.1);
+    }
+  }
+
+  /** 달리는 차의 뒷바퀴가 끌고 가는 눈가루. 꼬리등을 가리지 않게 낮게 깔려요. (vx, vz)는 차의 빠르기, amount는 이번 장면에 날릴 알갱이 수예요. */
+  wake(x: number, y: number, z: number, vx: number, vz: number, amount: number): void {
+    const count = Math.floor(amount + Math.random());
+    for (let i = 0; i < count; i++) {
+      const carry = 0.25 + Math.random() * 0.35;
+      this.add(POWDER, x + spread(0.25), y + 0.05 + Math.random() * 0.1, z + spread(0.25),
+        vx * carry + spread(0.7), 0.1 + Math.random() * 0.6, vz * carry + spread(0.7), 0.12 + Math.random() * 0.12, 0.8 + Math.random() * 0.6);
+    }
+  }
+
+  /** 차를 앞지르는 눈보라. (sx, sz)는 부는 쪽, speed는 차의 빠르기예요. */
+  gust(x: number, y: number, z: number, sx: number, sz: number, speed: number, amount: number): void {
+    const count = Math.floor(amount + Math.random());
+    for (let i = 0; i < count; i++) {
+      const ahead = Math.random() * 9 - 3, right = spread(5), blow = speed + 12 + Math.random() * 16;
+      const isPowder = Math.random() < 0.3;
+      this.add(isPowder ? POWDER : CHUNK, x + sx * ahead - sz * right, y + 0.05 + Math.random() ** 2 * (isPowder ? 0.7 : 2.6), z + sz * ahead + sx * right,
+        sx * blow + spread(1.5), isPowder ? 0.2 : 0.6 + Math.random() * 1.6, sz * blow + spread(1.5), isPowder ? 0.16 + Math.random() * 0.2 : 0.005 + Math.random() * 0.012, 0.9);
+    }
+  }
+
+  /** 불꽃 신호가 타며 내는 연기와 불티 */
+  burn(at: THREE.Vector3, dt: number): void {
+    if (Math.random() < 14 * dt) this.add(SMOKE, at.x, at.y + 0.08, at.z, spread(0.4), 1.2 + Math.random(), spread(0.4), 0.1 + Math.random() * 0.14, 2.4);
+    if (Math.random() < 40 * dt) this.add(SPARK, at.x, at.y, at.z, spread(1.3), 1 + Math.random() * 2, spread(1.3), 0.003, 0.35 + Math.random() * 0.25);
+  }
+
+  update(dt: number, eye: THREE.Vector3): void {
+    this.now.value += dt;
+    this.quiet += dt;
+    this.eye.value.copy(eye);
+    this.mesh.visible = this.quiet < 4;
+  }
+
+  private add(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, wait = 0): void {
+    const i = this.next;
+    this.next = (i + 1) % this.most;
+    this.start.setXYZW(i, x, y, z, this.now.value + wait);
+    this.motion.setXYZW(i, vx, vy, vz, life);
+    this.look.setXY(i, size, kind);
+    for (const attribute of [this.start, this.motion, this.look]) attribute.needsUpdate = true;
+    this.quiet = 0;
+  }
+}

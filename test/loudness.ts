@@ -1,3 +1,4 @@
+import { Samples } from '../src/audio/samples.ts';
 import { Sound } from '../src/audio/sound.ts';
 import type { Drive } from '../src/sim/drive.ts';
 
@@ -5,7 +6,7 @@ import type { Drive } from '../src/sim/drive.ts';
 export async function measureLoudness(drive: Drive, isRunning = true, seconds = 2): Promise<{ rms: number; peak: number }> {
   const rate = 48000;
   const ctx = new OfflineAudioContext(1, rate * seconds, rate);
-  const sound = new Sound(ctx);
+  const sound = new Sound(ctx, new Samples());
   await sound.load();
   sound.update(drive, isRunning);
   const data = (await ctx.startRendering()).getChannelData(0).subarray(rate * 0.8);

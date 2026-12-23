@@ -1,6 +1,6 @@
 /** 운영체제의 한국어 목소리로 페이스노트를 읽어요. 목소리가 없으면 조용히 표지판만 보여요. */
 export class Voice {
-  isOn = true;
+  isOn = false;
   volume = 1;
   private korean: SpeechSynthesisVoice | null = null;
 

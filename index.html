@@ -14,6 +14,7 @@
 </head>
 <body>
   <canvas id="stage" aria-label="눈 내리는 밤 고갯길, 운전석에서 본 모습"></canvas>
+  <canvas id="last" aria-hidden="true" hidden></canvas>
 
   <section id="hud" hidden>
     <div class="trip">
@@ -21,7 +22,7 @@
       <div id="far"></div>
       <div class="track"><i id="bar"></i></div>
       <div id="lead" hidden></div>
-      <div id="delta" hidden></div>
+      <div id="delta" hidden><b></b><span></span></div>
     </div>
     <div class="notes">
       <div id="note" class="note" hidden><svg viewBox="0 0 64 64" aria-hidden="true"></svg><div><b class="word"></b><span class="gap"></span><span class="pace"></span></div></div>
@@ -67,38 +68,48 @@
 
   <section id="result" class="panel" aria-live="polite" hidden aria-labelledby="resultTitle">
     <h2 id="resultTitle"></h2>
+    <p id="resultWhy" hidden></p>
     <p id="resultMain"></p>
     <dl id="resultMore"></dl>
-    <ol id="sections" aria-label="구간마다 이전 기록과의 차이(초)" hidden></ol>
-    <div class="row"><button id="again" class="go">다시 달리기 <kbd>R</kbd></button><button id="leave">메뉴로</button></div>
+    <figure id="bends" hidden><small></small><svg viewBox="0 0 460 96" aria-hidden="true"></svg><figcaption></figcaption></figure>
+    <div class="row"><button id="again" class="go">다시 달리기 <kbd class="forKeys">R</kbd><kbd class="forPad">X</kbd></button><button id="leave">메뉴로</button></div>
   </section>
 
   <dialog id="pause" aria-labelledby="pauseTitle">
     <header><h2 id="pauseTitle">잠깐 멈춤</h2><button id="closeSettings">닫기</button></header>
     <div class="row" id="pauseRow"><button id="resume" class="go">이어서 달리기</button><button id="restart">처음부터</button><button id="quit">메뉴로</button></div>
-    <div class="row tools"><button id="record">녹화 시작</button><button id="full">전체 화면</button></div>
-    <p id="homeNote" hidden>공유 단추에서 ‘홈 화면에 추가’를 누르면 전체 화면으로 열려요.</p>
     <form id="settings">
-      <h3>화면</h3>
+      <div class="tabs" role="tablist" aria-label="설정">
+        <button type="button" role="tab" id="tabScreen" aria-controls="setScreen" aria-selected="true">화면</button><button type="button" role="tab" id="tabSound" aria-controls="setSound" aria-selected="false" tabindex="-1">소리</button><button type="button" role="tab" id="tabDrive" aria-controls="setDrive" aria-selected="false" tabindex="-1">운전</button>
+      </div>
+      <div class="pages">
+      <section id="setScreen" class="open" role="tabpanel" aria-labelledby="tabScreen">
       <label><span>화질</span><select name="quality"><option value="high">높음</option><option value="low">낮음</option></select></label>
       <label><span>시점</span><select name="view"><option value="cabin">운전석</option><option value="hood">보닛</option></select></label>
-      <label><span>시야 넓이<small>넓을수록 차 안이 많이 보이고 빠르게 느껴져요</small></span><input type="range" name="sight" min="46" max="76" step="2"></label>
+      <label class="look"><span>밝기<small>올리면 어두운 길이 더 잘 보여요</small></span><input type="range" name="light" min="0.8" max="1.8" step="0.1"></label>
+      <label class="look"><span>시야 넓이<small>넓을수록 차 안이 많이 보이고 빠르게 느껴져요</small></span><input type="range" name="sight" min="46" max="76" step="2"></label>
       <label><span>렌즈 느낌<small>빠를 때 바깥이 흐르고 가장자리가 살짝 휘어요</small></span><input type="checkbox" name="hasLens"></label>
-      <label><span>화면 흔들림</span><input type="checkbox" name="hasShake"></label>
-      <h3>소리</h3>
+      <div class="row tools"><button type="button" id="record">녹화 시작</button><button type="button" id="full">전체 화면</button></div>
+      <p id="homeNote" hidden>공유 단추에서 ‘홈 화면에 추가’를 누르면 전체 화면으로 열려요.</p>
+      </section>
+      <section id="setSound" role="tabpanel" aria-labelledby="tabSound">
       <label><span>전체</span><input type="range" name="volume" min="0" max="1" step="0.05"></label>
       <label><span>엔진</span><input type="range" name="engine" min="0" max="1" step="0.05"></label>
       <label><span>바람·눈길</span><input type="range" name="road" min="0" max="1" step="0.05"></label>
       <label><span>음악</span><input type="range" name="music" min="0" max="1" step="0.05"></label>
       <div class="music"><span id="song">내 음악 파일 듣기</span><button type="button" id="pickSongs">고르기</button><button type="button" id="play" hidden>멈춤</button><button type="button" id="nextSong" hidden>다음 곡</button><input type="file" id="songs" accept="audio/*" multiple hidden></div>
-      <h3>운전</h3>
-      <label><span>코드라이버 목소리<small id="voiceNote"></small></span><input type="checkbox" name="hasVoice"></label>
+      <label><span>코드라이버 목소리<small id="voiceNote"></small></span><input type="checkbox" name="hasCalls"></label>
+      </section>
+      <section id="setDrive" role="tabpanel" aria-labelledby="tabDrive">
       <label><span>운전 보조<small>뒤가 흘러도 돌아 버리지 않게 잡아 줘요. 끄면 핸들을 반대로 꺾어 직접 잡아야 해요</small></span><input type="checkbox" name="hasAssist"></label>
+      <label><span>흔들림<small>끄면 화면도 게임패드도 떨지 않아요</small></span><input type="checkbox" name="hasShake"></label>
+      <p class="keys more">
+        <span><kbd>끌기</kbd> 둘러보기</span> <span><kbd>H</kbd> 글 숨기기</span> <span><kbd>F</kbd> 전체 화면</span> <span><kbd>V</kbd> 녹화</span>
+        <span><kbd>K</kbd> 음악</span> <span><kbd>[</kbd><kbd>]</kbd> 곡 바꾸기</span> <span><kbd>E</kbd> 와이퍼</span> <span><kbd>B</kbd> 렌즈</span>
+      </p>
+      </section>
+      </div>
     </form>
-    <p class="keys more">
-      <span><kbd>끌기</kbd> 둘러보기</span> <span><kbd>H</kbd> 글 숨기기</span> <span><kbd>F</kbd> 전체 화면</span> <span><kbd>V</kbd> 녹화</span>
-      <span><kbd>K</kbd> 음악</span> <span><kbd>[</kbd><kbd>]</kbd> 곡 바꾸기</span> <span><kbd>E</kbd> 와이퍼</span> <span><kbd>B</kbd> 렌즈</span>
-    </p>
   </dialog>
 
   <p id="toast" role="status" popover="manual"></p>

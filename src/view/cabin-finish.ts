@@ -64,6 +64,47 @@ function windows() {
   return map;
 }
 
+/** 보닛. 엔진 위 가운데는 눈이 녹아 물방울이 맺히고 가장자리는 얼어 있어요. 앞 풍경은 post.ts의 Mirror가 비춰요. */
+function lacquer(car: THREE.Group, light: THREE.Color) {
+  const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: 0.24, metalness: 0.35 });
+  // cabin.ts가 모든 재질의 onBeforeCompile을 같은 함수로 감싸서, 표식이 없으면 three.js가 실내 재질의 셰이더를 나눠 써요.
+  Object.assign(mat.defines!, { INDOORS: '', LACQUER: '' });
+  // 투명도가 0보다 작은 만큼이 매끈한 정도예요.
+  mat.userData.alpha = '-gloss';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.carWorld = { value: car.matrixWorld };
+    shader.uniforms.outside = { value: light };
+    shader.vertexShader = 'uniform mat4 carWorld; varying vec3 carPos;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      carPos = ((modelMatrix * vec4(transformed, 1.)).xyz - carWorld[3].xyz) * mat3(carWorld);`);
+    shader.fragmentShader = `uniform mat4 carWorld; uniform vec3 outside; varying vec3 carPos;
+      float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+      float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + 1.), f.x), f.y); }
+      // 물방울: 칸마다 하나씩, 크기와 자리가 달라요. xy는 기울기, z는 덮은 정도예요.
+      vec3 beads(vec2 p, float share) {
+        vec2 cell = floor(p), at = fract(p) - .5 - (vec2(hash(cell + 3.), hash(cell + 17.)) - .5) * .5;
+        float size = hash(cell) < share ? .12 + .22 * hash(cell + 9.) : 0., r = length(at);
+        return vec3(at / max(size, .01), 1.) * (1. - smoothstep(size * .82, size, r)) * step(.01, size);
+      }
+    ` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 spot = carPos.xz;
+      // 달리는 바람이 앞쪽 끝의 눈을 쓸어 가고, 눈은 양옆과 유리 밑에 남아요.
+      float cold = smoothstep(.36, .74, abs(spot.x) + (soft(spot * 5.) - .5) * .34 + (soft(spot * 19.) - .5) * .12) * (1. - .45 * smoothstep(-1.75, -2.1, spot.y));
+      float grain = soft(spot * 260.) * .6 + soft(spot * 610.) * .4, crust = soft(spot * vec2(14., 6.) + 5.) * .5 + soft(spot * 47.) * .25 + grain * .25;
+      float frost = smoothstep(.42, .8, crust * .62 + cold * .52);
+      vec3 drop = beads(spot * 95., .5) + beads(spot * 41. + 7., .25 * (1. - cold));
+      drop *= 1. - frost;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.46, .5, .54) * (.55 + .8 * grain), frost * .85);
+      float gloss = (1. - frost) * (1. - .6 * min(drop.z, 1.));`)
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .92, frost);')
+    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * (1. - frost);')
+    .replace('#include <normal_fragment_maps>', `normal = normalize(normal + (viewMatrix * vec4(mat3(carWorld) * vec3(drop.x, 0., drop.y), 0.)).xyz * .5);`)
+    .replace('#include <opaque_fragment>', `vec3 n = normal * mat3(viewMatrix) * mat3(carWorld);
+      outgoingLight += diffuseColor.rgb * (outside * .42 + vec3(.024, .04, .052)) * (.68 + n.y * .38);
+      #include <opaque_fragment>`);
+  };
+  return mat;
+}
+
 export function finishes(car: THREE.Group, light: THREE.Color) {
   const env = windows(), leather = grain(false), weave = grain(true);
   const surface = (roughness: number, normalMap: THREE.Texture | null, relief: number, metalness = 0) => {
@@ -117,6 +158,7 @@ export function finishes(car: THREE.Group, light: THREE.Color) {
     trim: surface(0.39, null, 0),
     metal: surface(0.31, null, 0, 0.62),
     enamel: surface(0.26, null, 0, 0.4),
+    lacquer: lacquer(car, light),
     snow: surface(0.9, leather, 0.85),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
   };

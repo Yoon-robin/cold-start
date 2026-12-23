@@ -1,14 +1,18 @@
 import { Music } from './audio/music.ts';
+import { Samples } from './audio/samples.ts';
 import { Sound } from './audio/sound.ts';
 import { Voice } from './audio/voice.ts';
 import type { Controls } from './sim/car.ts';
-import { Course, Drive, SPLIT, type Cause, type Mode } from './sim/drive.ts';
-import { Caller } from './sim/notes.ts';
-import { formatDistance, formatTime, Hud } from './ui/hud.ts';
+import { Course, Drive, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive.ts';
+import { buildGoals, findGoal, gapTo, GUIDE } from './sim/goal.ts';
+import { Caller, nameCorner, paceOf, wasTooFast } from './sim/notes.ts';
+import { compareBends, type Bend } from './sim/trace.ts';
+import { describeGap, describeReach, formatDistance, formatGoal, formatTime, Hud } from './ui/hud.ts';
 import { Input, type Action } from './ui/input.ts';
 import { drawMap } from './ui/map.ts';
 import { Recorder } from './ui/recorder.ts';
-import { compareSections, loadBest, loadSettings, saveResult, saveSettings } from './ui/store.ts';
+import { Rumble, STILL } from './ui/rumble.ts';
+import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveResult, saveSettings, saveSlide } from './ui/store.ts';
 import { World } from './view/world.ts';
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -30,17 +34,24 @@ const settings = loadSettings();
 const voice = new Voice();
 const hud = new Hud();
 const input = new Input(get('touch'), get('stage'));
+const rumble = new Rumble();
 const music = new Music();
+const samples = new Samples();
 const recorder = new Recorder();
 const pauseBox = get<HTMLDialogElement>('pause');
 // 달리다가도 조작을 다시 볼 수 있게 메뉴의 안내를 멈춤 화면에도 둬요.
-for (const keys of document.querySelectorAll('#menu .keys')) pauseBox.lastElementChild!.before(keys.cloneNode(true));
+for (const keys of document.querySelectorAll('#menu .keys')) pauseBox.querySelector('.more')!.before(keys.cloneNode(true));
+const tabs = [...pauseBox.querySelectorAll<HTMLElement>('[role=tab]')];
 let audio: AudioContext | null = null;
 let sound: Sound | null = null;
+let audioReady: Promise<void> | null = null;
 let world: World;
 let code = readCode();
 let best = loadBest(code);
+/** 이번 판에 함께 달리는 차의 자취. 없으면 비어 있어요. */
+let rival: readonly number[] = [];
 let course = new Course(code);
+let goals = buildGoals(course.road);
 /** 메뉴에서는 출발 표지를 지나 가로등이 보이는 곳에 서 있어요(m). 표지가 제목과 겹치지 않아요. */
 const PARKED = 40;
 let drive = new Drive('sprint', course, PARKED);
@@ -51,6 +62,8 @@ let isBest = false;
 /** 멈춘 동안에는 바뀐 것이 있을 때만 다시 그려요. */
 let isStale = true;
 let isResized = true;
+/** 처음 열 때는 겹칠 앞 장면이 없어요. */
+let isFirst = true;
 
 function show(next: Screen): void {
   screen = next;
@@ -64,10 +77,14 @@ function show(next: Screen): void {
   voice.stop();
 }
 
+/** 지금 최고 기록으로 아직 못 넘은 목표 */
+const nextGoal = () => findGoal(goals, best.sprint?.at(-1));
+
 function paintMenu(): void {
+  const goal = nextGoal();
   get('code').textContent = String(code);
   get('map').innerHTML = drawMap(course.road);
-  get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint[best.sprint.length - 1])}` : '시간을 재며 고개를 넘어요';
+  get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint.at(-1)!)}, ${goal ? `다음 목표 ${formatGoal(goal)}` : '목표를 모두 넘었어요'}` : `목표 ${formatGoal(goals[0])} 안에 고개를 넘어요`;
   get('bestEndless').textContent = best.endless ? `최고 기록 ${formatDistance(best.endless)}` : '뒤따라오는 눈보라를 피해 달려요';
 }
 
@@ -75,15 +92,16 @@ const form = get<HTMLFormElement>('settings');
 const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
 
 function applySettings(): void {
-  for (const name of ['quality', 'view', 'sight', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
-  for (const name of ['hasVoice', 'hasAssist', 'hasShake', 'hasLens'] as const) (field(name) as HTMLInputElement).checked = settings[name];
+  for (const name of ['quality', 'view', 'light', 'sight', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
+  for (const name of ['hasCalls', 'hasAssist', 'hasShake', 'hasLens'] as const) (field(name) as HTMLInputElement).checked = settings[name];
   isStale = true;
   world.view = settings.view;
   world.sight = settings.sight;
+  world.setLight(settings.light);
   world.shake = settings.hasShake ? 1 : 0;
   world.setLens(settings.hasLens);
   drive.hasAssist = settings.hasAssist;
-  voice.isOn = settings.hasVoice;
+  voice.isOn = settings.hasCalls;
   voice.volume = settings.volume;
   tuneSound();
 }
@@ -94,43 +112,82 @@ function tuneSound(): void {
   Object.assign(sound.levels, { engine: settings.engine, road: settings.road, music: settings.music });
 }
 
-async function startAudio(): Promise<void> {
-  if (audio) return void audio.resume();
+/** 소리 장치를 멈춘 채로 열어 두어요. 휴대폰에서는 0.15초쯤 걸려서, 출발을 누를 때 하면 화면이 멈칫해요. */
+function openAudio(): Promise<void> {
+  if (audioReady) return audioReady;
   audio = new AudioContext({ latencyHint: 'interactive' });
-  sound = new Sound(audio);
+  void audio.suspend();
+  sound = new Sound(audio, samples);
   tuneSound();
-  try { await sound.load(); } catch (error) {
+  return audioReady = sound.load();
+}
+
+/** 브라우저는 누른 바로 그때만 소리를 켜 줘서, 기다리지 않고 깨워요. */
+async function startAudio(): Promise<void> {
+  const ready = openAudio();
+  void audio!.resume();
+  try { await ready; } catch (error) {
+    audioReady = Promise.resolve();
     console.error('엔진 소리를 준비하지 못했어요', error);
     toast('이 브라우저에서는 엔진 소리를 낼 수 없어요');
   }
 }
 
-/** 끝까지 달리다 그만둬도 온 만큼은 기록이에요. */
+/** 달리다 그만둬도 온 만큼은 기록이에요. */
 function keepDistance(): void {
-  if (drive.mode === 'endless' && drive.started && !drive.outcome) saveResult(course.code, 'endless', [], drive.distance);
+  if (!drive.started || drive.outcome) return;
+  saveSlide(course.code, drive.longestSlide);
+  if (drive.mode === 'endless') saveResult(course.code, 'endless', [], drive.distance);
+  else saveReach(course.code, drive.distance);
+}
+
+/** 지금 장면을 한 장 겹쳐 두고 서서히 걷어요. 차 안은 그대로 있고 창밖만 바뀌어 보여요. */
+function dissolve(): void {
+  const stage = get<HTMLCanvasElement>('stage'), last = get<HTMLCanvasElement>('last');
+  // 그린 그림은 화면에 나간 뒤 지워지니, 다시 그린 바로 그때 옮겨요.
+  world.render(0.0005);
+  last.width = stage.width;
+  last.height = stage.height;
+  last.getContext('2d')!.drawImage(stage, 0, 0);
+  last.hidden = false;
+  for (const old of last.getAnimations()) old.cancel();
+  last.animate({ opacity: [1, 0] }, { duration: 420, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => {
+    last.hidden = true;
+    last.width = last.height = 0;
+  };
 }
 
 function start(mode: Mode): void {
   void startAudio();
+  dissolve();
   keepDistance();
   drive = new Drive(mode, course);
+  // 다시 달릴 때는 기다릴 것 없이 엔진이 돌고 있어요.
+  if (screen === 'menu') drive.ignite();
   caller = new Caller();
   best = loadBest(code);
   resultDelay = 0;
   hud.reset();
   applySettings();
-  world.show(drive, mode === 'sprint' ? best.trace : []);
+  rival = mode !== 'sprint' ? [] : best.trace.length ? best.trace : nextGoal()?.trace ?? [];
+  const isGuided = mode === 'sprint' && isNewcomer();
+  world.show(drive, mode === 'sprint' ? { trace: isGuided ? goals[GUIDE].trace : rival, isGuide: isGuided } : { farthest: best.endless });
   show('driving');
 }
 
 function openMenu(): void {
+  if (!isFirst) dissolve();
+  isFirst = false;
   keepDistance();
   if (recorder.isOn) void stopRecording();
   best = loadBest(code);
-  if (course.code !== code) course = new Course(code);
+  if (course.code !== code) {
+    course = new Course(code);
+    goals = buildGoals(course.road);
+  }
   drive = new Drive(drive.mode, course, PARKED);
   applySettings();
-  world.show(drive, []);
+  world.show(drive);
   paintMenu();
   show('menu');
 }
@@ -146,7 +203,7 @@ function openPause(): void {
   get('pauseRow').hidden = screen === 'menu';
   get('closeSettings').hidden = screen !== 'menu';
   if (screen === 'driving') show('paused');
-  get('voiceNote').textContent = voice.isAvailable ? '' : '이 기기에 한국어 목소리가 없어 표지판으로만 알려 줘요';
+  get('voiceNote').textContent = voice.isAvailable ? '굽이를 미리 불러 줘요. 기기에 든 기계 목소리라 어색할 수 있어요' : '이 기기에 한국어 목소리가 없어 표지판으로만 알려 줘요';
   pauseBox.showModal();
 }
 
@@ -154,6 +211,24 @@ function closePause(): void {
   pauseBox.close();
   void audio?.resume();
   if (screen === 'paused') show('driving');
+}
+
+function openTab(tab: HTMLElement): void {
+  for (const each of tabs) {
+    each.ariaSelected = String(each === tab);
+    each.tabIndex = each === tab ? 0 : -1;
+    get(each.getAttribute('aria-controls')!).classList.toggle('open', each === tab);
+  }
+}
+
+/** 탭을 고르고 있을 때만 옆 탭으로 넘어가요. */
+function turnTab(step: 1 | -1): boolean {
+  const at = tabs.indexOf(document.activeElement as HTMLElement);
+  if (at < 0) return false;
+  const tab = tabs[(at + step + tabs.length) % tabs.length];
+  openTab(tab);
+  tab.focus({ focusVisible: true } as FocusOptions);
+  return true;
 }
 
 async function startRecording(): Promise<void> {
@@ -206,41 +281,79 @@ function interrupt(): void {
 function saveOutcome(): void {
   const isCounted = drive.mode === 'endless' || drive.outcome?.kind === 'finish';
   isBest = isCounted && saveResult(course.code, drive.mode, drive.splits, drive.distance, drive.trace);
+  if (!isCounted) saveReach(course.code, drive.distance);
+  saveSlide(course.code, drive.longestSlide);
 }
 
-/** 어느 구간에서 벌고 잃었는지 */
-function paintSections(gaps: number[]): void {
-  get('sections').hidden = !gaps.length;
-  get('sections').replaceChildren(...gaps.map((gap, i) => {
-    const item = document.createElement('li'), where = document.createElement('small');
-    where.textContent = `${((i + 1) * SPLIT) / 1000} km`;
-    item.className = gap < 0 ? 'ahead' : 'behind';
-    item.append(where, `${gap < 0 ? '−' : '+'}${Math.abs(gap).toFixed(2)}`);
-    return item;
-  }));
+/** 굽이에 너무 빨리 들어가 난 사고면, 다음 판에 무엇을 바꿀지 알 수 있게 속도로 알려요. */
+function paintWhy(): void {
+  const { entry, outcome } = drive, box = get('resultWhy');
+  const isWhy = entry !== null && outcome?.kind === 'crash' && outcome.cause !== 'storm' && wasTooFast(entry, drive.spot.s);
+  box.hidden = !isWhy;
+  if (!isWhy) return;
+  const told = [`${nameCorner(entry.corner)}${entry.corner.grade ? ' 굽이' : ''}에 ${Math.round(entry.speed * 3.6)} km/h로 들어갔어요.`, `${paceOf(entry.corner)} km/h면 돌 수 있어요.`];
+  box.replaceChildren(...told.flatMap((text) => [Object.assign(document.createElement('span'), { textContent: text }), ' ']));
 }
 
+/** 내 최고 기록이나 목표보다 어느 굽이에서 벌고 잃었는지. 사고 난 까닭을 말했으면 그것만 보여 줘요. */
+function paintBends(): void {
+  const box = get('bends'), bends = compareBends(course.road, drive.trace, rival), order = [...bends].sort((a, b) => a.gap - b.gap);
+  const finest = order.find((b) => b.gap < -0.1), worst = order.findLast((b) => b.gap > 0.1);
+  box.hidden = !get('resultWhy').hidden || (!finest && !worst);
+  if (box.hidden) return;
+  box.querySelector('small')!.textContent = best.trace.length ? '내 최고 기록보다' : '목표보다';
+  box.querySelector('svg')!.innerHTML = drawMap(course.road, { distance: drive.distance, bends, worst, finest });
+  const tell = (name: string, title: string, bend?: Bend) => {
+    if (!bend) return [];
+    const item = document.createElement('p');
+    item.className = name;
+    item.append(Object.assign(document.createElement('small'), { textContent: title }), `${nameCorner(bend.note)} ${bend.gap < 0 ? '−' : '+'}${Math.abs(bend.gap).toFixed(2)}초`);
+    return [item];
+  };
+  box.querySelector('figcaption')!.replaceChildren(...tell('lost', '가장 늦은 굽이', worst), ...tell('won', '가장 빠른 굽이', finest));
+}
+
+let hasWarnedUnsaved = false;
 function finish(): void {
   const { outcome } = drive;
   if (!outcome) return;
+  if (hasUnsavedRecords() && !hasWarnedUnsaved) {
+    hasWarnedUnsaved = true;
+    toast('저장할 자리가 없어요. 창을 닫으면 기록이 사라져요');
+  }
   const isFinish = outcome.kind === 'finish';
   const before = best;
-  get('resultTitle').textContent = outcome.kind === 'finish' ? (isBest ? '정상! 새 기록이에요' : '정상에 닿았어요') : CAUSE[outcome.cause];
-  get('resultMain').textContent = isFinish ? formatTime(drive.time) : formatDistance(drive.distance);
-  if (!isFinish) get('resultMain').append(Object.assign(document.createElement('small'), { textContent: ' 달렸어요' }));
+  const record = before.sprint?.at(-1) ?? Infinity;
+  const passed = isFinish ? goals.findLast((goal) => gapTo(goal, drive.time) <= 0 && gapTo(goal, record) > 0) : undefined;
+  get('resultTitle').textContent = outcome.kind === 'finish' ? (passed ? `정상! 목표 ${formatGoal(passed)}를 깼어요` : isBest ? '정상! 새 기록이에요' : '정상에 닿았어요') : CAUSE[outcome.cause];
+  // 단위를 작게 써야 10 km를 넘어도 좁은 화면에서 한 줄에 들어가요.
+  const [ran, unit] = formatDistance(drive.distance).split(' ');
+  get('resultMain').textContent = isFinish ? formatTime(drive.time) : ran;
+  if (!isFinish) get('resultMain').append(Object.assign(document.createElement('small'), { textContent: `${unit} 달렸어요` }));
   const more: [string, string][] = [['최고 속도', `${Math.round(drive.topSpeed * 3.6)} km/h`]];
-  if (drive.longestSlide > 10) more.push(['가장 긴 드리프트', `${Math.round(drive.longestSlide)} m`]);
-  if (drive.mode === 'endless') more.unshift(['최고 기록', isBest ? '이번에 새로 썼어요' : formatDistance(before.endless)]);
+  const longest = Math.round(drive.longestSlide), slideRecord = Math.round(before.slide);
+  if (longest > 10) more.push(['가장 긴 드리프트', `${longest} m${longest > slideRecord ? (slideRecord ? ', 새 기록' : '') : `, 기록 ${slideRecord} m`}`]);
+  if (drive.mode === 'endless') more.unshift(describeReach(drive.distance, before.endless));
   else if (before.sprint && drive.splits.length) {
-    const at = drive.splits.length - 1, d = drive.splits[at] - before.sprint[at];
-    more.unshift([`${isFinish ? '' : `${((at + 1) * SPLIT) / 1000} km까지 `}이전 기록보다`, `${Math.abs(d).toFixed(2)}초 ${d < 0 ? '빨라요' : '늦어요'}`]);
+    const at = drive.splits.length - 1, { side, number } = describeGap(drive.splits[at] - before.sprint[at], '기록');
+    more.unshift([`${isFinish ? '' : `${((at + 1) * SPLIT) / 1000} km까지 `}이전 기록${side ? '보다' : '과'}`, side ? `${number.slice(1)}초 ${side < 0 ? '빨라요' : '늦어요'}` : '똑같아요']);
+  }
+  if (isFinish) {
+    const time = Math.min(record, drive.time), goal = findGoal(goals, time);
+    more.unshift(goal ? [`다음 목표 ${formatGoal(goal)}`, `${gapTo(goal, time).toFixed(2)}초 더 빨리`] : ['다음 목표', '모두 넘었어요']);
+  } else if (drive.mode === 'sprint' && !before.sprint) {
+    more.unshift(['정상까지', `${formatDistance(SPRINT - drive.distance)} 남았어요`]);
+    const gain = drive.distance - before.reach;
+    // 지난번과 같은 곳이면 위의 큰 숫자를 되풀이하는 줄이라 빼요.
+    if (before.reach && Math.abs(gain) > 1) more.unshift(['가장 멀리 간 곳', gain > 1 ? `${formatDistance(gain)} 더 갔어요` : formatDistance(before.reach)]);
   }
   get('resultMore').replaceChildren(...more.map(([name, value]) => {
     const row = document.createElement('div');
     row.append(Object.assign(document.createElement('dt'), { textContent: name }), Object.assign(document.createElement('dd'), { textContent: value }));
     return row;
   }));
-  paintSections(drive.mode === 'sprint' && before.sprint ? compareSections(drive.splits, before.sprint) : []);
+  paintWhy();
+  paintBends();
   show('result');
 }
 
@@ -269,7 +382,7 @@ function canRestart(): boolean {
 /** 지금 화면에서 고를 수 있는 것들 */
 function choices(): HTMLElement[] {
   const box = pauseBox.open ? pauseBox : screen === 'menu' || screen === 'result' ? get(screen) : null;
-  return box ? [...box.querySelectorAll<HTMLElement>('button, select, input')].filter((c) => c.checkVisibility()) : [];
+  return box ? [...box.querySelectorAll<HTMLElement>('button, select, input')].filter((c) => c.tabIndex >= 0 && c.checkVisibility({ visibilityProperty: true })) : [];
 }
 
 function moveFocus(step: 1 | -1): boolean {
@@ -280,13 +393,14 @@ function moveFocus(step: 1 | -1): boolean {
   return true;
 }
 
-/** 게임패드로 화질·시점·소리 크기를 한 칸 바꿔요. */
+/** 게임패드로 탭·화질·시점·소리 크기를 한 칸 바꿔요. */
 function adjust(step: 1 | -1): boolean {
+  if (turnTab(step)) return true;
   const chosen = document.activeElement;
   if (chosen instanceof HTMLSelectElement) chosen.selectedIndex = (chosen.selectedIndex + step + chosen.length) % chosen.length;
   else if (chosen instanceof HTMLInputElement && chosen.type === 'range') { if (step > 0) chosen.stepUp(); else chosen.stepDown(); }
   else return false;
-  chosen.dispatchEvent(new Event('input', { bubbles: true }));
+  for (const type of ['input', 'change']) chosen.dispatchEvent(new Event(type, { bubbles: true }));
   return true;
 }
 
@@ -395,9 +509,9 @@ function bind(): void {
     const quality = field('quality').value as typeof settings.quality;
     const isNewQuality = quality !== settings.quality;
     Object.assign(settings, {
-      quality, view: field('view').value, sight: Number(field('sight').value),
+      quality, view: field('view').value, light: Number(field('light').value), sight: Number(field('sight').value),
       volume: Number(field('volume').value), engine: Number(field('engine').value), road: Number(field('road').value), music: Number(field('music').value),
-      hasVoice: (field('hasVoice') as HTMLInputElement).checked,
+      hasCalls: (field('hasCalls') as HTMLInputElement).checked,
       hasAssist: (field('hasAssist') as HTMLInputElement).checked,
       hasShake: (field('hasShake') as HTMLInputElement).checked,
       hasLens: (field('hasLens') as HTMLInputElement).checked,
@@ -406,15 +520,32 @@ function bind(): void {
     applySettings();
     if (isNewQuality) toast('화질은 다음에 열 때부터 바뀌어요');
   };
+  // 손가락으로 끄는 동안에는 :active가 안 붙어서, 값이 바뀌기 시작해서 손을 뗄 때까지를 직접 알려 줘요.
+  for (const slider of form.querySelectorAll<HTMLInputElement>('.look input')) {
+    const look = (isMoving: boolean) => { slider.classList.toggle('moving', isMoving); pauseBox.classList.toggle('looking', isMoving); };
+    slider.addEventListener('input', () => look(true));
+    for (const type of ['change', 'pointerup', 'pointercancel']) slider.addEventListener(type, () => look(false));
+  }
   form.onsubmit = (e) => e.preventDefault();
+  for (const tab of tabs) {
+    tab.onclick = () => openTab(tab);
+    tab.onkeydown = (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') turnTab(e.key === 'ArrowRight' ? 1 : -1); };
+  }
 
   new ResizeObserver(() => { isResized = true; }).observe(get('stage'));
   addEventListener('hashchange', () => { code = readCode(); openMenu(); });
+  // 출발하기 전에 떠났다 오면 소리를 깨우지 않아요.
+  let hadSound = false;
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { interrupt(); void audio?.suspend(); }
-    else void audio?.resume();
+    if (document.hidden) { interrupt(); hadSound = audio !== null && audio.state !== 'suspended'; void audio?.suspend(); }
+    else if (hadSound) void audio?.resume();
   });
   addEventListener('blur', interrupt);
+  addEventListener('gamepaddisconnected', () => {
+    if (screen !== 'driving' || !document.documentElement.classList.contains('pad')) return;
+    interrupt();
+    get('pauseTitle').textContent = '게임패드 연결이 끊겼어요';
+  });
   // 그래픽 장치가 끊기면(잠자기, 드라이버 재시작) 검은 화면이 돼요. 되살아나면 three.js가 다시 채우니 한 번 더 그려요.
   get('stage').addEventListener('webglcontextlost', () => {
     interrupt();
@@ -424,14 +555,13 @@ function bind(): void {
   addEventListener('pagehide', keepDistance);
   // 녹화하던 영상은 저장하기 전까지 이 창에만 있어요.
   addEventListener('beforeunload', (e) => { if (recorder.isOn) e.preventDefault(); });
-  addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') document.documentElement.classList.add('touch'); });
 }
 
 function advance(dt: number): void {
   const controls = input.read();
   if (screen === 'driving') {
     drive.step(controls, dt);
-    for (const impact of drive.impacts) { world.addJolt(impact.what === 'post' ? 1 : impact.speed); sound?.hit(impact); }
+    for (const impact of drive.impacts) { world.hit(impact); sound?.hit(impact); }
     if (!drive.outcome) {
       const line = drive.started ? caller.next(drive.road, drive.spot.s, drive.speed) : null;
       if (line) voice.say(line);
@@ -441,9 +571,9 @@ function advance(dt: number): void {
       // 부딪힌 순간을 잠깐 보여 주고 결과를 띄워요.
       if (resultDelay === 0) { voice.stop(); saveOutcome(); }
       resultDelay += dt;
-      if (resultDelay > (drive.outcome.kind === 'crash' ? 0.9 : 0.5)) finish();
+      if (resultDelay > (drive.outcome.kind === 'crash' ? 0.9 : 1.3)) finish();
     }
-    hud.update(drive, best, dt);
+    hud.update(drive, best, nextGoal(), dt);
   } else drive.step(COAST, dt);
 }
 
@@ -452,8 +582,12 @@ function frame(dt: number): void {
   // 크기를 바꾸면 캔버스가 지워지니 그리기 바로 전에 해요.
   if (isResized) { isResized = false; isStale = true; world.resize(); }
   if (screen !== 'paused') advance(dt);
-  sound?.duck(voice.isSpeaking);
-  sound?.update(drive, screen === 'driving' || screen === 'result');
+  input.rumble(settings.hasShake && screen === 'driving' ? rumble.update(drive, dt) : STILL, performance.now());
+  // 장치가 멈춰 있으면 소리의 시계도 멈춰서, 바꾸라는 말이 한때에 쌓이기만 해요.
+  if (audio?.state === 'running') {
+    sound!.duck(voice.isSpeaking);
+    sound!.update(drive, screen === 'driving' || screen === 'result');
+  }
   if (screen !== 'paused' || isStale) world.render(screen === 'paused' ? 0.0005 : dt);
   isStale = false;
   recorder.hold(screen === 'paused');
@@ -461,8 +595,9 @@ function frame(dt: number): void {
 }
 
 function run(): void {
-  if (matchMedia('(pointer: coarse)').matches) document.documentElement.classList.add('touch');
   world = new World(get<HTMLCanvasElement>('stage'), settings.quality);
+  // 장치가 멈춘 동안 부르면, 다시 켜질 때 쌓인 소리가 한꺼번에 나요.
+  world.onWipe = (stroke) => { if (audio?.state === 'running') sound?.wipe(stroke); };
   bind();
   openMenu();
   let last = performance.now();
@@ -473,6 +608,10 @@ function run(): void {
   };
   requestAnimationFrame(loop);
   get('loading').classList.add('done');
+  // 메뉴가 뜬 뒤, 화면이 끊겨 보이지 않게 띄엄띄엄 만들어요.
+  // 소리를 열지 못한 까닭은 출발할 때 startAudio가 알려요.
+  const prepare = () => { if (samples.prepareNext()) setTimeout(prepare, 150); else openAudio().catch(() => {}); };
+  setTimeout(prepare, 400);
 }
 
 // 준비하는 동안 화면이 멈추니, 안내 글이 먼저 보인 다음에 시작해요.

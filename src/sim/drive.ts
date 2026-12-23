@@ -1,7 +1,8 @@
 import { CAR, createCar, hit, stepCar, type Car, type Controls } from './car.ts';
 import { CELL, Forest } from './forest.ts';
+import type { Entry } from './notes.ts';
 import { clamp, lerp, smoothstep } from './random.ts';
-import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, RAIL_LAT, Road, START, STEP, TUNNEL_WALL, type Spot } from './road.ts';
+import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, RAIL_LAT, railAt, Road, START, STEP, TUNNEL_WALL, type Sample, type Spot } from './road.ts';
 import { addMark, TRACE_STEP } from './trace.ts';
 
 export const SPRINT = 3000;
@@ -9,16 +10,31 @@ export const SPLIT = 500;
 export type Mode = 'sprint' | 'endless';
 export type Cause = 'tree' | 'lamp' | 'rail' | 'wall' | 'lost' | 'storm';
 export type Outcome = { kind: 'finish' } | { kind: 'crash'; cause: Cause };
-/** post는 길가의 반사 봉. 밟고 지나가서 소리만 나요. */
-export interface Impact { what: 'rail' | 'wall' | 'tree' | 'lamp' | 'post'; speed: number }
+/** 부딪힌 자리(x, z)와 차가 밀려나는 쪽(nx, nz). post는 길가의 반사 봉이라 밟고 지나가며 소리만 나요. isFatal은 이 충돌로 판이 끝났는지예요. */
+export interface Impact { what: 'rail' | 'wall' | 'tree' | 'lamp' | 'post'; speed: number; x: number; z: number; nx: number; nz: number; isFatal: boolean }
+
+export interface Catch { length: number; time: number }
 
 /** 이보다 빠르게(m/s) 들이받으면 끝나요. 더 봐주면 브레이크 없이 난간에 비비며 달리는 쪽이 빨라져요. */
 const CRASH_SPEED = 32 / 3.6;
 const SUBSTEP = 1 / 240;
 /** 이보다 크게 벌어지면 드리프트로 쳐요(rad). */
 const SLIDE_FROM = 0.17;
-/** "끝까지"에서 뒤따라오는 눈보라. 아무리 앞서도 lead(m)보다 멀어지지 않고, speed(m/s)로 와서 1 km마다 gain(m/s)씩 빨라져요. */
-const CHASE = { lead: 250, speed: 11, gain: 0.95 } as const;
+/**
+ * "끝까지"에서 뒤따라오는 눈보라. speed(m/s)로 와서 1 km마다 gain(m/s)씩 빨라져요.
+ * 출발할 때는 lead(m) 뒤에 있고, settle(m)을 달리는 동안 다가와서 그 뒤로는 wave(m)마다 far와 near 사이를 오가요.
+ * 잘 달려도 far보다 멀리 떼어 놓을 수는 없어요. 멀리 두면 몇 분 동안 쫓기는 줄도 모르고 달리다 갑자기 끝나요.
+ */
+const CHASE = { lead: 250, near: 90, far: 210, wave: 1000, settle: 1200, speed: 10.5, gain: 0.8 } as const;
+
+/** 시동을 거는 데 걸리는 시간(초), 그동안의 회전수, 걸리는 순간 더 치솟는 회전수, 가라앉는 시간(초) */
+const CRANK = { time: 1, rpm: 220, flare: 1300, settle: 0.45 } as const;
+
+/** 거기까지 달렸을 때 눈보라를 가장 멀리 떼어 놓을 수 있는 거리(m) */
+function longestLead(distance: number): number {
+  const swell = lerp(CHASE.near, CHASE.far, 0.5 + 0.5 * Math.cos((distance / CHASE.wave) * 2 * Math.PI));
+  return lerp(CHASE.lead, swell, smoothstep(0, CHASE.settle, distance));
+}
 
 /** 코드 하나가 정하는 길과 숲. 같은 길을 다시 달리면 주행과 화면이 이 객체를 함께 써요. */
 export class Course {
@@ -31,6 +47,30 @@ export class Course {
     this.road.extend(500, -300);
     this.forest = new Forest(this.road);
   }
+}
+
+/** 차가 보는 쪽에서 미끄러져 가는 쪽이 벌어진 각(rad, 오른쪽이 +) */
+const driftOf = (car: Car) => (car.vx > 3 ? Math.atan2(car.vy, car.vx) : 0);
+
+/** 가는 쪽에서 볼 때, 길의 s에서 lat만큼 비킨 자리가 벌어진 각(rad, 오른쪽이 +) */
+function bearing(road: Road, car: Car, s: number, lat = 0): number {
+  const p = road.at(s);
+  const off = Math.atan2(p.x + Math.cos(p.psi) * lat - car.x, -(p.z + Math.sin(p.psi) * lat - car.z)) - car.psi - driftOf(car);
+  return Math.atan2(Math.sin(off), Math.cos(off));
+}
+
+/** 길 가운데에서 lat만큼 비켜 따라가려면 핸들을 얼마나 꺾을지 -1..1. 미끄러지는 만큼은 빼고 봐요. */
+export function steerAlong(road: Road, car: Car, s: number, lat = 0): number {
+  return clamp(bearing(road, car, s + 5 + Math.hypot(car.vx, car.vy) * 0.55, lat) * 3.2, -1, 1);
+}
+
+/**
+ * 운전자가 고개를 돌리는 각(rad, 오른쪽이 +). 미끄러질 때는 차 앞이 아니라 가는 쪽을 보고, 1초 뒤에 지날 길 쪽으로 절반쯤 더 돌려요.
+ * 가는 쪽만 보면 급한 굽이에서 갈 길이 세로로 든 휴대폰의 화면 밖으로 나가요. 다 돌리면 차가 어디를 보는지 알 수 없어요.
+ */
+export function gazeAlong(road: Road, car: Car, s: number): number {
+  const ahead = clamp(bearing(road, car, s + 4 + car.vx), -0.6, 0.6) * smoothstep(3, 8, car.vx);
+  return clamp(driftOf(car) * 0.8 + car.steer * 0.15 + ahead * 0.5, -0.6, 0.6);
 }
 
 /** 한 번의 주행: 길, 숲, 차, 기록. 화면과 소리는 이걸 읽기만 해요. */
@@ -48,14 +88,25 @@ export class Drive {
   /** "정상"을 달린 자취. 최고 기록이면 다음 판에 함께 달려요. */
   readonly trace: number[] = [];
   topSpeed = 0;
-  /** 이어지고 있는 드리프트의 거리(m). 굽이 사이에서 잠깐 펴지는 틈은 이어진 것으로 쳐요. */
+  /** 이어지고 있는 드리프트로 나아간 길(m). 굽이 사이에서 잠깐 펴지는 틈은 이어진 것으로 쳐요. */
   slide = 0;
+  /** 부딪히거나 돌아 버리지 않고 끝까지 잡은 드리프트: 마지막 것과 그때의 시간, 가장 긴 것 */
+  caught: Catch | null = null;
   longestSlide = 0;
+  /** 마지막으로 들어선 굽이 */
+  entry: Entry | null = null;
+  /** 아직 닿지 않은 첫 노트의 차례 */
+  private ahead = 0;
   private straight = 0;
+  /** 이어지고 있는 드리프트가 시작된 자리(길을 따라 잰 m) */
+  private slideFrom = 0;
   /** 뒤따라오는 눈보라의 자리(길을 따라 잰 m) */
   private front = -CHASE.lead;
   /** 마지막으로 밟은 봉. 지나가는 동안 한 번만 세려고요. */
   private trodden = '';
+  /** 시동이 걸리기까지 남은 시간(초)과, 막 걸린 엔진이 치솟은 정도 1..0 */
+  private crank = 0;
+  private flare = 0;
   /** 이번 step에서 생긴 충돌 */
   readonly impacts: Impact[] = [];
 
@@ -68,6 +119,15 @@ export class Drive {
   }
 
   get road(): Road { return this.course.road; }
+  /** 추운 밤에 시동을 걸어요. 그동안에도 밟으면 바로 걸려서, 늦게 출발하지 않아요. */
+  ignite(): void { this.crank = CRANK.time; }
+  get isCranking(): boolean { return this.crank > 0; }
+  /** 계기판과 소리에 쓰는 회전수. 시동은 서 있는 차의 모습과 소리만 바꾸고, 달리는 힘은 car.rpm을 그대로 써요. */
+  get rpm(): number { return this.isCranking ? CRANK.rpm : this.car.rpm + this.flare * CRANK.flare; }
+  /** 엔진에 실린 힘 0..1. 막 걸린 엔진은 밟지 않아도 한 번 "부릉" 하고 치솟아요. */
+  get load(): number { return Math.max(this.car.throttle * (this.car.shift > 0 ? 0.15 : 1), this.flare); }
+  /** 눈보라에 따라잡혀 덮였는지 */
+  get isBuried(): boolean { return this.outcome?.kind === 'crash' && this.outcome.cause === 'storm'; }
   get distance(): number { return Math.max(0, this.spot.s); }
   get speed(): number { return Math.hypot(this.car.vx, this.car.vy); }
   /** 가는 쪽과 차가 보는 쪽이 벌어진 각(rad). 아주 느릴 때는 0 */
@@ -76,13 +136,16 @@ export class Drive {
   get lead(): number { return this.spot.s - this.front; }
   /** 뒤따라오는 눈보라가 얼마나 다가왔는지 0..1 */
   get chase(): number { return this.mode === 'endless' ? smoothstep(160, 0, this.lead) : 0; }
+  /** 바로 뒤까지 온 눈보라가 차를 앞지르며 부는 세기 0..1 */
+  get gust(): number { return this.mode === 'endless' ? smoothstep(75, 5, this.lead) : 0; }
   /** 갈수록 거세지는 눈보라 0..1 */
   get storm(): number { return this.mode === 'endless' ? smoothstep(800, 6500, this.distance) : 0.12; }
 
   step(input: Controls, elapsed: number): void {
     this.impacts.length = 0;
-    if (this.outcome) return this.coast(this.outcome, elapsed);
+    if (this.outcome) return this.wind(this.outcome, elapsed);
     if (!this.started && (input.throttle > 0.05 || input.brake > 0.05)) this.started = true;
+    this.warm(elapsed);
     this.road.extend(this.spot.s + 480, this.car.z - 300);
     const count = Math.max(1, Math.ceil(elapsed / SUBSTEP));
     const dt = elapsed / count;
@@ -90,28 +153,67 @@ export class Drive {
     this.topSpeed = Math.max(this.topSpeed, this.speed);
   }
 
+  private warm(elapsed: number): void {
+    this.flare *= Math.exp(-elapsed / CRANK.settle);
+    if (!this.isCranking) return;
+    this.crank = this.started ? 0 : Math.max(0, this.crank - elapsed);
+    if (!this.isCranking) this.flare = 1;
+  }
+
   height(x: number, z: number): number {
     return this.road.height(x, z, this.road.locate(x, z, this.spot.index));
   }
 
-  /** 끝난 뒤: 도착했거나 눈보라에 덮였으면 굴러가다 서고, 사고면 그 자리에서 시동이 꺼져요. */
-  private coast(outcome: Outcome, dt: number): void {
+  /** 끝난 뒤: 도착했거나 눈보라에 덮였으면 길을 따라 세우고, 사고면 그 자리에서 시동이 꺼져요. */
+  private wind(outcome: Outcome, elapsed: number): void {
     const { car } = this;
-    const isCrash = outcome.kind === 'crash' && outcome.cause !== 'storm';
-    car.vx *= Math.exp((isCrash ? -9 : -1.6) * dt);
-    const calm = Math.exp((isCrash ? -9 : -4) * dt);
-    car.vy *= calm; car.r *= calm; car.slipRear *= calm; car.slipFront *= calm; car.wheelspin *= calm;
-    car.ax = car.ay = car.throttle = 0;
-    car.rpm = Math.max(isCrash ? 0 : CAR.idle, car.rpm * Math.exp(-2.5 * dt));
-    if (isCrash) return;
-    const s = Math.sin(car.psi), c = Math.cos(car.psi);
-    car.x += (car.vx * s + car.vy * c) * dt;
-    car.z += (car.vy * s - car.vx * c) * dt;
+    if (outcome.kind === 'crash' && !this.isBuried) {
+      const calm = Math.exp(-9 * elapsed);
+      car.vx *= calm; car.vy *= calm; car.r *= calm; car.slipRear *= calm; car.slipFront *= calm; car.wheelspin *= calm;
+      car.ax = car.ay = car.throttle = car.brake = 0;
+      car.rpm *= Math.exp(-4.5 * elapsed);
+      return;
+    }
     this.road.extend(this.spot.s + 480, car.z - 300);
-    this.spot = this.road.locate(car.x, car.z, this.spot.index);
+    const count = Math.max(1, Math.ceil(elapsed / SUBSTEP));
+    for (let i = 0; i < count; i++) {
+      // 거의 섰을 때 세게 밟고 있으면 후진 기어가 들어가요.
+      const brake = car.vx > 0.6 ? 0.45 : car.vx > 0.3 ? 0.1 : 0;
+      this.move({ steer: steerAlong(this.road, car, this.spot.s, 1.1), throttle: 0, brake }, elapsed / count);
+      this.collide(elapsed / count);
+    }
   }
 
   private advance(input: Controls, dt: number): void {
+    const { car, road } = this;
+    this.move(input, dt);
+    if (this.started) this.time += dt;
+    if (this.started && this.mode === 'sprint' && this.time >= (this.trace.length / 3) * TRACE_STEP) addMark(this.trace, road, this.spot, car.psi);
+    if (this.started && this.mode === 'endless') this.front = Math.max(this.front + (CHASE.speed + CHASE.gain * Math.max(0, this.front / 1000)) * dt, this.spot.s - longestLead(this.distance));
+    for (let note = road.notes[this.ahead]; note && note.s <= this.spot.s; note = road.notes[++this.ahead]) {
+      if (note.kind === 'corner') this.entry = { corner: note, speed: this.speed };
+    }
+    this.collide(dt);
+    this.judge();
+    this.trackSlide(dt);
+  }
+
+  private trackSlide(dt: number): void {
+    const isLost = this.car.vx < 4 || Math.abs(this.spot.lat) > RAIL_LAT || this.outcome?.kind === 'crash' || this.impacts.some((impact) => impact.what !== 'post');
+    if (isLost) { this.slide = 0; return; }
+    if (this.slideAngle > SLIDE_FROM) {
+      if (!this.slide) this.slideFrom = this.spot.s;
+      this.slide = Math.max(this.slide, this.spot.s - this.slideFrom, 0.01);
+      this.straight = 0;
+    } else if (this.slide && ((this.straight += dt) > 0.4 || this.outcome)) {
+      this.caught = { length: this.slide, time: this.time };
+      this.longestSlide = Math.max(this.longestSlide, this.slide);
+      this.slide = 0;
+    }
+  }
+
+  /** 땅의 모양과 눈에 맞춰 차를 한 걸음 움직여요. */
+  private move(input: Controls, dt: number): void {
     const { car, road } = this;
     const p = road.at(this.spot.s);
     const a = Math.abs(this.spot.lat);
@@ -143,16 +245,6 @@ export class Drive {
       car.vy -= push * right;
     }
     this.spot = road.locate(car.x, car.z, this.spot.index);
-    if (this.started) this.time += dt;
-    if (this.started && this.mode === 'sprint' && this.time >= (this.trace.length / 3) * TRACE_STEP) addMark(this.trace, road, this.spot, car.psi);
-    if (this.started && this.mode === 'endless') this.front = Math.max(this.front + (CHASE.speed + CHASE.gain * Math.max(0, this.front / 1000)) * dt, this.spot.s - CHASE.lead);
-    if (this.slideAngle > SLIDE_FROM && Math.abs(this.spot.lat) < RAIL_LAT) {
-      this.slide += this.speed * dt;
-      this.straight = 0;
-      this.longestSlide = Math.max(this.longestSlide, this.slide);
-    } else if ((this.straight += dt) > 0.4) this.slide = 0;
-    this.collide(dt);
-    this.judge();
   }
 
   private collide(dt: number): void {
@@ -164,20 +256,19 @@ export class Drive {
       const p = road.samples[spot.index];
       const side = Math.sign(spot.lat);
       const isWall = p.tunnel > 0.5;
-      if (!isWall && p.rail !== side) continue;
-      const depth = Math.abs(spot.lat) - (isWall ? TUNNEL_WALL : RAIL_LAT);
-      if (depth <= 0) continue;
-      if (depth > 0.5) {
-        // 난간 바깥에 있던 차는 끌어당기지 않아요. 터널 바깥이면 입구 벽이나 산에 막혀요.
-        if (isWall) this.hitPortal(fx, fy, spot.s);
+      if (!isWall) {
+        if (p.rail === side) this.hitRail(fx, fy, spot, p);
         continue;
       }
-      const nx = -side * Math.cos(p.psi), nz = -side * Math.sin(p.psi);
-      this.strike(isWall ? 'wall' : 'rail', fx, fy, nx, nz, depth);
+      const depth = Math.abs(spot.lat) - TUNNEL_WALL;
+      // 터널 바깥이면 입구 벽이나 산에 막혀요.
+      if (depth > 0.5) this.hitPortal(fx, fy, spot.s);
+      else if (depth > 0) this.strike('wall', fx, fy, -side * Math.cos(p.psi), -side * Math.sin(p.psi), depth);
     }
     if (Math.abs(this.spot.lat) < 4) return;
     this.tread();
     const p = road.at(Math.round(this.spot.s / LAMP_GAP) * LAMP_GAP), lat = lampSide(p) * POLE_LAT;
+    this.hitRailEnd(dt);
     if (p.isLit && !p.tunnel) this.bump('lamp', p.x + Math.cos(p.psi) * lat, p.z + Math.sin(p.psi) * lat, 0.08, dt);
     const ix = Math.floor(car.x / CELL), iz = Math.floor(car.z / CELL);
     for (let i = ix - 1; i <= ix + 1; i++) for (let j = iz - 1; j <= iz + 1; j++) {
@@ -196,11 +287,11 @@ export class Drive {
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     if (Math.abs(dx * s - dz * c) > CAR.halfLength || Math.abs(dx * c + dz * s) > CAR.halfWidth) return;
     this.trodden = post;
-    this.impacts.push({ what: 'post', speed: this.speed });
+    this.impacts.push({ what: 'post', speed: this.speed, x: car.x + dx, z: car.z + dz, nx: -s, nz: c, isFatal: false });
   }
 
   /** 둥근 기둥에 부딪혀요. */
-  private bump(what: 'tree' | 'lamp', x: number, z: number, radius: number, dt: number): void {
+  private bump(what: 'tree' | 'lamp' | 'rail', x: number, z: number, radius: number, dt: number): void {
     const { car } = this;
     const dx = x - car.x, dz = z - car.z;
     if (dx * dx + dz * dz > 9) return;
@@ -237,6 +328,23 @@ export class Drive {
     }
   }
 
+  /** 난간은 양쪽에서 막혀요. 차 한가운데가 있는 쪽으로 밀어내요. */
+  private hitRail(fx: number, fy: number, spot: Spot, p: Sample): void {
+    const { lat, lean } = railAt(spot.s, p.railFrom), isOutside = this.spot.lat * p.rail > railAt(this.spot.s, p.railFrom).lat;
+    const depth = (Math.abs(spot.lat) - lat) * (isOutside ? -1 : 1);
+    if (depth <= 0) return;
+    const psi = p.psi + p.rail * lean, away = isOutside ? p.rail : -p.rail;
+    this.strike('rail', fx, fy, away * Math.cos(psi), away * Math.sin(psi), depth);
+  }
+
+  /** 난간이 시작되는 끝은 기둥처럼 부딪혀요. */
+  private hitRailEnd(dt: number): void {
+    const { rail, railFrom } = this.road.at(this.spot.s + 4);
+    if (!rail || Math.abs(railFrom - this.spot.s) > 4) return;
+    const p = this.road.at(railFrom), lat = rail * railAt(railFrom, railFrom).lat;
+    this.bump('rail', p.x + Math.cos(p.psi) * lat, p.z + Math.sin(p.psi) * lat, 0.16, dt);
+  }
+
   /** 터널 입구 옆 벽: 길을 따라 들어오는 쪽을 막아요. */
   private hitPortal(fx: number, fy: number, s: number): void {
     const tunnel = this.road.notes.find((n) => n.kind === 'tunnel' && s > n.s - 2 && s < n.end + 2);
@@ -255,8 +363,9 @@ export class Drive {
     const into = car.vx * (nz * c - nx * s) - car.vy * (nx * c + nz * s);
     const speed = hit(car, fx, fy, nx, nz, depth, 0.2, 0.35);
     if (speed < 0.5) return;
-    this.impacts.push({ what, speed });
-    if (into > CRASH_SPEED) this.outcome = { kind: 'crash', cause: what };
+    const isFatal = !this.outcome && into > CRASH_SPEED;
+    this.impacts.push({ what, speed, x: car.x + s * fx + c * fy, z: car.z - c * fx + s * fy, nx, nz, isFatal });
+    if (isFatal) this.outcome = { kind: 'crash', cause: what };
   }
 
   private judge(): void {

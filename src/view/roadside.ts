@@ -7,9 +7,10 @@ import { rails } from './rail.ts';
 import { board as backing, convexMirror, cornerSign, gantry, streetLight } from './signs.ts';
 import { CAR } from '../sim/car.ts';
 import { SPRINT, type Mode } from '../sim/drive.ts';
-import { LAMP_GAP, lampSide, START, TUNNEL_LAMP_GAP, type Road, type Sample } from '../sim/road.ts';
+import { GATE, LAMP_GAP, lampSide, START, TUNNEL_LAMP_GAP, type Road, type Sample } from '../sim/road.ts';
 import { layRoad, LENGTH } from './roadbed.ts';
 import { createSurface } from './snow.ts';
+import { SHINE } from './snowfall.ts';
 import { paint, paintGlow } from './textures.ts';
 
 export const SODIUM = new THREE.Color(1, 0.5, 0.13);
@@ -19,18 +20,21 @@ function place(p: Sample, lat: number, y: number): THREE.Vector3 {
   return new THREE.Vector3(p.x + Math.cos(p.psi) * lat, p.y + y, p.z + Math.sin(p.psi) * lat);
 }
 
-/** 다음에 오는 가로등과 터널등의 자리. 실제 조명 몇 개를 가까운 자리로 옮겨 써요. */
-export function findLamps(road: Road, s: number, count: number): THREE.Vector3[] {
-  const spots: { d: number; at: THREE.Vector3 }[] = [];
+/** 길을 비추는 등 하나. d는 차에서 떨어진 정도(m)이고, power가 없으면 가로등이나 터널등이에요. yaw는 가로등의 갓이 보는 쪽이고, 없으면 갓 없이 사방을 비춰요. */
+export interface Lamp { d: number; at: THREE.Vector3; color: THREE.Color; power?: number; yaw?: number }
+
+/** 가까이 있는 가로등과 터널등, 그리고 extra. 실제 조명 몇 개를 가까운 자리로 옮겨 써요. */
+export function findLamps(road: Road, s: number, count: number, extra: Lamp[]): Lamp[] {
+  const spots = [...extra];
   for (let n = Math.ceil((s - 40) / LAMP_GAP); n * LAMP_GAP < s + 75; n++) {
     const p = road.at(n * LAMP_GAP);
-    if (p.isLit && p.tunnel < 0.1) spots.push({ d: Math.abs(p.s - s - 8), at: place(p, lampSide(p) * 3.3, 6.7) });
+    if (p.isLit && p.tunnel < 0.1) spots.push({ d: Math.abs(p.s - s - 8), at: place(p, lampSide(p) * 3.3, 6.7), color: SODIUM, yaw: lampSide(p) > 0 ? p.psi + Math.PI : p.psi });
   }
   for (let n = Math.ceil((s - 30) / TUNNEL_LAMP_GAP); n * TUNNEL_LAMP_GAP < s + 30; n++) {
     const p = road.at(n * TUNNEL_LAMP_GAP);
-    if (p.tunnel > 0.9) spots.push({ d: Math.abs(p.s - s - 4), at: place(p, 0, 4.9) });
+    if (p.tunnel > 0.9) spots.push({ d: Math.abs(p.s - s - 4), at: place(p, 0, 4.9), color: SODIUM });
   }
-  return spots.sort((a, b) => a.d - b.d).slice(0, count).map((l) => l.at);
+  return spots.sort((a, b) => a.d - b.d).slice(0, count);
 }
 
 /** 차에 눌리면 바닥에 붙었다가, 지나가면 다시 일어서요. 길가의 봉과 표지는 부딪혀도 멈추지 않으니까요. */
@@ -98,7 +102,7 @@ export class Roadside {
       sign: yieldTo(retro({ map: sheeting(), vertexColors: true }, 2.38), this.uCar),
       glass: yieldTo(mirrorGlass(), this.uCar),
     };
-    this.glow = new THREE.SpriteMaterial({ map: paintGlow(), color: SODIUM.clone().multiplyScalar(0.75), blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
+    this.glow = new THREE.SpriteMaterial({ map: paintGlow(), color: SODIUM.clone().multiplyScalar(0.75), ...SHINE, depthWrite: false, fog: true });
   }
 
   reset(road: Road, mode: Mode): void {
@@ -203,7 +207,7 @@ export class Roadside {
         }
       }
     }
-    if (from <= 12 && to > 12) this.addGate(group, parts, 12, 'Cold Start', '출발');
+    if (from <= GATE && to > GATE) this.addGate(group, parts, GATE, 'Cold Start', '출발');
     if (this.mode === 'endless') for (let km = Math.max(1, Math.ceil(from / 1000)); km * 1000 < to; km++) this.addMilestone(group, parts, km);
     if (this.mode === 'sprint' && from <= SPRINT && to > SPRINT) this.addGate(group, parts, SPRINT, '정상', '도착');
 

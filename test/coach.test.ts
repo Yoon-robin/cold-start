@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Coach, type Moment } from '../src/ui/coach.ts';
+
+/** 그동안 보인 글을 차례대로(같은 글이 이어지면 하나로) */
+function watch(coach: Coach, moments: Partial<Moment>[]): string[] {
+  const said: string[] = [];
+  let last = '', slid = 0;
+  moments.forEach((moment, i) => {
+    // 따로 적지 않으면, 미끄러지다 멎은 순간은 부딪히지 않고 잡은 거예요.
+    const isCaught = slid > 0 && !moment.slide;
+    slid = moment.slide ?? 0;
+    const tip = coach.update({ time: i / 10, isTooFast: false, isBraking: false, slide: 0, isCaught, speed: 18, isOff: false, isOver: false, ...moment }, 'S를 눌러');
+    if (tip && tip !== last) said.push(tip);
+    last = tip;
+  });
+  return said;
+}
+const many = (count: number, moment: Partial<Moment>) => Array.from({ length: count }, () => moment);
+const FAST = '너무 빨라요. S를 눌러 속도를 줄여요';
+
+test('빨간 표지에 브레이크를 두 번 밟은 사람에게는 너무 빠르다고 더 말하지 않는다', () => {
+  const bend = [...many(5, { isTooFast: true }), ...many(5, { isTooFast: true, isBraking: true }), ...many(20, {})];
+  assert.deepEqual(watch(new Coach(), [...bend, ...bend, ...bend, ...bend]), [FAST, FAST]);
+});
+
+test('브레이크를 안 밟는 사람에게는 굽이마다 말하고, 이미 밟고 있으면 말하지 않는다', () => {
+  const bend = [...many(5, { isTooFast: true }), ...many(20, {})];
+  assert.equal(watch(new Coach(), [...bend, ...bend, ...bend, ...bend]).length, 4);
+  assert.deepEqual(watch(new Coach(), many(20, { isTooFast: true, isBraking: true })), []);
+});
+
+test('다시 시작하면 지난 판에 하던 말이 남지 않는다', () => {
+  const coach = new Coach(), moment: Moment = { time: 40, isTooFast: false, isBraking: false, slide: 6, isCaught: false, speed: 18, isOff: false, isOver: false };
+  assert.notEqual(coach.update(moment, ''), '');
+  coach.restart();
+  assert.equal(coach.update({ ...moment, time: 0, slide: 0 }, ''), '');
+});
+
+test('길게 미끄러졌다가 잡으면 드리프트였다고 한 번만 알려 주고, 사고로 끝나면 말하지 않는다', () => {
+  const slide = [...Array.from({ length: 30 }, (_, i) => ({ slide: i })), ...many(40, {})];
+  assert.deepEqual(watch(new Coach(), [...slide, ...slide, ...slide]), ['미끄러져요. 반대로 꺾으면 잡혀요', '잡았어요. 방금 29 m를 드리프트로 돌았어요']);
+  assert.ok(!watch(new Coach(), slide.map((m, i) => ({ ...m, isOver: i > 28 }))).some((tip) => tip.startsWith('잡았어요')));
+});
+
+test('미끄러지다 길 밖으로 나간 것은 칭찬하지 않는다', () => {
+  const slide = Array.from({ length: 30 }, (_, i) => ({ slide: i }));
+  assert.deepEqual(watch(new Coach(), [...slide, ...many(40, { isOff: true })]), ['미끄러져요. 반대로 꺾으면 잡혀요']);
+  const coach = new Coach(), caught = watch(coach, [...slide, ...many(6, {})]);
+  assert.ok(caught.at(-1)!.startsWith('잡았어요'));
+  assert.equal(coach.update({ time: 3.6, isTooFast: false, isBraking: false, slide: 0, isCaught: false, speed: 10, isOff: true, isOver: false }, ''), '');
+});
+
+test('미끄러지다 눈둑에 박혀 느려진 것은 칭찬하지 않고, 다음에 제대로 잡으면 칭찬한다', () => {
+  const slide = Array.from({ length: 30 }, (_, i) => ({ slide: i })), stuck = many(40, { speed: 4 });
+  const said = watch(new Coach(), [...slide, ...stuck, ...slide, ...many(40, {})]).filter((tip) => tip.startsWith('잡았어요'));
+  assert.equal(watch(new Coach(), [...slide, ...stuck]).filter((tip) => tip.startsWith('잡았어요')).length, 0);
+  assert.equal(said.length, 1);
+});
+
+test('미끄러지다 부딪힌 것은 빠르기가 남아 있어도 칭찬하지 않는다', () => {
+  const slide = Array.from({ length: 30 }, (_, i) => ({ slide: i }));
+  assert.deepEqual(watch(new Coach(), [...slide, ...many(40, { isCaught: false })]), ['미끄러져요. 반대로 꺾으면 잡혀요']);
+});
