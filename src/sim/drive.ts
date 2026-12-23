@@ -90,6 +90,9 @@ const BANK = { from: 3.9, to: 4.9, stiff: 4, most: 5, scrape: 1.6, slip: 0.35, h
 /** 굽이를 연습할 때 굽이보다 이만큼(m) 앞에서 출발해, 이만큼(m) 지나서도 길 위에 있으면 돈 거예요. 앞이 짧으면 사고 난 속도까지 못 올려서 연습이 안 돼요. */
 const PRACTICE = { runup: 180, after: 20 } as const;
 
+/** "정상"에서 사고가 난 뒤 이어 달리면 더하는 시간(초). 더하지 않으면 브레이크를 안 밟고 박으며 달려도 서툴게나마 조심해서 달린 것과 시간이 같아요. */
+export const PENALTY = 10;
+
 /** 한 번의 주행: 길, 숲, 차, 기록. 화면과 소리는 이걸 읽기만 해요. */
 export class Drive {
   readonly mode: Mode;
@@ -107,6 +110,8 @@ export class Drive {
   /** "정상"을 달린 자취. 최고 기록이면 다음 판에 함께 달려요. */
   readonly trace: number[] = [];
   topSpeed = 0;
+  /** "정상"에서 사고 뒤에 이어 달린 횟수 */
+  rescues = 0;
   /** 이어지고 있는 드리프트로 나아간 길(m). 굽이 사이에서 잠깐 펴지는 틈은 이어진 것으로 쳐요. */
   slide = 0;
   /** 부딪히거나 돌아 버리지 않고 끝까지 잡은 드리프트: 마지막 것과 그때의 시간, 가장 긴 것 */
@@ -212,8 +217,13 @@ export class Drive {
     }
   }
 
-  /** 온 거리는 그대로 두고, 차를 지금 자리의 길 위에 다시 세워요. */
+  /** 온 거리는 그대로 두고, 차를 지금 자리의 길 위에 다시 세워요. "정상"에서는 시간을 더하고, 자취에는 그동안 그 자리에 서 있던 것으로 남겨요. */
   recover(): void {
+    if (this.mode === 'sprint') {
+      this.rescues++;
+      this.time += PENALTY;
+      while (this.time >= (this.trace.length / 3) * TRACE_STEP) addMark(this.trace, this.road, this.spot, this.car.psi);
+    }
     Object.assign(this.car, createCarOn(this.road, Math.max(0, this.spot.s)));
     this.spot = this.road.locate(this.car.x, this.car.z, this.spot.index);
     this.outcome = this.entry = this.caught = this.lost = null;

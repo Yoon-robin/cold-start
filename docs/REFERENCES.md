@@ -23,6 +23,7 @@ robin이 2026-12-23에 "레퍼런스도 더 조사해봐"라고 해서 만들었
 | 되감기 ([자이언트 밤의 설명](https://giantbomb.com/rewind/3015-7676/), [그리드 레전드 안내](https://progameguides.com/grid/how-to-use-flashbacks-in-grid-legends/), 검색 요약으로 읽음) | 처음부터 다시 하지 않고 틀린 곳만 되풀이하게 해서 답답함을 덜어요. 기록을 재는 판에서 쓰면 그 기록을 무효로 하는 게임도 있어요 | **95차례에 넣음.** 달리던 판은 그대로 두고, 사고 난 굽이만 따로 연습 |
 | 손가락이 닿는 크기 ([W3C의 설명](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html), 검색 요약으로 읽음) | 누르는 것은 적어도 24×24 px, 넉넉하게는 44×44 px. 막대만 따로 정한 기준은 못 찾았어요 | **96차례에 넣음.** 설정의 막대가 잡히는 높이를 16 → 44 px |
 | 드리프트할 때의 손 ([렌리스트의 토론](https://rennlist.com/forums/racing-and-drivers-education-forum/347015-steering-technique-how-much-do-you-rely-on-caster.html), 검색 요약으로 읽음) | 뒤가 흐르면 핸들이 스스로 반대로 돌아요. 놓아주는 사람도 있고, 한 손으로 끌며 다른 손으로 흘려보내는 사람도 있어요. 여러 사람의 의견이라 정답은 아니에요 | **97차례에 넣음.** 핸들이 앞바퀴를 따라 돌고, 한 손은 쥐고 한 손은 흘려보내요 |
+| 사고 뒤 길로 돌아가는 벌 ([WRC 토론](https://steamcommunity.com/app/1849250/discussions/0/596270434462206526), [더트 랠리 설명서](https://www.feralinteractive.com/en/manual/dirtrally/latest/linux/), 검색 요약으로 읽음) | 차를 길 가운데로 돌려놓고 시간을 조금 더해요. WRC에서는 5초쯤이라는 사람도, 더트 랠리에서는 8~13초라는 평도 있어요 | **98차례에 넣음.** 사고가 났을 때만 고를 수 있고 10초를 더해요. 숫자는 얌체 운전자로 재서 정했어요 |
 | 몬테카를로 랠리의 튀리니 고개 ([더트피시](https://dirtfish.com/?p=128773)) | 마른 길로 시작해 꼭대기는 눈, 내리막은 검은 얼음인 밤 산길 | 우리 배경과 가장 닮은 진짜 경기예요. 길 하나 안에서 날씨가 바뀌는 느낌은 그래픽 차례에 견줘요 |
 
 ## 다음 후보 (쓸모가 큰 순서)

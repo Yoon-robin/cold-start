@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadBest, saveResult } from '../src/ui/store.ts';
 import { createCar, stepCar, type Controls, type Surface } from '../src/sim/car.ts';
-import { Course, Drive, SPLIT, SPRINT, steerAlong } from '../src/sim/drive.ts';
+import { Course, Drive, PENALTY, SPLIT, SPRINT, steerAlong } from '../src/sim/drive.ts';
 import { Caller, isTooFast, paceOf, speakNote, speakNumber } from '../src/sim/notes.ts';
 import { CELL } from '../src/sim/forest.ts';
 import { Road, RAIL_LAT } from '../src/sim/road.ts';
-import { compareBends, findMark } from '../src/sim/trace.ts';
+import { compareBends, findMark, TRACE_STEP } from '../src/sim/trace.ts';
 import { botInput } from './bot.ts';
 
 const flat: Surface = { mu: 0.64, drag: 0, riseAhead: 0, riseRight: 0, load: 1 };
@@ -633,6 +633,32 @@ test('그냥 달리기는 눈보라도 끝도 없고, 사고가 나면 온 거�
     }
     assert.ok(crashes >= 3, `사고 ${crashes}`);
   }
+});
+
+test('"정상"에서 사고 뒤에 이어 달리면 시간을 더하고, 브레이크를 안 밟고 박으며 가는 쪽이 빠르지 않다', () => {
+  const run = (code: number, input: (drive: Drive) => Controls) => {
+    const drive = new Drive('sprint', new Course(code));
+    for (let i = 0; i < 400 * 60 && drive.outcome?.kind !== 'finish'; i++) {
+      drive.step(input(drive), 1 / 60);
+      if (drive.outcome?.kind !== 'crash') continue;
+      const { distance, time, rescues } = drive;
+      drive.recover();
+      assert.ok(Math.abs(drive.distance - distance) < 1 && drive.speed === 0 && !drive.outcome);
+      assert.deepEqual([drive.time, drive.rescues], [time + PENALTY, rescues + 1]);
+    }
+    return drive;
+  };
+  let crashes = 0;
+  for (const code of [902, 903, 950, 951]) {
+    const rough = run(code, (d) => ({ ...botInput(d, 9), brake: 0, throttle: 1 })), calm = run(code, (d) => botInput(d));
+    crashes += rough.rescues;
+    if (rough.rescues) assert.ok(rough.time > calm.time + 10, `${code}: ${rough.time} / ${calm.time}`);
+    if (rough.outcome?.kind !== 'finish') continue;
+    // 자취가 시간과 맞아야 최고 기록의 차로 다시 달려요.
+    assert.ok(Math.abs((rough.trace.length / 3) * TRACE_STEP - rough.time) < 0.5);
+    assert.ok(rough.splits.length === SPRINT / SPLIT && rough.splits.every((t, i) => !i || t > rough.splits[i - 1]));
+  }
+  assert.ok(crashes >= 4, `사고 ${crashes}`);
 });
 
 test('길이 아무리 길어져도 z로 찾은 자리는 처음부터 훑어 찾은 자리와 같다', () => {

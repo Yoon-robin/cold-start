@@ -3,7 +3,7 @@ import { Samples } from './audio/samples.ts';
 import { Sound } from './audio/sound.ts';
 import { Voice } from './audio/voice.ts';
 import type { Controls } from './sim/car.ts';
-import { Course, Drive, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive.ts';
+import { Course, Drive, PENALTY, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive.ts';
 import { buildGoals, buildMatch, chooseTarget, findGoal, gapTo, GUIDE, type Goal, type Target } from './sim/goal.ts';
 import { callCorner, Caller, isCornerOf, nameCorner, paceOf, wasTooFast, type Corner } from './sim/notes.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
@@ -183,18 +183,28 @@ function start(mode: Mode, corner?: Corner): void {
   hud.reset();
   applySettings();
   target = mode === 'sprint' ? chooseTarget(best, goals, friend) : undefined;
-  const isGuided = mode === 'sprint' && isNewcomer();
-  world.show(drive, mode === 'sprint' ? { trace: isGuided ? goals[GUIDE].trace : target?.trace ?? [], isGuide: isGuided } : { farthest: mode === 'endless' ? best.endless : 0 });
+  showDrive();
   show('driving');
 }
 
-/** "그냥 달리기"는 끝이 없어서, 사고가 나거나 숲에 박히면 그 자리의 길 위에서 이어 달려요. */
+/** 사고가 나거나 숲에 박힌 자리의 길 위에서 이어 달려요. "그냥 달리기"는 저절로, "정상"은 결과 창에서 고르면 시간을 더하고요. */
 function recover(): void {
   dissolve();
   drive.recover();
   resultDelay = 0;
-  world.show(drive);
+  showDrive();
   show('driving');
+}
+
+function carryOn(): void {
+  recover();
+  toast(`${PENALTY}초를 더했어요`);
+}
+
+/** 함께 달리는 차나 지난번에 멈춘 차와 같이 보여 줘요. */
+function showDrive(): void {
+  const { mode } = drive, isGuide = mode === 'sprint' && isNewcomer();
+  world.show(drive, mode === 'sprint' ? { trace: isGuide ? goals[GUIDE].trace : target?.trace ?? [], isGuide } : { farthest: mode === 'endless' ? best.endless : 0 });
 }
 
 /** 사고 난 굽이만 다시 돌아 봐요. 연습을 마친 뒤에 누르면 한 번 더 돌아요. */
@@ -372,6 +382,12 @@ function paintButtons(again: string, repeat: string): void {
   get('again').querySelector('span')!.textContent = again;
   get('practise').textContent = repeat;
   get('practise').hidden = !repeat;
+  // 아직 완주한 적 없는 길에서는 정상까지 가 보는 것이 먼저라, 이어 달리기를 앞에 크게 놓아요.
+  const canCarryOn = drive.mode === 'sprint' && drive.outcome?.kind === 'crash', carry = get('carryOn'), first = canCarryOn && !best.sprint ? carry : get('again');
+  carry.textContent = `이어 달리기 +${PENALTY}초`;
+  carry.hidden = !canCarryOn;
+  for (const button of [carry, get('again')]) button.classList.toggle('go', button === first);
+  first.parentElement!.prepend(first);
 }
 
 function finishPractice(corner: Corner): void {
@@ -412,6 +428,7 @@ function finish(): void {
     const at = drive.splits.length - 1, { side, number } = describeGap(drive.splits[at] - before.sprint[at], '기록');
     more.unshift([`${isFinish ? '' : `${((at + 1) * SPLIT) / 1000} km까지 `}이전 기록${side ? '보다' : '과'}`, side ? `${number.slice(1)}초 ${side < 0 ? '빨라요' : '늦어요'}` : '똑같아요']);
   }
+  if (isFinish && drive.rescues) more.unshift([`사고 ${drive.rescues}번`, `${drive.rescues * PENALTY}초 더했어요`]);
   if (isFinish) {
     const time = Math.min(record, drive.time), goal = findGoal(goals, time);
     if (!isFriend || isWin) more.unshift(goal ? [`다음 목표 ${formatGoal(goal)}`, `${gapTo(goal, time).toFixed(2)}초 더 빨리`] : ['다음 목표', '모두 넘었어요']);
@@ -533,7 +550,7 @@ function act(action: Action): boolean {
     else if (chosen) chosen.click();
     else if (pauseBox.open) closePause();
     else if (screen === 'menu') start('sprint');
-    else if (screen === 'result') restart();
+    else if (screen === 'result') get('result').querySelector<HTMLElement>('.go')!.click();
     else return false;
   } else if (action === 'view' && screen === 'driving') {
     settings.view = settings.view === 'cabin' ? 'hood' : 'cabin';
@@ -580,6 +597,7 @@ function bind(): void {
   pauseBox.onclose = () => { if (!pauseBox.open) closePause(); };
   get('restart').onclick = get('again').onclick = restart;
   get('practise').onclick = practise;
+  get('carryOn').onclick = carryOn;
   get('quit').onclick = get('leave').onclick = openMenu;
 
   get('record').hidden = !Recorder.type;
