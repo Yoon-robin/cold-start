@@ -28,6 +28,12 @@ function guideFor(device: 'keyboard' | 'pad' | 'touch'): void {
   for (const name of ['pad', 'touch']) document.documentElement.classList.toggle(name, name === device);
 }
 
+/** 가속을 누르고 있지 않아도 달리게 해요. 처음 한 번 핸들이나 브레이크를 써야 출발하고, 브레이크를 밟는 동안에는 가속을 놓아요. */
+export function holdGas(controls: Controls, isRolling: boolean): Controls {
+  const isBraking = controls.brake > 0.05;
+  return isBraking || !(isRolling || controls.steer) ? controls : { ...controls, throttle: 1 };
+}
+
 /** 키보드, 게임패드, 터치를 하나의 조작으로 모아요. */
 export class Input {
   /** 동작을 처리했으면 true */

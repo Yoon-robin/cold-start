@@ -8,7 +8,7 @@ import { buildGoals, buildMatch, chooseTarget, findGoal, gapTo, GUIDE, type Goal
 import { Caller, nameCorner, paceOf, wasTooFast } from './sim/notes.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
 import { describeGap, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land } from './ui/hud.ts';
-import { Input, type Action } from './ui/input.ts';
+import { holdGas, Input, type Action } from './ui/input.ts';
 import { buildLink, parseLink } from './ui/link.ts';
 import { drawMap } from './ui/map.ts';
 import { Recorder } from './ui/recorder.ts';
@@ -96,7 +96,7 @@ const field = (name: string) => form.elements.namedItem(name) as HTMLInputElemen
 
 function applySettings(): void {
   for (const name of ['quality', 'view', 'light', 'sight', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
-  for (const name of ['hasCalls', 'hasAssist', 'hasShake', 'hasLens'] as const) (field(name) as HTMLInputElement).checked = settings[name];
+  for (const name of ['hasCalls', 'hasAutoGas', 'hasAssist', 'hasShake', 'hasLens'] as const) (field(name) as HTMLInputElement).checked = settings[name];
   isStale = true;
   world.view = settings.view;
   world.sight = settings.sight;
@@ -104,6 +104,7 @@ function applySettings(): void {
   world.shake = settings.hasShake ? 1 : 0;
   world.setLens(settings.hasLens);
   drive.hasAssist = settings.hasAssist;
+  document.documentElement.classList.toggle('autoGas', settings.hasAutoGas);
   voice.isOn = settings.hasCalls;
   voice.volume = settings.volume;
   tuneSound();
@@ -560,6 +561,7 @@ function bind(): void {
       quality, view: field('view').value, light: Number(field('light').value), sight: Number(field('sight').value),
       volume: Number(field('volume').value), engine: Number(field('engine').value), road: Number(field('road').value), music: Number(field('music').value),
       hasCalls: (field('hasCalls') as HTMLInputElement).checked,
+      hasAutoGas: (field('hasAutoGas') as HTMLInputElement).checked,
       hasAssist: (field('hasAssist') as HTMLInputElement).checked,
       hasShake: (field('hasShake') as HTMLInputElement).checked,
       hasLens: (field('hasLens') as HTMLInputElement).checked,
@@ -608,7 +610,7 @@ function bind(): void {
 function advance(dt: number): void {
   const controls = input.read();
   if (screen === 'driving') {
-    drive.step(controls, dt);
+    drive.step(settings.hasAutoGas ? holdGas(controls, drive.started) : controls, dt);
     for (const impact of drive.impacts) { world.hit(impact); sound?.hit(impact, drive.car); }
     if (!drive.outcome) {
       const line = drive.started ? caller.next(drive.road, drive.spot.s, drive.speed) : null;

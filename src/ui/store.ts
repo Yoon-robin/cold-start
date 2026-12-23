@@ -11,6 +11,8 @@ export interface Settings {
   volume: number; engine: number; road: number; music: number;
   /** 코드라이버가 굽이를 말로 불러 주는지 */
   hasCalls: boolean;
+  /** 누르지 않아도 가속하는지 */
+  hasAutoGas: boolean;
   hasAssist: boolean; hasShake: boolean; hasLens: boolean;
 }
 /** trace는 sprint 기록을 세울 때 달린 자취. 없으면 비어 있어요. reach는 "정상"을 아직 완주하지 못한 길에서 가장 멀리 간 거리(m), slide는 이 길에서 잡은 가장 긴 드리프트(m) */
@@ -61,6 +63,7 @@ export function loadSettings(): Settings {
     hasLens: bool('hasLens', !matchMedia('(prefers-reduced-motion: reduce)').matches),
     // 기기에 든 기계 목소리라 어색해서, 켠 사람에게만 들려줘요. 예전 이름(hasVoice)은 모두 켜진 채 저장돼 있어서 읽지 않아요.
     hasCalls: bool('hasCalls', false),
+    hasAutoGas: bool('hasAutoGas', false),
     hasAssist: bool('hasAssist', true),
     hasShake: bool('hasShake', !matchMedia('(prefers-reduced-motion: reduce)').matches),
     view: s.view === 'hood' ? 'hood' : 'cabin',

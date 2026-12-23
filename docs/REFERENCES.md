@@ -19,6 +19,7 @@ robin이 2026-12-23에 "레퍼런스도 더 조사해봐"라고 해서 만들었
 | 더트 랠리의 소리 ([녹음한 사람](https://www.sennheiser.com/en-gb/stories/pro-talk/chris-jojo), 검색 요약으로 읽음) | 차 안에서 바닥을 때리는 자갈 소리를 따로 녹음해요. 꾸민 소리보다 있는 그대로의 소리를 골라요 | 눈 긁는 소리는 있지만 바닥을 때리는 눈덩이는 없어요 → 후보 6 |
 | 넓게 들리는 소리 ([믹싱 안내](https://www.sonible.com/blog/stereo-to-mono/), 검색 요약으로 읽음) | 두 귀에 다르게 주면 넓어지지만, 하나로 합치면 텅 빌 수 있어요. 퍼진 소리만 넓혀요 | **91차례에 넣음.** 바람과 눈만 넓히고 엔진은 가운데 |
 | 눈 오는 밤의 전조등 ([카네기멜런 대학의 영상](https://www.cs.cmu.edu/~ILIM/projects/IL/smartHeadlight/snow3.html)) | 등에서 가까운 눈이 길 위로 굵은 줄이 되어 쏟아져요. 등보다 높은 곳은 까매요 | **92차례에 넣음.** 빛줄기 안에 눈을 모으고 하늘의 점을 옅게 |
+| 누르고 있기를 덜어 주기 ([엑스박스 접근성 지침 107](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/107), [게임 접근성 지침](https://gameaccessibilityguidelines.com/avoid-provide-alternatives-to-requiring-buttons-to-be-held-down/)) | 3분 동안 가속을 누르는 레이싱을 막히는 예로 들어요. 저절로 가속하는 설정을 권하고, 아스팔트 9가 그렇게 해요 | **93차례에 넣음.** "알아서 가속" |
 | 몬테카를로 랠리의 튀리니 고개 ([더트피시](https://dirtfish.com/?p=128773)) | 마른 길로 시작해 꼭대기는 눈, 내리막은 검은 얼음인 밤 산길 | 우리 배경과 가장 닮은 진짜 경기예요. 길 하나 안에서 날씨가 바뀌는 느낌은 그래픽 차례에 견줘요 |
 
 ## 다음 후보 (쓸모가 큰 순서)

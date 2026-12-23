@@ -38,7 +38,7 @@ test('저장소에 다시 자리가 나면 못 남긴 기록까지 저장하고,
 });
 
 test('바꾼 설정은 하나도 빠짐없이 다시 읽힌다', () => {
-  const changed: Settings = { quality: 'low', view: 'hood', light: 1.4, sight: 70, volume: 0.2, engine: 0.3, road: 0.4, music: 0.5, hasCalls: true, hasAssist: false, hasShake: false, hasLens: false };
+  const changed: Settings = { quality: 'low', view: 'hood', light: 1.4, sight: 70, volume: 0.2, engine: 0.3, road: 0.4, music: 0.5, hasCalls: true, hasAutoGas: true, hasAssist: false, hasShake: false, hasLens: false };
   assert.deepEqual(Object.keys(changed).sort(), Object.keys(loadSettings()).sort());
   saveSettings(changed);
   assert.deepEqual(loadSettings(), changed);

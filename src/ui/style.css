@@ -121,6 +121,7 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 21vh), 11.875rem); line-height: 
 #touch button::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 9px; background: #1a273bf2; box-shadow: inset 0 0 0 2px #eef3f7a6, inset 0 -9px 0 #0a1220; }
 #touch [data-pedal=brake]::before, #touch [data-pedal=gas]::before { background: repeating-linear-gradient(0deg, #1a273b 0 7px, #2c3b53 7px 11px); }
 #touch [data-pedal=gas] { height: 7.625rem; }
+.autoGas #touch [data-pedal=gas] { display: none; } .autoGas #touch [data-pedal=brake] { width: 7.5rem; max-width: none; }
 #touch [data-pedal] > span { padding: .1875rem .4375rem; background: #1a273b; border-radius: 3px; }
 #touch button.held { color: var(--night); transform: translateY(3px); }
 #touch button.held::before { background: var(--snow); box-shadow: inset 0 0 0 2px var(--snow), inset 0 -4px 0 #b4c2d0; } #touch button.held > span { background: none; }
