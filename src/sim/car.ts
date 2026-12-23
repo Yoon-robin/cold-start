@@ -99,8 +99,9 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const loose = smoothstep(SLIDE.from, SLIDE.to, Math.abs(drift));
   const moving = smoothstep(4, 10, car.vx);
   car.lean = approach(car.lean, car.hand, dt / (car.lean * car.hand >= 0 && Math.abs(car.hand) > Math.abs(car.lean) ? SLIDE.throw : SLIDE.spring));
-  const thrown = smoothstep(0.5, 0.85, -car.lean * Math.sign(car.hand)) * (1 - car.throttle) * moving;
-  car.loose = Math.max(loose, thrown, car.loose - dt / SLIDE.swing);
+  const thrown = smoothstep(0.5, 0.85, -car.lean * Math.sign(car.hand)) * Math.max(1 - car.throttle, stop) * moving;
+  // 핸들이 가운데를 스치기만 해도 다 풀리지 않게, 넘긴 만큼만 풀어요.
+  car.loose = Math.max(loose, thrown * Math.min(1, Math.abs(car.hand) * 3), car.loose - dt / SLIDE.swing);
   const previous = car.throttle;
   car.throttle = approach(previous, gas, 6 * dt);
   const lift = Math.max(0, previous - car.throttle) * loose * moving;

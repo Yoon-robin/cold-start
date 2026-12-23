@@ -263,7 +263,8 @@ export class Drive {
   }
 
   private trackSlide(dt: number): void {
-    const isLost = this.car.vx < 4 || Math.abs(this.spot.lat) > RAIL_LAT || this.outcome?.kind === 'crash' || this.impacts.some((impact) => impact.what !== 'post');
+    // 출발선 뒤로 물러났다가 흐른 것은 길을 나아간 것이 아니에요.
+    const isLost = this.spot.s < 0 || this.car.vx < 4 || Math.abs(this.spot.lat) > RAIL_LAT || this.outcome?.kind === 'crash' || this.impacts.some((impact) => impact.what !== 'post');
     if (isLost) {
       if (this.slide) this.lost = { length: this.slide, time: this.time };
       this.slide = 0;

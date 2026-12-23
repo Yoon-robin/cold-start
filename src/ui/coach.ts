@@ -7,8 +7,8 @@ const DRIFT = 10;
 /** 흐르기 시작한 때의 빠르기가 이만큼은 남아 있어야 잡은 거예요. 눈둑에 처박혀 멈춘 것과 길 밖으로 나간 것(isOff)은 칭찬하지 않아요. */
 const KEPT = 0.5;
 
-/** isCaught는 방금 드리프트를 부딪히지 않고 잡았는지예요. */
-export interface Moment { time: number; isTooFast: boolean; isBraking: boolean; slide: number; isCaught: boolean; speed: number; isOff: boolean; isOver: boolean }
+/** isCaught는 방금 드리프트를 부딪히지 않고 잡았는지, side는 표지에 뜬 굽이의 쪽("좌"나 "우")이에요. */
+export interface Moment { time: number; isTooFast: boolean; isBraking: boolean; slide: number; isCaught: boolean; speed: number; isOff: boolean; isOver: boolean; side: string }
 
 /**
  * 처음 온 사람에게 그 일이 벌어진 순간에 한 줄로 알려요. 출발 전에 몰아서 알려 주면 달리면서 잊어요.
@@ -18,6 +18,9 @@ export class Coach {
   private lessons = 0;
   private slideTips = 0;
   private hasDrifted = false;
+  private hasScale = false;
+  /** 급한 말이 생기면 끝까지 보여 주지 않고 비켜 줄 글인지 */
+  private canWait = false;
   private tip = '';
   private until = 0;
   private slide = 0;
@@ -27,7 +30,7 @@ export class Coach {
   restart(): void { this.until = this.slide = 0; this.wasTold = false; }
 
   /** 지금 보여 줄 글. slow는 이 기기에서 브레이크를 밟는 법이에요. */
-  update({ time, isTooFast, isBraking, slide, isCaught, speed, isOff, isOver }: Moment, slow: string): string {
+  update({ time, isTooFast, isBraking, slide, isCaught, speed, isOff, isOver, side }: Moment, slow: string): string {
     const isSliding = slide > 4, wasSliding = this.slide > 4;
     if (isTooFast && isBraking && !this.wasTold) this.lessons++;
     this.wasTold = isTooFast && (isBraking || this.wasTold);
@@ -38,13 +41,17 @@ export class Coach {
     } else if (isCaught && this.slide >= DRIFT && speed > this.entry * KEPT && !this.hasDrifted && !isOff && !isOver) {
       this.hasDrifted = true;
       this.say(`잡았어요. 방금 ${Math.round(this.slide)} m를 드리프트로 돌았어요`, time + 2.6);
-    } else if (isTooFast && !isBraking && !isSliding && this.lessons < BRAKE_LESSONS && time >= this.until - 0.9) {
+    } else if (isTooFast && !isBraking && !isSliding && this.lessons < BRAKE_LESSONS && (this.canWait || time >= this.until - 0.9)) {
       this.say(`너무 빨라요. ${slow} 속도를 줄여요`, time + 0.9);
+    } else if (side && !this.hasScale && !isTooFast && !isSliding && !isOver && time >= this.until) {
+      // 첫 표지는 출발하고 곧은 길을 달릴 때 떠요. 그 뒤로는 바빠서 읽을 틈이 없어요.
+      this.hasScale = true;
+      this.say(`${side} 1이 가장 급하고 ${side} 6이 가장 완만해요`, time + 3.2, true);
     }
     this.slide = slide;
     // 길 밖에 처박힌 동안에는 잡는 법도 칭찬도 맞지 않아요.
     return time < this.until && !isOff ? this.tip : '';
   }
 
-  private say(tip: string, until: number): void { this.tip = tip; this.until = until; }
+  private say(tip: string, until: number, canWait = false): void { this.tip = tip; this.until = until; this.canWait = canWait; }
 }

@@ -207,6 +207,8 @@ function start(mode: Mode, corner?: Corner): void {
 /** 사고가 나거나 숲에 박힌 자리의 길 위에서 이어 달려요. "그냥 달리기"는 저절로, "정상"은 결과 창에서 고르면 시간을 더하고요. */
 function recover(): void {
   dissolve();
+  // 다시 세운 차는 출발하기 전이라, 여기서 메뉴로 나가면 keepDistance가 남기지 않아요.
+  saveSlide(course.code, drive.longestSlide);
   drive.recover();
   resultDelay = 0;
   showDrive();

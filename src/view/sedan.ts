@@ -216,10 +216,11 @@ function buildCabin(): THREE.BufferGeometry[] {
       parts.push(tint(grid(16, 2, (u, v) => screen((2 * u - 1) * .87, .056 + v * (.118 + .043 * noise1(u * 12, 17)), .019), false), SNOW));
     }
   }
-  parts.push(tint(grid(8, 6, (u, v) => {
+  parts.push(tint(grid(8, 5, (u, v) => {
     const t = u * 2 - 1, bow = 1 - t * t;
     const z = lerp(-.29 - .022 * bow, .905 + .022 * bow, v);
-    return [t * (post(1, z) + .008), belt(1, z) + .044 * bow + .012 * Math.sin(Math.PI * v), z];
+    // 가장자리는 옆판의 윗선과 똑같은 점을 지나야 틈이 없어요.
+    return [t * post(1, z), belt(1, z) + bow * (.044 + .012 * Math.sin(Math.PI * v)), z];
   }, true), PAINT));
   return parts;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadBest, saveResult } from '../src/ui/store.ts';
-import { createCar, stepCar, type Controls, type Surface } from '../src/sim/car.ts';
+import { createCar, stepCar, type Car, type Controls, type Surface } from '../src/sim/car.ts';
 import { Course, Drive, PENALTY, SPLIT, SPRINT, steerAlong } from '../src/sim/drive.ts';
 import { Caller, isTooFast, paceOf, speakNote, speakNumber } from '../src/sim/notes.ts';
 import { CELL } from '../src/sim/forest.ts';
@@ -199,6 +199,29 @@ test('반대로 버티다 가속을 떼며 넘기면 뒤가 확 돌고, 밟은 �
     assert.ok(tap < plain, `${kmh} km/h 짧게 ${tap}, 그냥 ${plain}`);
     assert.ok(Math.max(...slideBy(kmh, true, 6, [[0, -1, 1], [0.5, 1, 0], [0.8, 1, 1]])) < 45, '던져도 돌아 버리지 않아요');
   }
+});
+
+test('가속을 밟은 채 브레이크를 밟으며 넘겨도 뒤가 돌고, 핸들이 가운데를 살짝 넘은 것만으로는 풀리지 않는다', () => {
+  function run(input: (t: number) => Partial<Controls>): Car {
+    const car = { ...createCar(0, 0, 0), vx: 60 / 3.6, gear: 2 };
+    for (let i = 0; i < 240 * 1.5; i++) stepCar(car, { ...idle, ...input(i / 240) }, flat, true, 1 / 240);
+    return car;
+  }
+  const slide = ({ vx, vy }: Car) => Math.abs(Math.atan2(vy, vx)) * 57.3;
+  const swing = (brake: number) => slide(run((t) => ({ steer: t < 0.5 ? -1 : 1, throttle: 1, brake: t >= 0.5 && t < 0.8 ? brake : 0 })));
+  assert.ok(swing(1) > swing(0) * 1.5, `브레이크 ${swing(1)}, 없이 ${swing(0)}`);
+  // 스틱은 놓을 때 가운데를 조금 지나쳤다 돌아와요.
+  const brush = (over: number) => slide(run((t) => ({ steer: t < 0.5 ? -1 : t < 0.63 ? 0 : t < 0.65 ? over : -1, throttle: t < 0.5 || t >= 0.65 ? 1 : 0 })));
+  assert.ok(Math.abs(brush(0.02) - brush(0)) < 1, `스친 것 ${brush(0.02)}, 가운데 ${brush(0)}`);
+});
+
+test('출발선 뒤에서 흐른 것은 드리프트 기록이 되지 않는다', () => {
+  const drive = new Drive('sprint', new Course(42));
+  const hold = (frames: number, input: Partial<Controls>) => { for (let i = 0; i < frames; i++) drive.step({ ...idle, ...input }, 1 / 60); };
+  hold(540, { brake: 1 });
+  assert.ok(drive.spot.s < -30, `뒤로 ${drive.spot.s}`);
+  hold(330, { throttle: 1 }); hold(30, { throttle: 1, steer: -1 }); hold(18, { steer: 1 }); hold(30, { throttle: 1, steer: 1 }); hold(72, {});
+  assert.ok(drive.longestSlide <= drive.distance, `드리프트 ${drive.longestSlide}, 온 거리 ${drive.distance}`);
 });
 
 test('조금 흐르던 차는 핸들을 놓으면 가속을 밟고 있어도 펴지고, 톡톡 누르면 각을 버틴다', () => {
