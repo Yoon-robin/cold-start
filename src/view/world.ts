@@ -51,7 +51,7 @@ export class World {
   private readonly cabin: Cabin;
   private readonly body = new THREE.Group();
   private readonly headlight: THREE.SpotLight;
-  /** 뒤쪽만 비춰요. 점광원이면 실내까지 빨개져요. */
+  /** 뒤쪽만 비춰요. 점광원이면 실내까지 빨개져요. 거울을 그릴 때만 켜고, 그동안 앞차의 전조등은 꺼요. 등의 수가 늘 같아서 더 느려지지 않아요. */
   private readonly tail = new THREE.SpotLight(0xff1a08, 3, 30, 1.25, 0.6, 1.6);
   private readonly lamps: THREE.PointLight[] = [];
   private readonly hemi = new THREE.HemisphereLight(0x6d8fc4, 0x27303f, 0.1);
@@ -114,6 +114,7 @@ export class World {
     this.headlight.target.position.set(0, 0.52, -22);
     this.tail.position.set(0, 0.8, 2.2);
     this.tail.target.position.set(0, 0.5, 8);
+    this.tail.visible = false;
     // 계기판 불빛이 운전자 쪽에서 되비친 빛. 핸들과 대시보드의 형태를 드러내요.
     const dash = new THREE.PointLight(0x9fe0cc, 0.3, 0.75, 1.5);
     dash.position.set(-0.33, 0.95, -0.3);
@@ -130,7 +131,7 @@ export class World {
     this.terrain = new Terrain(this.preset.land);
     this.roadside = new Roadside(this.preset.ahead);
     this.trees = new Trees(this.preset.trees);
-    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.flares.group, this.wreck.group, this.sky);
+    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.rival.beam, this.rival.beam.target, this.flares.group, this.wreck.group, this.sky);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples);
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
@@ -387,13 +388,13 @@ export class World {
   }
 
   private renderRear(): void {
-    this.cabin.group.visible = false;
-    this.snowfall.mesh.visible = false;
+    this.cabin.group.visible = this.snowfall.mesh.visible = this.rival.beam.visible = false;
+    this.tail.visible = true;
     this.renderer.setRenderTarget(this.rearTarget);
     this.renderer.render(this.scene, this.rearCamera);
     this.renderer.setRenderTarget(null);
-    this.cabin.group.visible = true;
-    this.snowfall.mesh.visible = true;
+    this.cabin.group.visible = this.snowfall.mesh.visible = this.rival.beam.visible = true;
+    this.tail.visible = false;
     this.renderer.shadowMap.needsUpdate = false;
   }
 

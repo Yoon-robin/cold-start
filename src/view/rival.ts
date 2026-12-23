@@ -10,6 +10,8 @@ import { paintGlow } from './textures.ts';
 
 // 멀리서도 켜진 줄 알아보게, 브레이크를 밟을 때만 빛이 번져요.
 const GLOW = new THREE.Color(1.7, 0.07, 0.04);
+/** 앞차의 전조등: 색, 세기, 닿는 거리(m). 빛의 무늬가 없어서 내 전조등(1900)보다 훨씬 작은 값으로도 비슷하게 밝아요. */
+const BEAM = new THREE.Color(1, 0.88, 0.72), POWER = 260, THROW = 70;
 /** 이보다 가까우면(m) 차체가 전조등에 타지 않게 어둡게 해요. */
 export const FULL_BEAM = 40;
 /** 방향을 따라가는 용수철의 세기(1/초) */
@@ -47,7 +49,18 @@ export class Rival {
     return halo;
   });
 
+  /** 앞차가 비추는 앞길. 등의 수가 바뀌면 셰이더를 다시 만드느라 멈칫하니, 차가 없을 때도 끄지 않고 세기만 0으로 둬요. */
+  readonly beam = new THREE.SpotLight(BEAM, 0, THROW, 0.6, 0.85, 1.3);
+  /** 앞차의 불빛이 눈안개에 번진 것과, 브레이크등이 뒤쪽 눈길을 물들인 것 */
+  private readonly haze = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow.map, ...SHINE, depthWrite: false, fog: true }));
+  private readonly pool = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.5, 9).rotateX(-Math.PI / 2).translate(0, 0.15, CAR.rear + 2),
+    new THREE.MeshBasicMaterial({ map: this.glow.map, ...SHINE, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+  );
+
   constructor() {
+    this.haze.position.set(0, 1, -6);
+    this.haze.scale.set(9, 5, 1);
     this.body.add(
       new THREE.Mesh(buildShell(), this.shell),
       new THREE.Mesh(buildTails(), this.red),
@@ -57,7 +70,7 @@ export class Rival {
     const wheel = buildWheel();
     this.wheels = Array.from({ length: 4 }, () => new THREE.Mesh(wheel, this.shell));
     for (const each of this.wheels) each.matrixAutoUpdate = false;
-    this.group.add(this.body, ...this.wheels, new THREE.Mesh(buildShade(), this.shell));
+    this.group.add(this.body, this.haze, this.pool, ...this.wheels, new THREE.Mesh(buildShade(), this.shell));
     this.group.rotation.order = 'YXZ';
     this.group.visible = false;
   }
@@ -79,6 +92,7 @@ export class Rival {
     const shown = smoothstep(3.5, 8, gap) * (mark ? smoothstep(SPRINT - 2, SPRINT - 22, mark.s) : 0);
     const wasShown = this.group.visible;
     this.group.visible = shown > 0 && mark !== null && mark.s < road.end;
+    this.beam.intensity = 0;
     if (!mark || !this.group.visible) return;
     const p = road.at(mark.s), aim = p.psi + mark.turn;
     // 길의 방향은 표본마다 조금씩 꺾여요. 무게가 있는 차처럼 용수철로 따라가야 떨리지 않아요.
@@ -90,6 +104,13 @@ export class Rival {
     const front = height(CAR.front), rear = height(-CAR.rear);
     this.group.position.set(x, (front + rear) / 2, z);
     this.group.rotation.set(Math.atan2(front - rear, CAR.front + CAR.rear), -psi, 0);
+    this.group.updateMatrixWorld();
+    this.beam.position.set(0, 0.7, -2.1).applyMatrix4(this.group.matrixWorld);
+    this.beam.target.position.set(0, 0.5, -20).applyMatrix4(this.group.matrixWorld);
+    // 앞에 있을 때만 비춰요. 뒤에서 비추면 내 차를 뚫고 계기판까지 밝아지고 거울이 온통 뿌예져요.
+    const lit = mark.s > spot.s ? shown : 0;
+    this.beam.intensity = POWER * lit;
+    this.haze.material.color.copy(BEAM).multiplyScalar(0.16 * lit * (1 - p.tunnel));
     const pace = findPull(this.trace, time);
     // 앞차는 내가 멈추면 같이 멈춰요.
     const v = this.isGuide && speed < 1 ? 0 : pace.speed, settle = Math.min(1, dt * 5);
@@ -108,6 +129,8 @@ export class Rival {
     this.brake += (Number(isSlowing) - this.brake) * Math.min(1, dt * 14);
     this.red.color.copy(TAIL).multiplyScalar(lerp(0.3, 3, this.brake));
     this.glow.color.copy(GLOW).multiplyScalar(this.brake * shown);
+    this.pool.material.color.copy(GLOW).multiplyScalar(2 * this.brake * shown);
+    this.pool.visible = this.brake > 0.02;
     for (const halo of this.halos) {
       halo.visible = this.brake > 0.02;
       halo.scale.setScalar(0.8 + gap * 0.03);
