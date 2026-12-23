@@ -16,6 +16,7 @@ export class Terrain {
   constructor(radius: number) {
     this.radius = radius;
     this.material = createSlope();
+    this.group.matrixAutoUpdate = false;
   }
 
   /** 다른 길로 갈아타요. 질감은 그대로 써요. */
@@ -76,6 +77,7 @@ export class Terrain {
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.material);
     mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
     this.tiles.set(`${ix},${iz}`, mesh);
     this.group.add(mesh);
   }

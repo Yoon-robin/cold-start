@@ -2,7 +2,8 @@
 //   node tools/look.mjs film 이름 '준비 코드' '(t, drive) => ({ steer, throttle, brake })' [간격 0.1] [장수 8] [크기 pc]   이어지는 장면
 //   node tools/look.mjs screens 이름        메뉴·주행·멈춤·결과를 PC·세로·가로로
 //   node tools/look.mjs places 이름 '[{"s":470}, {"s":2300,"view":"hood"}]' [크기 pc] [길 번호]
-//   node tools/look.mjs pace [phone|pc] [cabin|hood]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
+//   node tools/look.mjs pace [phone|calm|pc] [cabin|hood]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
+//                                           calm은 휴대폰 크기 그대로 CPU만 안 늦춰요. 늦추는 흉내는 한 장의 셈을 두 배쯤 부풀리니, 옛 판과 견줄 때 써요
 //   node tools/look.mjs walk 이름           사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로로. 개발 서버에서만
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
 //   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
@@ -86,8 +87,8 @@ const jobs = {
     }));
   },
   async pace(kind = 'phone', view = 'cabin') {
-    const isPhone = kind === 'phone';
-    const slow = isPhone ? 4 : 1;
+    const isPhone = kind !== 'pc';
+    const slow = kind === 'phone' ? 4 : 1;
     console.log(kind, await visit({ size: isPhone ? 'tall' : 'pc', quality: isPhone ? 'low' : 'high' }, async ({ call, run, on }) => {
       await call('Emulation.setDeviceMetricsOverride', isPhone ? { width: 393, height: 740, deviceScaleFactor: 3, mobile: true } : { width: 1904, height: 1022, deviceScaleFactor: 1, mobile: false });
       await run(PAD); await run(BOT);

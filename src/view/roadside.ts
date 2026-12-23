@@ -86,6 +86,7 @@ export class Roadside {
 
   constructor(ahead: number) {
     this.ahead = ahead;
+    this.group.matrixAutoUpdate = false;
     const shared = { vertexColors: true, side: THREE.DoubleSide };
     const wear = weathering();
     const metal = new THREE.MeshStandardMaterial({ ...shared, map: wear, metalness: 0.28, roughness: 0.51 });
@@ -157,6 +158,8 @@ export class Roadside {
     this.pieces.set(i, piece);
     yield;
     this.dress(piece, from);
+    // 한 번 놓으면 움직이지 않으니 자리를 다시 셈하지 않게 해요.
+    piece.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
   }
 
   private dress(group: THREE.Group, from: number) {

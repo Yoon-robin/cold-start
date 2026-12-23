@@ -86,6 +86,9 @@ const CLOSING = 500;
 /** 잡은 드리프트를 이만큼(초) 보여 주고, 이보다 짧은 것(m)은 말하지 않아요. */
 const CATCH_TIME = 1.8, SHORT = 10;
 
+/** 글은 1초에 서른 번쯤만 고쳐요(초). 글이 바뀌는 장마다 브라우저가 화면의 자리를 다시 셈해요. */
+const REST = 0.03;
+
 export class Hud {
   private readonly root = get('hud');
   private readonly time = get('time');
@@ -108,6 +111,8 @@ export class Hud {
   private deltaUntil = 0;
   private hasPassedBest = false;
   private stuck = 0;
+  /** 글을 마지막으로 고친 뒤 지난 시간. 새 판에서는 바로 고쳐요. */
+  private waited = REST;
   private isNew = false;
   /** 마지막으로 본 잡은 드리프트, 이번 판에서 가장 길었던 것, 그것이 이 길의 새 기록인지 */
   private caught: Catch | null = null;
@@ -121,6 +126,7 @@ export class Hud {
   reset(): void {
     this.splits = this.stuck = this.deltaUntil = this.longest = 0;
     this.caught = null;
+    this.waited = REST;
     this.coach.restart();
     this.hasPassedBest = false;
     this.delta.hidden = true;
@@ -130,6 +136,10 @@ export class Hud {
 
   /** goal은 "정상"에서 다음에 넘을 목표예요. 아직 기록이 없으면 그 목표와 견줘요. */
   update(drive: Drive, best: Best, goal: Goal | undefined, dt: number): void {
+    this.waited += dt;
+    if (this.waited < REST) return;
+    const passed = this.waited;
+    this.waited = 0;
     const { car, mode } = drive;
     const v = drive.speed;
     write(this.time, formatTime(drive.time));
@@ -195,7 +205,7 @@ export class Hud {
     }
     if (drive.time > this.deltaUntil) this.delta.hidden = true;
 
-    this.stuck = drive.started && v < 0.8 ? this.stuck + dt : 0;
+    this.stuck = drive.started && v < 0.8 ? this.stuck + passed : 0;
     const { classList } = document.documentElement;
     const [go, back, again, slow] = classList.contains('pad') ? ['RT를 당기면', 'LT를 당기고 있으면 후진 · X는 처음부터', 'X를 누르면', 'LT를 당겨']
       : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '오른쪽 위 멈춤 단추에서', '브레이크를 밟아'] : ['W 또는 ↑ 를 누르면', 'S를 누르고 있으면 후진 · R은 처음부터', 'R을 누르면', 'S를 눌러'];

@@ -99,6 +99,8 @@ export class World {
     this.renderer.shadowMap.autoUpdate = false;
     this.scene.background = this.fog.color;
     this.scene.fog = this.fog;
+    // 자리 셈은 그리기 전에 한 번만 해요. 맡겨 두면 거울과 본 장면을 그릴 때마다 다시 해요.
+    this.scene.matrixAutoUpdate = this.scene.matrixWorldAutoUpdate = false;
     this.cabin = new Cabin(this.rearTarget.texture);
     this.body.add(this.cabin.group);
     this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, 190, 0.66, 0.3, 1.45);
@@ -242,7 +244,6 @@ export class World {
     });
     this.tail.intensity = 8 + 36 * car.brake;
 
-    this.body.updateMatrixWorld(true);
     const eye = this.camera.getWorldPosition(new THREE.Vector3());
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     // 따라잡히면 앞질러 지나가며 앞을 덮어요.
@@ -266,6 +267,7 @@ export class World {
       gust: { x: car.ay, z: -car.ax }, wetness: (0.45 + storm * 0.4) * (1 - tunnel),
     }, dt);
 
+    this.scene.updateMatrixWorld();
     this.renderer.shadowMap.needsUpdate = true;
     if (this.view === 'cabin' && this.frame % this.preset.mirrorEvery === 0) this.renderRear();
     this.post.render(dt, this.fade, this.findIce(), this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
@@ -350,7 +352,7 @@ export class World {
     }
     this.body.position.set(car.x, b.y, car.z);
     this.body.rotation.set(b.pitch, -car.psi, b.roll);
-    this.body.updateMatrixWorld(true);
+    this.body.updateWorldMatrix(false, false);
   }
 
   private moveCamera(dt: number, speed: number): void {

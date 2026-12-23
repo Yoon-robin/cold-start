@@ -372,6 +372,7 @@ export class Trees {
       mesh.castShadow = level === 'near';
       mesh.receiveShadow = level !== 'far';
       mesh.count = 0;
+      mesh.matrixAutoUpdate = false;
       mesh.setColorAt(0, new THREE.Color());
       mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
