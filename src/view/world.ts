@@ -22,8 +22,8 @@ import { Wreck } from './wreck.ts';
 
 export type View = 'cabin' | 'hood';
 export type Quality = 'low' | 'high';
-/** 전조등의 세기 */
-const BEAM = 680;
+/** 전조등의 세기와, 길가의 카메라를 똑바로 마주 볼 때 남기는 만큼 */
+const BEAM = 680, FACED = 0.14;
 /** 다시 보기를 되감는 가장 짧은 간격(초) */
 const SHORTEST = 6;
 const FOG = new THREE.Color(0.0105, 0.0165, 0.0255);
@@ -310,7 +310,9 @@ export class World {
     const carInverse = this.body.matrixWorld.clone().invert();
     this.roadside.setCar(carInverse);
     const beam = this.beam(dt);
-    this.headlight.intensity = BEAM * beam;
+    // 길가의 카메라가 전조등을 마주 보면 젖은 길에 되비친 빛이 번져 차를 하얗게 덮어요. 카메라가 노출을 줄이듯 덜어요.
+    const facing = this.replay ? smoothstep(0, 0.8, ((eye.x - car.x) * s - (eye.z - car.z) * c) / Math.hypot(eye.x - car.x, eye.z - car.z)) : 0;
+    this.headlight.intensity = BEAM * beam * lerp(1, FACED, facing);
     this.snowfall.light.uBeam.value = beam;
     this.burst.update(dt, eye);
     this.snowfall.update(dt, eye, carInverse, velocity,

@@ -17,6 +17,8 @@ export interface Settings {
 }
 /** trace는 sprint 기록을 세울 때 달린 자취. 없으면 비어 있어요. reach는 "정상"을 아직 완주하지 못한 길에서 가장 멀리 간 거리(m), slide는 이 길에서 잡은 가장 긴 드리프트(m) */
 export interface Best { sprint: number[] | null; endless: number; reach: number; slide: number; trace: number[] }
+/** 자취만 뺀, 한자리에 모아 두는 기록 */
+type Score = Omit<Best, 'trace'>;
 
 const SETTINGS = 'cold-start.settings', RECORDS = 'cold-start.records';
 /** 자취는 길마다 10 KB쯤이라 따로 둬요. 기록을 읽을 때마다 모든 길의 자취를 풀지 않게요. */
@@ -26,13 +28,13 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 /** 저장소가 막혔거나 꽉 찼을 때, 적어도 이 창을 닫을 때까지는 기억해요. */
 const unsaved = new Map<string, Record<string, unknown>>();
+/** 기록은 다른 탭도 고쳐서, 못 남긴 길만 따로 기억했다가 저장소의 것과 길마다 합쳐요. */
+const unsavedScores = new Map<number, Score>();
 
 /** 이 창을 닫으면 사라질 기록이 있으면 true */
-export const hasUnsavedRecords = () => unsaved.has(RECORDS);
+export const hasUnsavedRecords = () => unsavedScores.size > 0;
 
-function load(key: string): Record<string, unknown> {
-  const kept = unsaved.get(key);
-  if (kept) return kept;
+function read(key: string): Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
     return isObject(value) ? value : {};
@@ -42,14 +44,20 @@ function load(key: string): Record<string, unknown> {
   }
 }
 
-function save(key: string, value: Record<string, unknown>): void {
+/** 저장했으면 true */
+function write(key: string, value: Record<string, unknown>): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
-    unsaved.delete(key);
+    return true;
   } catch (error) {
     console.warn(`${key}을(를) 저장하지 못했어요`, error);
-    unsaved.set(key, value);
+    return false;
   }
+}
+
+const load = (key: string) => unsaved.get(key) ?? read(key);
+function save(key: string, value: Record<string, unknown>): void {
+  if (write(key, value)) unsaved.delete(key); else unsaved.set(key, value);
 }
 
 export function loadSettings(): Settings {
@@ -70,29 +78,47 @@ export function loadSettings(): Settings {
   };
 }
 
-export const saveSettings = (settings: Settings) => save(SETTINGS, { ...settings });
+export function saveSettings(settings: Settings): void { save(SETTINGS, { ...settings }); }
 
-export function loadBest(code: number): Best {
-  const best = load(RECORDS)[code];
-  if (!isObject(best)) return { sprint: null, endless: 0, reach: 0, slide: 0, trace: [] };
-  const { sprint, endless, reach, slide } = best;
+function parseScore(value: unknown): Score {
+  if (!isObject(value)) return { sprint: null, endless: 0, reach: 0, slide: 0 };
+  const { sprint, endless, reach, slide } = value;
   const distance = (v: unknown) => (typeof v === 'number' && v > 0 ? v : 0);
   const isValid = Array.isArray(sprint) && sprint.length === SPRINT / SPLIT && sprint.every((t) => typeof t === 'number' && t > 0);
-  return { sprint: isValid ? (sprint as number[]) : null, endless: distance(endless), reach: distance(reach), slide: distance(slide), trace: isValid ? loadTrace(code, sprint as number[]) : [] };
+  return { sprint: isValid ? (sprint as number[]) : null, endless: distance(endless), reach: distance(reach), slide: distance(slide) };
+}
+
+const timeOf = (sprint: readonly number[]) => sprint[sprint.length - 1];
+
+/** 같은 길의 두 기록에서 나은 것만 골라요. */
+function combine(a: Score, b: Score): Score {
+  const sprint = !a.sprint || (b.sprint && timeOf(b.sprint) < timeOf(a.sprint)) ? b.sprint : a.sprint;
+  return { sprint, endless: Math.max(a.endless, b.endless), reach: sprint ? 0 : Math.max(a.reach, b.reach), slide: Math.max(a.slide, b.slide) };
+}
+
+export function loadBest(code: number): Best {
+  const stored = parseScore(read(RECORDS)[code]), lost = unsavedScores.get(code), score = lost ? combine(stored, lost) : stored;
+  return { ...score, trace: score.sprint ? loadTrace(code, timeOf(score.sprint)) : [] };
 }
 
 /** 기록과 시간이 맞지 않는 자취(하나만 저장된 경우)는 쓰지 않아요. */
-function loadTrace(code: number, sprint: number[]): number[] {
-  const { marks } = load(traceKey(code));
+function loadTrace(code: number, sprint: number): number[] {
+  const { marks, time } = load(traceKey(code));
   if (!Array.isArray(marks) || !marks.every(Number.isFinite)) return [];
-  return Math.abs((marks.length / 3) * TRACE_STEP - sprint[sprint.length - 1]) < 1 ? marks : [];
+  // 예전에 남긴 자취에는 시간이 없어서 길이만 봐요.
+  return Math.abs((marks.length / 3) * TRACE_STEP - sprint) < 1 && (time === undefined || time === sprint) ? marks : [];
 }
 
 /** 아직 어느 길에서도 기록을 남기지 않았으면 true */
-export const isNewcomer = () => !Object.values(load(RECORDS)).some((best) => isObject(best) && (best.sprint || best.endless));
+export const isNewcomer = () => ![...Object.values(read(RECORDS)), ...unsavedScores.values()].some((best) => isObject(best) && (best.sprint || best.endless));
 
 /** 자취만 빼고 기록을 고쳐 저장해요. */
-function saveBest(code: number, { trace: _, ...best }: Best): void { save(RECORDS, { ...load(RECORDS), [code]: best }); }
+function saveBest(code: number, { trace: _, ...best }: Best): void {
+  const records = read(RECORDS);
+  unsavedScores.set(code, best);
+  for (const [road, score] of unsavedScores) records[road] = combine(parseScore(records[road]), score);
+  if (write(RECORDS, records)) unsavedScores.clear();
+}
 
 /** 이 길에서 잡은 가장 긴 드리프트면 남겨요. */
 export function saveSlide(code: number, slide: number): void {
@@ -109,9 +135,9 @@ export function saveReach(code: number, distance: number): void {
 /** 더 나은 기록이면 저장하고 true */
 export function saveResult(code: number, mode: Exclude<Mode, 'free'>, splits: readonly number[], distance: number, trace: readonly number[] = []): boolean {
   const best = loadBest(code);
-  const isBetter = mode === 'sprint' ? !best.sprint || splits[splits.length - 1] < best.sprint[best.sprint.length - 1] : distance > best.endless;
+  const isBetter = mode === 'sprint' ? !best.sprint || timeOf(splits) < timeOf(best.sprint) : distance > best.endless;
   if (!isBetter) return false;
-  if (mode === 'sprint') save(traceKey(code), { marks: trace });
+  if (mode === 'sprint') save(traceKey(code), { marks: trace, time: timeOf(splits) });
   saveBest(code, mode === 'sprint' ? { ...best, sprint: [...splits], reach: 0 } : { ...best, endless: distance });
   return true;
 }

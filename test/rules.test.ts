@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive, gazeAlong, steerAlong } from '../src/sim/drive.ts';
-import { Caller, findNext, paceOf, wasTooFast } from '../src/sim/notes.ts';
+import { Caller, findNext, isCornerOf, paceOf, wasTooFast } from '../src/sim/notes.ts';
 import type { Note, Road } from '../src/sim/road.ts';
 import { botInput } from './bot.ts';
 import { placeAt } from './place.ts';
@@ -226,4 +226,20 @@ test('눈보라에 덮인 뒤에 굴러간 거리는 기록에도 결과에도 �
   for (let i = 0; i < 60; i++) drive.step(COAST, TICK);
   assert.ok(drive.spot.s > s + 0.5, '차는 더 움직여요');
   assert.equal(drive.distance, distance);
+});
+
+test('뒤로 물러나도 가장 멀리 간 거리가 남는다', () => {
+  const drive = new Drive('endless', new Course(42));
+  for (let i = 0; i < 300; i++) drive.step({ steer: 0, throttle: 1, brake: 0 }, 1 / 60);
+  const far = drive.distance;
+  assert.ok(far > 40);
+  for (let i = 0; i < 3000 && !drive.outcome; i++) drive.step({ steer: 0, throttle: 0, brake: 1 }, 1 / 60);
+  assert.ok(drive.outcome && drive.spot.s < far - 20, `${drive.spot.s}`);
+  assert.ok(drive.distance >= far);
+});
+
+test('뒤로 물러나 이미 되돌아온 굽이에는 사고의 탓을 돌리지 않는다', () => {
+  const corner = new Course(42).road.notes.filter((note) => note.kind === 'corner')[1];
+  const entry = { corner, speed: 40 };
+  assert.deepEqual([corner.s - 5, corner.s + 5, corner.end + 30, corner.end + 90].map((s) => isCornerOf(entry, s)), [false, true, true, false]);
 });

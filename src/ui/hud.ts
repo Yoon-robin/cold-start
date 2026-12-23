@@ -36,7 +36,7 @@ export function describeGap(seconds: number, rival: string) {
 
 /** "끝까지"의 결과 한 줄: 최고 기록과 얼마나 차이 나는지 [이름, 값] */
 export function describeReach(distance: number, before: number): [string, string] {
-  if (!before) return ['최고 기록', '이번에 새로 썼어요'];
+  if (!before) return ['최고 기록', distance ? '이번에 새로 썼어요' : '아직 없어요'];
   const isBest = distance > before;
   return [`${isBest ? '이전' : '최고'} 기록 ${formatDistance(before)}`, `${formatDistance(Math.ceil(Math.abs(distance - before)))} ${isBest ? '더 갔어요' : '모자라요'}`];
 }

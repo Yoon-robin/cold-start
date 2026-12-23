@@ -37,6 +37,7 @@ test('목표는 다섯이라 어느 목표와 견주는지 말한다', () => {
 
 test('"끝까지"의 결과는 최고 기록까지 얼마나 모자랐는지, 얼마나 더 갔는지 말한다', () => {
   assert.deepEqual(describeReach(4000, 0), ['최고 기록', '이번에 새로 썼어요']);
+  assert.deepEqual(describeReach(0, 0), ['최고 기록', '아직 없어요']);
   assert.deepEqual(describeReach(6550.4, 6670), ['최고 기록 6.67 km', '120 m 모자라요']);
   assert.deepEqual(describeReach(6670.2, 6670), ['이전 기록 6.67 km', '1 m 더 갔어요']);
 });

@@ -43,8 +43,8 @@ export function isTooFast(note: Note, gap: number, speed: number): boolean {
 /** 굽이에 들어선 순간의 빠르기(m/s) */
 export interface Entry { corner: Corner; speed: number }
 
-/** s(m)에서 난 사고가 그 굽이에서 난 것인지. 굽이를 나오고 얼마 안 가서 밀려난 것도 그 굽이 탓이에요. */
-export const isCornerOf = ({ corner }: Entry, s: number): boolean => s < corner.end + 60;
+/** s(m)에서 난 사고가 그 굽이에서 난 것인지. 굽이를 나오고 얼마 안 가서 밀려난 것도 그 굽이 탓이에요. 뒤로 물러나 되돌아온 굽이는 아니에요. */
+export const isCornerOf = ({ corner }: Entry, s: number): boolean => s >= corner.s && s < corner.end + 60;
 
 /** 그 굽이에 너무 빨리 들어간 탓인지 */
 export const wasTooFast = (entry: Entry, s: number): boolean => entry.speed * 3.6 > paceOf(entry.corner) * 1.1 && isCornerOf(entry, s);

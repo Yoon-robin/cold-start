@@ -69,3 +69,28 @@ test('가장 긴 드리프트는 길마다 따로 남고, 다른 기록을 새�
   assert.deepEqual([loadBest(1).slide, loadBest(1).endless, loadBest(1).sprint!.at(-1)], [40, 5000, 179]);
   assert.deepEqual([loadBest(2).slide, loadBest(2).reach], [60, 1200]);
 });
+
+test('꽉 차서 못 남긴 기록을 다시 저장할 때, 그사이 다른 탭에서 세운 더 나은 기록을 덮지 않는다', () => {
+  saveResult(1, 'endless', [], 500);
+  isFull = true;
+  saveResult(2, 'endless', [], 600);
+  isFull = false;
+  kept.set('cold-start.records', JSON.stringify({ 1: { sprint: null, endless: 9000 }, 2: { sprint: splits, endless: 400, slide: 30 } }));
+  assert.deepEqual([loadBest(1).endless, loadBest(2).endless, loadBest(2).sprint, loadBest(2).slide], [9000, 600, splits, 30]);
+  saveResult(3, 'endless', [], 700);
+  const stored = JSON.parse(kept.get('cold-start.records')!);
+  assert.deepEqual([stored[1].endless, stored[2].endless, stored[2].sprint, stored[3].endless], [9000, 600, splits, 700]);
+});
+
+test('자취만 저장하지 못하면, 시간이 비슷해도 지난 기록의 자취를 붙이지 않는다', async () => {
+  const ride = (time: number) => Array.from({ length: Math.ceil(time / 0.25) * 3 }, (_, i) => i);
+  saveResult(1, 'sprint', splits, 3000, ride(180));
+  assert.equal(loadBest(1).trace.length, 2160);
+  const { setItem } = localStorage;
+  localStorage.setItem = (key, value) => { if (key.includes('trace')) throw new Error('꽉 찼어요'); setItem(key, value); };
+  saveResult(1, 'sprint', [30, 60, 90, 120, 150, 179.6], 3000, ride(179.6));
+  localStorage.setItem = setItem;
+  // 새로 연 창
+  const again = await import(`../src/ui/store.ts?${'again'}`) as typeof import('../src/ui/store.ts');
+  assert.deepEqual([again.loadBest(1).sprint!.at(-1), again.loadBest(1).trace.length], [179.6, 0]);
+});

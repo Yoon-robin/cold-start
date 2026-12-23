@@ -41,6 +41,8 @@ export class Input {
   /** 화면을 끌어 둘러보는 각(rad). 놓으면 앞을 봐요. */
   readonly glance = { x: 0, y: 0 };
   private readonly held = new Set<string>();
+  /** 메뉴를 옮기는 데 쓴 ↑↓. 누른 채 출발해도 페달이 되지 않게, 뗄 때까지 기억해요. */
+  private readonly spent = new Set<string>();
   private readonly padHeld = new Set<number>();
   private isStickLook = false;
   private rumbledAt = -Infinity;
@@ -67,13 +69,16 @@ export class Input {
       const isMove = e.code === 'ArrowUp' || e.code === 'ArrowDown';
       if (KEYS[e.code]) {
         if (isControl && !isMove) return;
-        this.held.add(e.code);
+        if (!e.repeat) this.spent.delete(e.code);
+        if (!this.spent.has(e.code)) this.held.add(e.code);
         e.preventDefault();
       }
       const action = ACTIONS[e.code];
       if (!action || (isControl && !isMove && action !== 'pause' && action !== 'mute') || e.repeat || (action === 'confirm' && e.target instanceof HTMLButtonElement)) return;
       // Esc로 창을 열자마자 브라우저가 같은 Esc로 닫지 않게 해요.
-      if (this.onAction(action)) e.preventDefault();
+      if (!this.onAction(action)) return;
+      e.preventDefault();
+      if (isMove) { this.held.delete(e.code); this.spent.add(e.code); }
     });
     addEventListener('keyup', (e) => this.held.delete(e.code));
     this.follow(touch);
@@ -125,7 +130,11 @@ export class Input {
   /** 게임패드 단추는 사건으로 오지 않아서 화면을 그릴 때마다 물어봐요. 멈춘 동안에도 불러야 해요. */
   pollPad(): void {
     const pad = findPad();
-    if (!pad) return;
+    if (!pad) {
+      // 스틱을 민 채 연결이 끊기면 고개가 옆을 본 채로 남아요.
+      if (this.isStickLook) { this.isStickLook = false; this.glance.x = this.glance.y = 0; }
+      return this.padHeld.clear();
+    }
     if (pad.buttons.some((b) => b.pressed)) guideFor('pad');
     const [x, y] = [pad.axes[2], pad.axes[3]];
     if (Math.hypot(x, y) > 0.2) { this.isStickLook = true; this.glance.x = -x * GLANCE; this.glance.y = -y * 0.5; }

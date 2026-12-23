@@ -133,8 +133,8 @@ export class Drive {
   private front = -CHASE.lead;
   /** 눈둑에 뒤를 기댄 정도 0..1. 오른쪽 뒤가 닿으면 +, 왼쪽 뒤면 - */
   lean = 0;
-  /** 끝나지 않은 채로 마지막에 있던 자리(길을 따라 잰 m) */
-  private end = 0;
+  /** 간 거리(m): 가장 멀리 간 자리. 뒤로 물러나도 줄지 않고, 끝난 뒤에 미끄러져 간 것은 넣지 않아요. */
+  distance = 0;
   /** 길 밖에 멈춰 서 있은 시간(초) */
   private sunk = 0;
   /** 마지막으로 밟은 봉. 지나가는 동안 한 번만 세려고요. */
@@ -151,6 +151,7 @@ export class Drive {
     this.practice = practice;
     this.car = createCarOn(this.road, from);
     this.spot = this.road.locate(this.car.x, this.car.z, (from - START) / STEP);
+    this.distance = Math.max(0, this.spot.s);
   }
 
   /** 기록과 상관없이 그 굽이 앞에서 출발해 그 굽이만 돌아요. */
@@ -166,8 +167,6 @@ export class Drive {
   get load(): number { return Math.max(this.car.throttle * (this.car.shift > 0 ? 0.15 : 1), this.flare); }
   /** 눈보라에 따라잡혀 덮였는지 */
   get isBuried(): boolean { return this.outcome?.kind === 'crash' && this.outcome.cause === 'storm'; }
-  /** 간 거리(m). 끝난 뒤에 미끄러져 간 것은 넣지 않아요. */
-  get distance(): number { return Math.max(0, this.outcome ? this.end : this.spot.s); }
   get speed(): number { return Math.hypot(this.car.vx, this.car.vy); }
   /** 가는 쪽과 차가 보는 쪽이 벌어진 각(rad). 아주 느릴 때는 0 */
   get slideAngle(): number { return this.car.vx > 4 ? Math.abs(Math.atan2(this.car.vy, this.car.vx)) : 0; }
@@ -192,7 +191,7 @@ export class Drive {
     const dt = elapsed / count;
     for (let i = 0; i < count && !this.outcome; i++) this.advance(input, dt);
     this.topSpeed = Math.max(this.topSpeed, this.speed);
-    this.end = this.spot.s;
+    this.distance = Math.max(this.distance, this.spot.s);
   }
 
   private warm(elapsed: number): void {
@@ -204,8 +203,8 @@ export class Drive {
 
   /** 지금 모습만 베낀 주행. 이 차가 더 움직여도 그대로예요. 길과 셈은 함께 써요. */
   copy(): Drive {
-    const { front, lean, time, started, outcome, crank, flare } = this;
-    return Object.assign(Object.create(this) as Drive, { car: { ...this.car }, spot: { ...this.spot }, front, lean, time, started, outcome, crank, flare });
+    const { front, distance, lean, time, started, outcome, crank, flare } = this;
+    return Object.assign(Object.create(this) as Drive, { car: { ...this.car }, spot: { ...this.spot }, front, distance, lean, time, started, outcome, crank, flare });
   }
 
   height(x: number, z: number): number {

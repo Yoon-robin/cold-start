@@ -58,3 +58,12 @@ test('떨림은 마지막으로 쓴 것이 패드일 때만, 띄엄띄엄 부탁
   pad.vibrationActuator = undefined;
   input.rumble({ heavy: 1, light: 1 }, 2000);
 });
+
+test('둘러보던 패드의 연결이 끊기면 다시 앞을 본다', () => {
+  pad.axes[2] = 1;
+  input.pollPad();
+  assert.ok(input.glance.x < -1);
+  pad.connected = false;
+  input.pollPad();
+  assert.deepEqual({ ...input.glance }, { x: 0, y: 0 });
+});

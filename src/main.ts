@@ -404,7 +404,7 @@ function paintBends(): void {
   box.hidden = !isStopped && !isCompared;
   if (box.hidden) return;
   box.querySelector('small')!.textContent = !isCompared ? '' : target!.name === '기록' ? '내 최고 기록보다' : `${nameTarget(target!)}보다`;
-  box.querySelector('svg')!.innerHTML = drawMap(course.road, { distance: drive.distance, bends, worst, finest, isStopped });
+  box.querySelector('svg')!.innerHTML = drawMap(course.road, { distance: Math.max(0, drive.spot.s), bends, worst, finest, isStopped });
   const tell = (name: string, title: string, bend?: Bend) => {
     if (!bend) return [];
     const item = document.createElement('p');

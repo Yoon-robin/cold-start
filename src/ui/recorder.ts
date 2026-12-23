@@ -19,9 +19,10 @@ export class Recorder {
   start(sound: MediaStream): void {
     const stream = this.canvas.captureStream(30);
     for (const track of sound.getAudioTracks()) stream.addTrack(track);
-    this.chunks = [];
+    // 앞 녹화의 마지막 조각은 다음 녹화가 시작된 뒤에 올 수도 있어서, 녹화마다 따로 모아요.
+    const chunks: Blob[] = this.chunks = [];
     this.recorder = new MediaRecorder(stream, { mimeType: Recorder.type, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 192_000 });
-    this.recorder.ondataavailable = ({ data }) => { if (data.size) this.chunks.push(data); };
+    this.recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
     this.recorder.start(1000);
   }
 
@@ -48,14 +49,14 @@ export class Recorder {
 
   /** 녹화를 끝내고 영상 파일을 돌려줘요. */
   stop(): Promise<File> {
-    const { recorder } = this;
+    const { recorder, chunks } = this;
     if (!recorder) return Promise.reject(new Error('녹화하고 있지 않아요'));
     this.recorder = null;
+    this.chunks = [];
     return new Promise((done) => {
       recorder.onstop = () => {
         const type = recorder.mimeType.split(';')[0];
-        done(new File(this.chunks, `cold-start-${new Date().toLocaleString('sv').replace(/\D/g, '').slice(2)}.${type.endsWith('mp4') ? 'mp4' : 'webm'}`, { type }));
-        this.chunks = [];
+        done(new File(chunks, `cold-start-${new Date().toLocaleString('sv').replace(/\D/g, '').slice(2)}.${type.endsWith('mp4') ? 'mp4' : 'webm'}`, { type }));
       };
       recorder.stop();
       // 소리 줄기는 게임이 계속 쓰니 그림 줄기만 닫아요.
