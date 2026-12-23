@@ -39,7 +39,7 @@ h1, .title, #code, .way .km, .way small, #time, #far, #lead, #delta, .gap, .pace
 .way::before, .note::before, .go::before, #toast::before, #hint::before, #lead.near::before, #delta::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 3px; background: var(--face, var(--snow)); transform: skewX(var(--lean)); }
 
 /* 색에 뜻이 있는 곳(고른 길, 지금 브레이크, 회전계)은 윈도우 고대비 모드에서도 색을 지켜요. 이미 밝고 어두운 차이가 커요. */
-#hud, .way, .go, #bends svg, #steps { forced-color-adjust: none; }
+#hud, .way, .go, #bends svg, #steps, #week { forced-color-adjust: none; }
 
 /* 메뉴: 위에 제목, 아래에 고를 것. 가운데는 창밖이 보이게 비워요. */
 #menu { position: fixed; inset: 0; overflow: auto; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 1.25rem; padding: max(var(--pad), env(safe-area-inset-top)) max(clamp(1.25rem, 5vw, 4.75rem), var(--right)) max(var(--pad), env(safe-area-inset-bottom)) max(clamp(1.25rem, 5vw, 4.75rem), var(--left)); }
@@ -55,6 +55,15 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 21vh), 11.875rem); line-height: 
 .way .to { font-size: 1.9375rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; transform: skewX(var(--lean)); transform-origin: left bottom; justify-self: start; }
 .way .km { font-size: 1.5625rem; }
 .way:has(.pips:not([hidden])) { grid-template-columns: auto 1fr auto; } .pips { display: flex; gap: .1875rem; align-self: center; } .pips i { width: .6875rem; height: .75rem; border-radius: 1px; transform: skewX(var(--lean)); box-shadow: inset 0 0 0 1.5px currentColor; opacity: .55; } .pips .had { background: currentColor; opacity: 1; }
+/* 지난 7일의 길이 들어온 만큼 제목이 자리를 내줘요. */
+#menu:has(#week:not([hidden])) h1 { font-size: clamp(4rem, min(26vw, 17.5vh), 11.875rem); }
+/* 지난 7일의 길. 칸은 아래 "정상" 단추의 목표 칸과 같은 모양이에요. */
+#week { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(7, 1fr); }
+#week::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 3px; background: #0d1a2ed9; transform: skewX(var(--lean)); }
+#week button { position: relative; isolation: isolate; min-height: 2.75rem; display: grid; justify-items: center; align-content: center; gap: .375rem; font-size: .9062rem; font-weight: 700; line-height: 1; color: #c9d5e0; }
+#week button::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 3px; transform: skewX(var(--lean)); transition: background .12s; }
+#week button:hover::before { background: #ffffff1f; } #week [aria-current=true] { color: var(--night); } #week [aria-current=true]::before, #week [aria-current=true]:hover::before { background: var(--snow); }
+#week .pips { gap: .125rem; } #week .pips i { width: .375rem; height: .5rem; box-shadow: inset 0 0 0 1px currentColor; } #week .full .had { background: var(--lamp); box-shadow: none; }
 .way small { grid-column: 1 / -1; font-size: .9062rem; font-weight: 600; color: #c9d5e0; }
 .way.slim { padding-block: .625rem .5625rem; } .way.slim .to { font-size: 1.1875rem; } .way.slim small { grid-column: auto; }
 .way::before { transition: background .12s; }
@@ -231,10 +240,16 @@ dialog .keys { margin-top: 1.125rem; color: var(--slate); } dialog kbd { backgro
 /* 태블릿을 세운 화면에서는 속도계가 안내 글 높이까지 올라와요. */
 @media (min-width: 47.5em) and (orientation: portrait) { #hint { bottom: 30%; } }
 /* 바탕 글씨를 키우면 세로 휴대폰의 키도 35em보다 작아져서, 눕힌 화면인지도 봐요. */
+/* 노트북처럼 낮은 화면에서는 제목을 한 줄로 펴고 단추를 나란히 놓아야 메뉴가 다 들어가요. */
+@media (max-height: 50em) and (orientation: landscape) {
+  h1 br { display: none; } #menu:has(#week:not([hidden])) h1 { font-size: clamp(4rem, 15vh, 11.875rem); }
+  .choose { display: grid; grid-template-columns: 1fr 1fr; column-gap: .25rem; } .choose > :not(.way + .way) { grid-column: 1 / -1; } .way + .way { padding-inline: 1.125rem .75rem; } .way.slim small { grid-column: 1 / -1; }
+  .way.slim { padding-block: .9375rem .875rem; align-content: space-between; } .way.slim .to { font-size: 1.5rem; }
+}
 @media (max-height: 35em) and (orientation: landscape) {
-  #menu { gap: .5rem; } h1, .title { font-size: min(21vh, 5.25rem); } .road { display: none; }
+  #menu { gap: .5rem; } h1, .title { font-size: min(21vh, 5.25rem); } #menu:has(#week:not([hidden])) h1 { font-size: min(18vh, 4.5rem); } .road { display: none; }
   /* 길 셋을 쌓으면 키를 넘어서, 정상 아래에 둘을 나란히 놓아요. */
-  .choose { width: min(31rem, 100%); display: grid; grid-template-columns: 1fr 1fr; column-gap: .25rem; } .choose > :not(.way + .way) { grid-column: 1 / -1; } .way + .way { padding-inline: 1.125rem .75rem; } .way.slim small { grid-column: 1 / -1; }
+  .choose { width: min(31rem, 100%); } .way.slim { padding-block: .5625rem .5rem; }
   .way { padding: .5625rem 1.375rem .5rem; margin-top: .375rem; } .way .to, .way.slim .to { font-size: 1.5rem; } .way .km { font-size: 1.25rem; } .under { margin-top: .375rem; } .keys { display: none; }
   #touch button { width: 4.375rem; height: 4.25rem; } #touch [data-pedal=gas] { height: 6.125rem; }
   .touch .speed { bottom: auto; top: 11.125rem; } #kmh { font-size: 3.75rem; } #rev { width: 10rem; height: .5625rem; margin-bottom: .625rem; } .touch.driving #toast { left: 50%; right: auto; bottom: 34%; transform: translateX(-50%); max-width: none; }

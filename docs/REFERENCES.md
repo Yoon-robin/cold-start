@@ -27,6 +27,7 @@ robin이 2026-12-23에 "레퍼런스도 더 조사해봐"라고 해서 만들었
 | 사고 뒤 길로 돌아가는 벌 ([WRC 토론](https://steamcommunity.com/app/1849250/discussions/0/596270434462206526), [더트 랠리 설명서](https://www.feralinteractive.com/en/manual/dirtrally/latest/linux/), 검색 요약으로 읽음) | 차를 길 가운데로 돌려놓고 시간을 조금 더해요. WRC에서는 5초쯤이라는 사람도, 더트 랠리에서는 8~13초라는 평도 있어요 | **98차례에 넣음.** 사고가 났을 때만 고를 수 있고 10초를 더해요. 숫자는 얌체 운전자로 재서 정했어요 |
 | 휴대폰의 해상도 저절로 맞추기 ([three.js 토론](https://discourse.threejs.org/t/adaptive-pixel-ratio-on-phones-step-up-only-what-the-device-sustains/96534), 검색 요약으로 읽음) | 내릴 때는 바로, 올릴 때는 천천히. 한 번 튄 것에 오르락내리락하지 않게 쉬는 시간을 둬요. 그림 크기 탓이 아니면 낮춰도 소용없어요 | **99차례에 넣음.** 올리는 것은 새 판을 시작할 때만 해요 |
 | 화면 속 게임패드 ([정리 글](https://pineight.com/mw/page/Virtual_gamepad.xhtml), [엄지용 화면 특허](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/8542196), 검색 요약으로 읽음) | 화면 가운데를 보느라 단추를 못 보고, 가장자리를 손끝으로 느낄 수도 없어 엄지가 흘러가요. 눌리는 자리를 그림보다 넓히면 정확해져요 | **103차례에 넣음.** 단추 둘레의 빈 자리도 가까운 단추로 받아요 |
+| 트랙매니아의 오늘의 트랙 ([안내](https://doc.trackmania.com/play/what-is-totd/), 검색 요약으로 읽음) | 날마다 새 길 하나를 내고, 지난 길을 달력처럼 늘어놓아 받은 메달을 모아 보여 줘요. 다시 오게 만든다는 숫자는 못 찾았어요 | **111차례에 넣음.** 메뉴에 지난 7일의 길과 넘은 목표 |
 | 몬테카를로 랠리의 튀리니 고개 ([더트피시](https://dirtfish.com/?p=128773)) | 마른 길로 시작해 꼭대기는 눈, 내리막은 검은 얼음인 밤 산길 | 우리 배경과 가장 닮은 진짜 경기예요. 길 하나 안에서 날씨가 바뀌는 느낌은 그래픽 차례에 견줘요 |
 
 ## 다음 후보 (쓸모가 큰 순서)

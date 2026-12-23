@@ -4,6 +4,7 @@ import { Sound } from './audio/sound.ts';
 import { Voice } from './audio/voice.ts';
 import type { Controls } from './sim/car.ts';
 import { Course, Drive, PENALTY, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive.ts';
+import { Road } from './sim/road.ts';
 import { buildGoals, buildMatch, buildSteps, chooseTarget, findGoal, gapTo, GUIDE, type Goal, type Target } from './sim/goal.ts';
 import { callCorner, Caller, isCornerOf, nameCorner, paceOf, wasTooFast, type Corner } from './sim/notes.ts';
 import { Tape } from './sim/tape.ts';
@@ -15,6 +16,7 @@ import { drawMap } from './ui/map.ts';
 import { Recorder } from './ui/recorder.ts';
 import { Rumble, STILL } from './ui/rumble.ts';
 import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveResult, saveSettings, saveSlide } from './ui/store.ts';
+import { dayCode, listDays } from './ui/week.ts';
 import type { Room } from './view/shots.ts';
 import { World } from './view/world.ts';
 
@@ -22,14 +24,9 @@ const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getEle
 const COAST: Controls = { steer: 0, throttle: 0, brake: 0 };
 const CAUSE: Record<Cause, string> = { tree: '나무를 들이받았어요', lamp: '가로등을 들이받았어요', rail: '가드레일을 들이받았어요', wall: '터널 벽을 들이받았어요', lost: '길을 벗어났어요', storm: '눈보라에 따라잡혔어요' };
 
-const readLink = () => parseLink(location.hash) ?? { code: todayCode(), time: undefined };
+const readLink = () => parseLink(location.hash) ?? { code: dayCode(new Date()), time: undefined };
 
 type Screen = 'menu' | 'driving' | 'paused' | 'result';
-
-function todayCode(): number {
-  const d = new Date();
-  return (d.getFullYear() % 100) * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
-}
 
 const settings = loadSettings();
 const voice = new Voice();
@@ -92,8 +89,56 @@ function paintMenu(): void {
   get('map').innerHTML = drawMap(course.road);
   get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint.at(-1)!)}, ${next || (goal ? `다음 목표 ${formatGoal(goal)}` : '목표를 모두 넘었어요')}` : next ? `${next}에 도전해요` : `목표 ${formatGoal(goals[0])} 안에 고개를 넘어요`;
   get('pips').hidden = !best.sprint;
-  if (best.sprint) get('pips').replaceChildren(...buildSteps(goals, best.sprint.at(-1)!).map((step) => Object.assign(document.createElement('i'), { className: step })));
+  if (best.sprint) get('pips').replaceChildren(...buildPips(goals, best.sprint.at(-1)!));
   get('bestEndless').textContent = best.endless ? `최고 기록 ${formatDistance(best.endless)}` : '뒤따라오는 눈보라를 피해 달려요';
+  paintWeek();
+}
+
+const buildPips = (goals: readonly Goal[], time: number) => buildSteps(goals, time).map((step) => Object.assign(document.createElement('i'), { className: step }));
+
+/** 다른 날 길의 목표. 길을 한 번 만들어야 알 수 있어서 기억해 둬요. */
+const dayGoals = new Map<number, Goal[]>();
+function goalsOf(code: number): Goal[] {
+  const known = code === course.code ? goals : dayGoals.get(code) ?? buildGoals(new Road(code));
+  dayGoals.set(code, known);
+  return known;
+}
+
+/** 지난 7일의 길에서 넘은 목표. 아직 달린 적 없는 사람에게는 빈칸뿐이라 "오늘의 길" 단추만 보여 줘요. */
+function paintWeek(): void {
+  const isNew = isNewcomer(), week = get('week'), days = listDays(new Date()), hasDay = days.some((day) => day.code === code);
+  week.hidden = isNew;
+  get('today').hidden = !isNew;
+  if (isNew) return;
+  week.replaceChildren(...days.map((day) => {
+    const button = document.createElement('button'), pips = document.createElement('span'), isChosen = day.code === code;
+    const time = loadBest(day.code).sprint?.at(-1);
+    pips.className = 'pips';
+    pips.replaceChildren(...(time ? buildPips(goalsOf(day.code), time) : Array.from({ length: goals.length }, () => document.createElement('i'))));
+    const count = pips.querySelectorAll('.had').length;
+    button.classList.toggle('full', count === goals.length);
+    button.ariaCurrent = String(isChosen);
+    button.ariaLabel = `${day.name === '오늘' ? day.name : `${day.name}요일`}의 길, 목표 ${goals.length}개 가운데 ${count}개`;
+    button.tabIndex = isChosen || (!hasDay && day.name === '오늘') ? 0 : -1;
+    button.append(day.name, pips);
+    button.onclick = () => {
+      if (day.code !== code) setCode(day.code);
+      // 길을 골랐으면 다음은 출발이에요. 바로 Enter를 눌러도 돼요.
+      document.querySelector<HTMLElement>('.way')!.focus();
+    };
+    button.onkeydown = (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') turnDay(e.key === 'ArrowRight' ? 1 : -1); };
+    return button;
+  }));
+}
+
+/** 날을 고르고 있을 때만 옆 날로 넘어가요. */
+function turnDay(step: 1 | -1): boolean {
+  const week = get('week'), days = listDays(new Date()), at = [...week.children].indexOf(document.activeElement!);
+  if (at < 0) return false;
+  const next = Math.min(days.length - 1, Math.max(0, at + step));
+  if (days[next].code !== code) setCode(days[next].code);
+  (week.children[next] as HTMLElement).focus({ focusVisible: true } as FocusOptions);
+  return true;
 }
 
 const form = get<HTMLFormElement>('settings');
@@ -273,7 +318,7 @@ function openMenu(): void {
 function setCode(next: number): void {
   code = next;
   friendTime = undefined;
-  history.replaceState(null, '', next === todayCode() ? location.pathname + location.search : `#${next}`);
+  history.replaceState(null, '', next === dayCode(new Date()) ? location.pathname + location.search : `#${next}`);
   openMenu();
 }
 
@@ -562,7 +607,7 @@ function moveFocus(step: 1 | -1): boolean {
 
 /** 게임패드로 탭·막대·둘 가운데 하나를 한 칸 바꿔요. */
 function adjust(step: 1 | -1): boolean {
-  if (turnTab(step)) return true;
+  if (turnTab(step) || turnDay(step)) return true;
   const chosen = document.activeElement;
   if (!(chosen instanceof HTMLInputElement)) return false;
   if (chosen.type === 'radio') {
@@ -632,7 +677,7 @@ function bind(): void {
   input.onAction = act;
   world.glance = input.glance;
   for (const way of document.querySelectorAll<HTMLElement>('.way')) way.onclick = () => start(way.dataset.mode as Mode);
-  get('today').onclick = () => setCode(todayCode());
+  get('today').onclick = () => setCode(dayCode(new Date()));
   get('another').onclick = () => setCode(1000 + Math.floor(Math.random() * 8999));
   if (isFile) get('share').textContent = '길 번호 복사';
   get('share').onclick = () => void copyLink();

@@ -44,12 +44,13 @@
   </div>
 
   <main id="menu">
-    <h1>Cold<br>Start</h1>
+    <h1>Cold <br>Start</h1>
     <div class="choose">
       <div class="road">
         <div class="route" title="같은 번호는 언제나 같은 길이에요"><small>지방도</small><b id="code"></b></div>
         <svg id="map" viewBox="0 0 460 96" role="img" aria-label="출발에서 정상까지 가는 길의 모양"></svg>
       </div>
+      <nav id="week" aria-label="지난 7일의 길" hidden></nav>
       <button class="way" data-mode="sprint"><span class="to">정상</span><span class="pips" id="pips" hidden></span><span class="km">3 km</span><small id="bestSprint"></small></button>
       <button class="way" data-mode="endless"><span class="to">끝까지</span><small id="bestEndless"></small></button>
       <button class="way slim" data-mode="free"><span class="to">그냥 달리기</span><small>시간도 눈보라도 없어요</small></button>
