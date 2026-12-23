@@ -188,6 +188,19 @@ test('S자에서 반대로 넘긴 드리프트도 더디지 않게 깊어지고,
   }
 });
 
+test('반대로 버티다 가속을 떼며 넘기면 뒤가 확 돌고, 밟은 채 넘기거나 짧게 고쳐 잡으면 튕기지 않는다', () => {
+  for (const kmh of [50, 60, 80]) {
+    const after = (keys: [number, number, number][], from: number) => slideBy(kmh, true, 3, keys)[(from + 1) * 240];
+    const plain = after([[0, 1, 1]], 0);
+    const thrown = after([[0, -1, 1], [0.5, 1, 0], [0.8, 1, 1]], 0.5), held = after([[0, -1, 1], [0.5, 1, 1]], 0.5);
+    assert.ok(thrown > plain * 1.3, `${kmh} km/h 던지기 ${thrown}, 그냥 ${plain}`);
+    assert.ok(held < plain, `${kmh} km/h 밟은 채 ${held}, 그냥 ${plain}`);
+    const tap = after([[0, -1, 1], [0.25, 1, 0], [0.55, 1, 1]], 0.25);
+    assert.ok(tap < plain, `${kmh} km/h 짧게 ${tap}, 그냥 ${plain}`);
+    assert.ok(Math.max(...slideBy(kmh, true, 6, [[0, -1, 1], [0.5, 1, 0], [0.8, 1, 1]])) < 45, '던져도 돌아 버리지 않아요');
+  }
+});
+
 test('조금 흐르던 차는 핸들을 놓으면 가속을 밟고 있어도 펴지고, 톡톡 누르면 각을 버틴다', () => {
   const settled = slideBy(80, true, 4, [[0, 1, 1], [1, -1, 1], [1.2, 0, 1]]);
   assert.ok(Math.abs(settled.at(-1)!) < 3, `펴짐 ${settled.at(-1)}`);
@@ -538,7 +551,7 @@ test('드리프트한 거리는 이어서 세고, 똑바로 가면 다시 0부�
 
 test('드리프트는 부딪히면 사라지고, 나아간 길보다 길게 쳐주지 않는다', () => {
   let lost = 0, caught = 0;
-  for (const code of [1234, 77, 4242]) for (const hasAssist of [true, false]) {
+  for (const code of [1234, 77, 4242, 5150, 8080]) for (const hasAssist of [true, false]) {
     const drive = new Drive('sprint', new Course(code));
     drive.hasAssist = hasAssist;
     for (let i = 0; i < 60 * 90 && !drive.outcome; i++) {

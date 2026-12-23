@@ -283,7 +283,7 @@ export class Hud {
       : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '브레이크를 밟아'] : ['W 또는 ↑ 를 누르면', `S를 누르고 있으면 후진 · R은 ${afresh}`, 'S를 눌러'];
     const go = hasAutoGas ? '핸들을 꺾으면' : press;
     const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, isCaught: isNewCatch, speed: drive.speed, isOff: Math.abs(drive.spot.lat) > RAIL_LAT, isOver: Boolean(drive.outcome) }, slow) : '';
-    const text = !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n${callCorner(drive.practice)}에 ${paceOf(drive.practice)} km/h로 들어가 봐요` : isFree ? '\n부딪혀도 그 자리에서 이어 달려요' : ''}${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n${formatDistance(best.endless)}에 서 있는 내 차를 지나면 새 기록이에요` : ''}${this.isNew ? `\n${hasAutoGas ? '꺾고 있으면' : '밟은 채 꺾으면'} 미끄러지고, 반대로 꺾으면 잡혀요` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
+    const text = !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n${callCorner(drive.practice)}에 ${paceOf(drive.practice)} km/h로 들어가 봐요` : isFree ? `\n부딪혀도 그 자리에서 이어 달려요${this.isNew ? '' : `\n굽이 앞에서 반대로 꺾고 있다가\n${hasAutoGas ? '브레이크를 밟으며' : '가속을 떼며'} 넘기면 뒤가 확 돌아요`}` : ''}${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n${formatDistance(best.endless)}에 서 있는 내 차를 지나면 새 기록이에요` : ''}${this.isNew ? `\n${hasAutoGas ? '꺾고 있으면' : '밟은 채 꺾으면'} 미끄러지고, 반대로 꺾으면 잡혀요` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
       : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : back;
     write(this.hint, text);
     this.hint.hidden = !text;

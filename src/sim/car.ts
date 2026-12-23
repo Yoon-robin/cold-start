@@ -15,10 +15,12 @@ const G = 9.81;
  * 진짜 타이어처럼 끝까지 밟으면 핸들이 거의 안 먹어서, 밟으며 꺾은 만큼 앞바퀴의 옆힘을 abs(몫)만큼 남겨 줘요. 서는 거리는 그대로예요.
  * recover는 가속을 완전히 뗐을 때 접지 효과가 사라지기까지 걸리는 초예요.
  * swing은 풀린 뒤가 다시 붙기까지 걸리는 초예요. S자 굽이에서 반대로 넘길 때 차가 펴지는 순간 뒤가 붙어 버리면 돌던 기세가 끊겨요.
+ * 한쪽으로 throw초쯤 버티면 무게가 다 실리고, 가속을 떼며 반대로 넘기면 그 무게가 spring초 안에 튕기며 뒤를 kick(rad/s²)으로 날려요.
+ * 가속을 밟은 채 넘길 때는 튕기지 않아요. 놀라서 좌우로 고쳐 잡는 사람까지 휘청거려요.
  * 가속하며 핸들을 놓으면 keep(rad)보다 크게 흐르던 차는 계속 흐르고, straight보다 작게 흐르던 차는 rest초의 절반이 지난 뒤부터 스스로 펴져요.
  * 바로 펴지면 핸들을 톡톡 눌러 각을 버틸 수 없고, 짧게 맞댄 드리프트도 이어지지 않아요.
  */
-const SLIDE = { power: 0.72, coast: 0.1, brake: 0.24, abs: 0.25, from: 0.04, to: 0.22, pull: 4, calm: 0.25, recover: 1, swing: 1, straight: 0.23, keep: 0.38, rest: 0.8 } as const;
+const SLIDE = { power: 0.72, coast: 0.1, brake: 0.24, abs: 0.25, from: 0.04, to: 0.22, pull: 4, calm: 0.25, recover: 1, swing: 1, throw: 0.5, spring: 1, kick: 10, straight: 0.23, keep: 0.38, rest: 0.8 } as const;
 
 export interface Controls { steer: number; throttle: number; brake: number }
 export interface Surface {
@@ -35,15 +37,15 @@ export interface Car {
   x: number; z: number; psi: number;
   vx: number; vy: number; r: number;
   steer: number; hand: number;
-  /** brake는 밟은 만큼 0..1. 후진하느라 밟은 것은 세지 않아요. free는 핸들을 놓고 지난 만큼 0..1. */
-  bite: number; loose: number; free: number; throttle: number; brake: number; gear: number; shift: number; rpm: number; wheelspin: number;
+  /** brake는 밟은 만큼 0..1. 후진하느라 밟은 것은 세지 않아요. free는 핸들을 놓고 지난 만큼 0..1. lean은 무게가 실린 쪽 -1..1. */
+  bite: number; loose: number; lean: number; free: number; throttle: number; brake: number; gear: number; shift: number; rpm: number; wheelspin: number;
   /** 뒷바퀴와 앞바퀴의 미끄럼 정도 0..1+ (소리·눈보라용) */
   slipRear: number; slipFront: number;
   ax: number; ay: number;
 }
 
 export function createCar(x: number, z: number, psi: number): Car {
-  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, bite: 0, loose: 0, free: 0, throttle: 0, brake: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
+  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, bite: 0, loose: 0, lean: 0, free: 0, throttle: 0, brake: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
 }
 
 function torque(rpm: number): number {
@@ -95,8 +97,10 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   car.brake = stop;
   // 미끄러지며 가속을 뗀 만큼만 잠시 접지를 되찾아요. 직선에서 연타해도 쌓이지 않아요.
   const loose = smoothstep(SLIDE.from, SLIDE.to, Math.abs(drift));
-  car.loose = Math.max(loose, car.loose - dt / SLIDE.swing);
   const moving = smoothstep(4, 10, car.vx);
+  car.lean = approach(car.lean, car.hand, dt / (car.lean * car.hand >= 0 && Math.abs(car.hand) > Math.abs(car.lean) ? SLIDE.throw : SLIDE.spring));
+  const thrown = smoothstep(0.5, 0.85, -car.lean * Math.sign(car.hand)) * (1 - car.throttle) * moving;
+  car.loose = Math.max(loose, thrown, car.loose - dt / SLIDE.swing);
   const previous = car.throttle;
   car.throttle = approach(previous, gas, 6 * dt);
   const lift = Math.max(0, previous - car.throttle) * loose * moving;
@@ -161,6 +165,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
     // 톡 누르면 얌전하고, 버티면 뒤가 풀리면서 확 흘러요.
     const power = counter ? 0 : car.throttle * car.loose * (1 - bite) * moving;
     const goal = -car.hand * Math.max(lerp(SLIDE.coast, SLIDE.power, power), counter ? 0 : SLIDE.brake * stop);
+    turn += SLIDE.kick * thrown * car.hand * (counter ? 1 - loose : 1);
     turn += SLIDE.pull * (1 + 1.5 * stop) * (1 - cruise * (1 - bite)) * (drift - goal);
   }
   moment += CAR.inertia * turn * roll;
