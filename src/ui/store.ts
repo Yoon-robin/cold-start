@@ -104,7 +104,7 @@ export function saveReach(code: number, distance: number): void {
 }
 
 /** 더 나은 기록이면 저장하고 true */
-export function saveResult(code: number, mode: Mode, splits: readonly number[], distance: number, trace: readonly number[] = []): boolean {
+export function saveResult(code: number, mode: Exclude<Mode, 'free'>, splits: readonly number[], distance: number, trace: readonly number[] = []): boolean {
   const best = loadBest(code);
   const isBetter = mode === 'sprint' ? !best.sprint || splits[splits.length - 1] < best.sprint[best.sprint.length - 1] : distance > best.endless;
   if (!isBetter) return false;

@@ -141,7 +141,7 @@ function keepDistance(): void {
   if (!drive.started || drive.outcome) return;
   saveSlide(course.code, drive.longestSlide);
   if (drive.mode === 'endless') saveResult(course.code, 'endless', [], drive.distance);
-  else saveReach(course.code, drive.distance);
+  else if (drive.mode === 'sprint') saveReach(course.code, drive.distance);
 }
 
 /** 지금 장면을 한 장 겹쳐 두고 서서히 걷어요. 차 안은 그대로 있고 창밖만 바뀌어 보여요. */
@@ -174,8 +174,22 @@ function start(mode: Mode): void {
   applySettings();
   target = mode === 'sprint' ? chooseTarget(best, goals, friend) : undefined;
   const isGuided = mode === 'sprint' && isNewcomer();
-  world.show(drive, mode === 'sprint' ? { trace: isGuided ? goals[GUIDE].trace : target?.trace ?? [], isGuide: isGuided } : { farthest: best.endless });
+  world.show(drive, mode === 'sprint' ? { trace: isGuided ? goals[GUIDE].trace : target?.trace ?? [], isGuide: isGuided } : { farthest: mode === 'endless' ? best.endless : 0 });
   show('driving');
+}
+
+/** "그냥 달리기"는 끝이 없어서, 사고가 나거나 숲에 박히면 그 자리의 길 위에서 이어 달려요. */
+function recover(): void {
+  dissolve();
+  drive.recover();
+  resultDelay = 0;
+  world.show(drive);
+  show('driving');
+}
+
+function restart(): void {
+  if (drive.mode === 'free' && drive.distance > 0) recover();
+  else start(drive.mode);
 }
 
 function openMenu(): void {
@@ -206,6 +220,7 @@ function setCode(next: number): void {
 function openPause(): void {
   get('pauseTitle').textContent = screen === 'menu' ? '설정' : '잠깐 멈춤';
   get('pauseRow').hidden = screen === 'menu';
+  get('restart').textContent = drive.mode === 'free' ? '길로 돌아가기' : '처음부터';
   get('closeSettings').hidden = screen !== 'menu';
   if (screen === 'driving') show('paused');
   get('voiceNote').textContent = voice.isAvailable ? '굽이를 미리 불러 줘요. 기기에 든 기계 목소리라 어색할 수 있어요' : '이 기기에 한국어 목소리가 없어 표지판으로만 알려 줘요';
@@ -284,10 +299,12 @@ function interrupt(): void {
 
 /** 결과 창이 뜨기 전에 다시 시작하거나 닫아도 남도록, 끝난 순간 저장해요. */
 function saveOutcome(): void {
-  const isCounted = drive.mode === 'endless' || drive.outcome?.kind === 'finish';
-  isBest = isCounted && saveResult(course.code, drive.mode, drive.splits, drive.distance, drive.trace);
-  if (!isCounted) saveReach(course.code, drive.distance);
+  const { mode } = drive;
   saveSlide(course.code, drive.longestSlide);
+  if (mode === 'free') return;
+  const isCounted = mode === 'endless' || drive.outcome?.kind === 'finish';
+  isBest = isCounted && saveResult(course.code, mode, drive.splits, drive.distance, drive.trace);
+  if (!isCounted) saveReach(course.code, drive.distance);
 }
 
 /** 굽이에 너무 빨리 들어가 난 사고면, 다음 판에 무엇을 바꿀지 알 수 있게 속도로 알려요. */
@@ -455,7 +472,7 @@ function act(action: Action): boolean {
     if (!pauseBox.open) return false;
     closePause();
   } else if (action === 'restart' && (screen === 'driving' || screen === 'result')) {
-    if (canRestart()) start(drive.mode);
+    if (canRestart()) restart();
   } else if (action === 'confirm') {
     const chosen = choices().find((c) => c === document.activeElement);
     if (chosen instanceof HTMLSelectElement) adjust(1);
@@ -507,7 +524,7 @@ function bind(): void {
   get('resume').onclick = get('closeSettings').onclick = closePause;
   // 뒤로 가기처럼 브라우저가 닫은 경우. 늦게 오는 신호라 그새 다시 열렸으면 두어요.
   pauseBox.onclose = () => { if (!pauseBox.open) closePause(); };
-  get('restart').onclick = get('again').onclick = () => start(drive.mode);
+  get('restart').onclick = get('again').onclick = restart;
   get('quit').onclick = get('leave').onclick = openMenu;
 
   get('record').hidden = !Recorder.type;
@@ -602,7 +619,7 @@ function advance(dt: number): void {
       // 부딪힌 순간을 잠깐 보여 주고 결과를 띄워요.
       if (resultDelay === 0) { voice.stop(); saveOutcome(); }
       resultDelay += dt;
-      if (resultDelay > (drive.outcome.kind === 'crash' ? 0.9 : 1.3)) finish();
+      if (resultDelay > (drive.outcome.kind === 'crash' ? 0.9 : 1.3)) { if (drive.mode === 'free') recover(); else finish(); }
     }
     hud.update(drive, best, target, nextGoal(), dt);
   } else drive.step(COAST, dt);
@@ -622,7 +639,7 @@ function frame(dt: number): void {
   if (screen !== 'paused' || isStale) world.render(screen === 'paused' ? 0.0005 : dt);
   isStale = false;
   recorder.hold(screen === 'paused');
-  if (recorder.isOn && screen !== 'paused') recorder.draw(get<HTMLCanvasElement>('stage'), { code: course.code, score: drive.mode === 'endless' ? formatDistance(drive.distance) : formatTime(drive.time), kmh: drive.speed * 3.6 });
+  if (recorder.isOn && screen !== 'paused') recorder.draw(get<HTMLCanvasElement>('stage'), { code: course.code, score: drive.mode === 'sprint' ? formatTime(drive.time) : formatDistance(drive.distance), kmh: drive.speed * 3.6 });
 }
 
 function run(): void {

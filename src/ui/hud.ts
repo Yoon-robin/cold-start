@@ -216,12 +216,15 @@ export class Hud {
     this.waited = 0;
     const { car, mode } = drive;
     const v = drive.speed;
-    write(this.time, formatTime(drive.time));
+    // "그냥 달리기"에서는 재촉하는 것 없이 온 거리만 보여요.
+    const isFree = mode === 'free';
+    write(this.time, isFree ? formatDistance(drive.distance) : formatTime(drive.time));
     // 문을 지나는 순간 시계가 멈춘 것을 알아채게 해요.
     if (drive.outcome?.kind === 'finish' && !this.isDone) { this.isDone = true; move(this.time, { transform: 'scale(1.25)' }, 520); }
     const whole = mode === 'sprint' ? SPRINT : best.endless || 5000, left = Math.max(0, whole - drive.distance);
     const isClosing = best.endless > 0 && left > 0 && left < CLOSING;
-    write(this.far, mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));
+    write(this.far, isFree ? '' : mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));
+    this.bar.parentElement!.hidden = isFree;
     this.bar.style.transform = `scaleX(${Math.min(1, drive.distance / whole)})`;
     this.lead.hidden = mode !== 'endless';
     write(this.lead, `눈보라 ${Math.max(0, Math.round(drive.lead / 10) * 10)} m 뒤`);
@@ -263,20 +266,21 @@ export class Hud {
         this.pop(words, side <= 0, drive.time, number);
       }
     }
-    if (mode === 'endless') {
+    if (mode !== 'sprint') {
       const km = Math.floor(drive.distance / 1000);
       if (km > this.splits) { this.splits = km; this.pop(`${km} km 지났어요`, true, drive.time); }
-      if (!this.hasPassedBest && best.endless && drive.distance > best.endless) { this.hasPassedBest = true; this.pop('최고 기록이에요', true, drive.time); }
+      if (mode === 'endless' && !this.hasPassedBest && best.endless && drive.distance > best.endless) { this.hasPassedBest = true; this.pop('최고 기록이에요', true, drive.time); }
     }
     if (drive.time > this.deltaUntil) this.delta.hidden = true;
 
     this.stuck = drive.started && v < 0.8 ? this.stuck + passed : 0;
     const { classList } = document.documentElement;
-    const [go, back, again, slow] = classList.contains('pad') ? ['RT를 당기면', 'LT를 당기고 있으면 후진 · X는 처음부터', 'X를 누르면', 'LT를 당겨']
-      : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '오른쪽 위 멈춤 단추에서', '브레이크를 밟아'] : ['W 또는 ↑ 를 누르면', 'S를 누르고 있으면 후진 · R은 처음부터', 'R을 누르면', 'S를 눌러'];
+    const afresh = isFree ? '길로 돌아가기' : '처음부터';
+    const [go, back, again, slow] = classList.contains('pad') ? ['RT를 당기면', `LT를 당기고 있으면 후진 · X는 ${afresh}`, 'X를 누르면', 'LT를 당겨']
+      : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '오른쪽 위 멈춤 단추에서', '브레이크를 밟아'] : ['W 또는 ↑ 를 누르면', `S를 누르고 있으면 후진 · R은 ${afresh}`, 'R을 누르면', 'S를 눌러'];
     const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, isCaught: isNewCatch, speed: drive.speed, isOff: Math.abs(drive.spot.lat) > RAIL_LAT, isOver: Boolean(drive.outcome) }, slow) : '';
-    const text = !drive.started ? `${go} 출발해요${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n${formatDistance(best.endless)}에 서 있는 내 차를 지나면 새 기록이에요` : ''}${this.isNew ? '\n밟은 채 꺾으면 미끄러지고, 반대로 꺾으면 잡혀요' : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
-      : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : Math.abs(drive.spot.lat) > TOO_DEEP ? `숲에 깊이 빠졌어요\n${again} 처음부터 달려요` : back;
+    const text = !drive.started && isFree && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${isFree ? '\n부딪혀도 그 자리에서 이어 달려요' : ''}${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n${formatDistance(best.endless)}에 서 있는 내 차를 지나면 새 기록이에요` : ''}${this.isNew ? '\n밟은 채 꺾으면 미끄러지고, 반대로 꺾으면 잡혀요' : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
+      : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : Math.abs(drive.spot.lat) > TOO_DEEP ? `숲에 깊이 빠졌어요\n${again} ${isFree ? '길로 돌아가요' : '처음부터 달려요'}` : back;
     write(this.hint, text);
     this.hint.hidden = !text;
     // 세로 화면에서는 두 글이 같은 자리에 와요.

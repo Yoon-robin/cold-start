@@ -131,6 +131,8 @@ const jobs = {
       await until('rally.drive.outcome', 12000); await until(shown); await take('끝까지 결과', 600);
       await press('#again'); await sleep(600); await tap(400); await press('#pauseButton'); await take('멈춤', 400);
       await press('#quit'); await take('다시 메뉴', 700);
+      await press('.way[data-mode=free]'); await sleep(700); await tap(500);
+      await run(`rally.place(1200, 6); rally.drive.outcome = { kind: 'crash', cause: 'tree' }; 1`); await until(`!rally.drive.outcome && !rally.drive.started`); await take('그냥 달리기, 사고 뒤', 700);
       console.log(size, '페이지 오류', errors.length, '화면 밖', await run(OUTSIDE) || '없음', '섬에 가림', blocked.join(' / ') || '없음', '기록', await run('localStorage.length'));
       return stitch(pictures, size === 'tall' ? 5 : 3);
     }))));

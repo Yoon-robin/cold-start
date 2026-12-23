@@ -7,7 +7,8 @@ import { addMark, TRACE_STEP } from './trace.ts';
 
 export const SPRINT = 3000;
 export const SPLIT = 500;
-export type Mode = 'sprint' | 'endless';
+/** free는 시간도 눈보라도 없이 달리는 모드예요. 사고가 나도 판이 끝나지 않고 recover로 이어 가요. */
+export type Mode = 'sprint' | 'endless' | 'free';
 export type Cause = 'tree' | 'lamp' | 'rail' | 'wall' | 'lost' | 'storm';
 export type Outcome = { kind: 'finish' } | { kind: 'crash'; cause: Cause };
 /** 부딪힌 자리(x, z)와 차가 밀려나는 쪽(nx, nz). post는 길가의 반사 봉이라 밟고 지나가며 소리만 나요. isFatal은 이 충돌로 판이 끝났는지예요. */
@@ -73,6 +74,12 @@ export function gazeAlong(road: Road, car: Car, s: number): number {
   return clamp(driftOf(car) * 0.8 + car.steer * 0.15 + ahead * 0.5, -0.6, 0.6);
 }
 
+/** 길의 s에서 제 차로에 바르게 선 차 */
+function createCarOn(road: Road, s: number): Car {
+  const p = road.at(s);
+  return createCar(p.x + Math.cos(p.psi) * 1.1, p.z + Math.sin(p.psi) * 1.1, p.psi);
+}
+
 /** 한 번의 주행: 길, 숲, 차, 기록. 화면과 소리는 이걸 읽기만 해요. */
 export class Drive {
   readonly mode: Mode;
@@ -115,8 +122,7 @@ export class Drive {
   constructor(mode: Mode, course: Course, from = 0) {
     this.mode = mode;
     this.course = course;
-    const p = this.road.at(from);
-    this.car = createCar(p.x + Math.cos(p.psi) * 1.1, p.z + Math.sin(p.psi) * 1.1, p.psi);
+    this.car = createCarOn(this.road, from);
     this.spot = this.road.locate(this.car.x, this.car.z, (from - START) / STEP);
   }
 
@@ -186,6 +192,15 @@ export class Drive {
       this.move({ steer: steerAlong(this.road, car, this.spot.s, 1.1), throttle: 0, brake }, elapsed / count);
       this.collide(elapsed / count);
     }
+  }
+
+  /** 온 거리는 그대로 두고, 차를 지금 자리의 길 위에 다시 세워요. */
+  recover(): void {
+    Object.assign(this.car, createCarOn(this.road, Math.max(0, this.spot.s)));
+    this.spot = this.road.locate(this.car.x, this.car.z, this.spot.index);
+    this.outcome = this.entry = this.caught = this.lost = null;
+    this.slide = this.straight = 0;
+    this.started = false;
   }
 
   private advance(input: Controls, dt: number): void {
@@ -386,6 +401,7 @@ export class Drive {
       if (this.lead <= 0) this.outcome = { kind: 'crash', cause: 'storm' };
       return;
     }
+    if (this.mode === 'free') return;
     if (this.distance >= (this.splits.length + 1) * SPLIT) this.splits.push(this.time);
     if (this.distance >= SPRINT) this.outcome = { kind: 'finish' };
   }

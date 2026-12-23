@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadBest, saveResult } from '../src/ui/store.ts';
-import { createCar, stepCar, type Surface } from '../src/sim/car.ts';
+import { createCar, stepCar, type Controls, type Surface } from '../src/sim/car.ts';
 import { Course, Drive, SPLIT, SPRINT, steerAlong } from '../src/sim/drive.ts';
 import { Caller, isTooFast, paceOf, speakNote, speakNumber } from '../src/sim/notes.ts';
 import { CELL } from '../src/sim/forest.ts';
@@ -609,4 +609,28 @@ test('완주한 차는 길 안에서 아무것도 들이받지 않고 스스로 
   }
   assert.ok(report.length > 30);
   assert.deepEqual(report.filter((r) => r.hits || r.far > 4 || r.seconds > 12), []);
+});
+
+test('그냥 달리기는 눈보라도 끝도 없고, 사고가 나면 온 거리를 지킨 채 길 위에 다시 선다', () => {
+  for (const code of [1234, 77, 4242]) {
+    const drive = new Drive('free', new Course(code));
+    const run = (seconds: number, input: (drive: Drive) => Controls) => { for (let i = 0; i < seconds * 60 && !drive.outcome; i++) drive.step(input(drive), 1 / 60); };
+    run(400, (d) => botInput(d));
+    assert.equal(drive.outcome, null);
+    assert.ok(drive.distance > SPRINT, `${drive.distance}`);
+    assert.deepEqual([drive.chase, drive.gust, drive.splits.length, drive.trace.length], [0, 0, 0, 0]);
+    let crashes = 0;
+    for (let i = 0; i < 6; i++) {
+      run(60, () => ({ steer: 0, throttle: 1, brake: 0 }));
+      if (drive.outcome) crashes++;
+      const { distance, time } = drive;
+      drive.recover();
+      assert.ok(Math.abs(drive.distance - distance) < 1, `${distance} → ${drive.distance}`);
+      assert.ok(Math.abs(drive.spot.lat - 1.1) < 0.1 && drive.speed === 0 && !drive.outcome && drive.time === time);
+      // 되돌아온 자리에서 바로 달릴 수 있어요.
+      run(6, (d) => botInput(d));
+      assert.ok(!drive.outcome && drive.distance > distance + 20, `${code} ${drive.distance - distance}`);
+    }
+    assert.ok(crashes >= 3, `사고 ${crashes}`);
+  }
 });

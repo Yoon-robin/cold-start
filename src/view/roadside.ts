@@ -211,7 +211,7 @@ export class Roadside {
       }
     }
     if (from <= GATE && to > GATE) this.addGate(group, parts, GATE, 'Cold Start', '출발');
-    if (this.mode === 'endless') for (let km = Math.max(1, Math.ceil(from / 1000)); km * 1000 < to; km++) this.addMilestone(group, parts, km);
+    if (this.mode !== 'sprint') for (let km = Math.max(1, Math.ceil(from / 1000)); km * 1000 < to; km++) this.addMilestone(group, parts, km);
     if (this.mode === 'sprint' && from <= SPRINT && to > SPRINT) this.addGate(group, parts, SPRINT, '정상', '도착');
 
     for (const key of Object.keys(parts) as (keyof Parts)[]) {
