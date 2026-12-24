@@ -71,11 +71,12 @@ export function steerAlong(road: Road, car: Car, s: number, lat = 0): number {
 /**
  * 운전자가 고개를 돌리는 각(rad, 오른쪽이 +). 미끄러질 때는 차 앞이 아니라 가는 쪽을 보고, 1초 뒤에 지날 길 쪽으로 절반쯤 더 돌려요.
  * 가는 쪽만 보면 급한 굽이에서 갈 길이 세로로 든 휴대폰의 화면 밖으로 나가요. 다 돌리면 차가 어디를 보는지 알 수 없어요.
- * 넓은 화면(isWide)은 옆이 많이 보이니 고개를 덜 돌려요. 고개가 다 따라가면 차가 도는 것이 느껴지지 않아요.
+ * 옆이 많이 보일수록 고개를 덜 돌려요. 고개가 다 따라가면 차가 도는 것이 느껴지지 않아요. half는 화면 가운데에서 옆 끝까지의 각(rad)이에요.
  */
-export function gazeAlong(road: Road, car: Car, s: number, isWide = false): number {
+export function gazeAlong(road: Road, car: Car, s: number, half: number): number {
   const ahead = clamp(bearing(road, car, s + 4 + car.vx), -0.6, 0.6) * smoothstep(3, 8, car.vx);
-  return isWide ? clamp(driftOf(car) * 0.4 + ahead * 0.28, -0.36, 0.36) : clamp(driftOf(car) * 0.8 + car.steer * 0.15 + ahead * 0.5, -0.6, 0.6);
+  const narrow = clamp(driftOf(car) * 0.8 + car.steer * 0.15 + ahead * 0.5, -0.6, 0.6), wide = clamp(driftOf(car) * 0.4 + ahead * 0.28, -0.36, 0.36);
+  return lerp(narrow, wide, clamp((half - 0.56) / 0.22, 0, 1));
 }
 
 /** 길의 s에서 제 차로에 바르게 선 차 */
@@ -194,12 +195,6 @@ export class Drive {
     const count = Math.max(1, Math.ceil(elapsed / SUBSTEP));
     const dt = elapsed / count;
     for (let i = 0; i < count && !this.outcome; i++) this.advance(input, dt);
-    // 같은 프레임의 마지막 충돌까지 확인한 뒤에만 기록을 인정해요.
-    if (this.slide && !this.isSliding && (this.straight > 0.4 || this.outcome)) {
-      this.caught = { length: this.slide, time: this.time };
-      this.longestSlide = Math.max(this.longestSlide, this.slide);
-      this.slide = 0;
-    }
     this.topSpeed = Math.max(this.topSpeed, this.speed);
     this.distance = Math.max(this.distance, this.spot.s);
   }
@@ -283,7 +278,12 @@ export class Drive {
       if (!this.slide) this.slideFrom = this.spot.s;
       this.slide = Math.max(this.slide, this.spot.s - this.slideFrom, 0.01);
       this.straight = 0;
-    } else if (this.slide) this.straight += dt;
+    } else if (this.slide && ((this.straight += dt) > 0.4 || this.outcome)) {
+      // 화면이 바뀔 때가 아니라 여기서 정해야 느린 휴대폰과 빠른 PC의 기록이 같아요.
+      this.caught = { length: this.slide, time: this.time };
+      this.longestSlide = Math.max(this.longestSlide, this.slide);
+      this.slide = 0;
+    }
   }
 
   /** 땅의 모양과 눈에 맞춰 차를 한 걸음 움직여요. */

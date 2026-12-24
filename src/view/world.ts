@@ -339,7 +339,7 @@ export class World {
       lamp.intensity = found ? found.power ?? lerp(52, 15, tunnel) : 0;
       if (found) { lamp.position.copy(found.at); lamp.color.copy(found.color); lamp.distance = found.yaw === undefined ? BARE_REACH : shadedReach(found.yaw); }
     });
-    this.tail.intensity = 3 + 14 * car.brake;
+    this.tail.intensity = 0.9 + 9 * car.brake;
 
     const eye = this.camera.getWorldPosition(new THREE.Vector3());
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
@@ -468,7 +468,7 @@ export class World {
   private moveCamera(dt: number, speed: number): void {
     const { car, road, spot } = this.drive;
     const isCabin = this.view === 'cabin';
-    this.look += (gazeAlong(road, car, spot.s, this.camera.aspect > 1.2) - this.look) * Math.min(1, 5 * dt);
+    this.look += (gazeAlong(road, car, spot.s, Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect)) - this.look) * Math.min(1, 5 * dt);
     this.jolt *= Math.exp(-5 * dt);
     const { lean } = this;
     const n = Math.ceil(dt / 0.006), step = dt / n;

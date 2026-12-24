@@ -25,8 +25,10 @@ export function lookBeside({ car, spot, road, course }: Drive): { left: Beside; 
   const stand = (x: number, z: number, size: number) => { const dx = x - car.x, dz = z - car.z; add(dx * c + dz * s, dx * s - dz * c, size); };
 
   const here = road.at(spot.s);
-  if (here.tunnel > 0.5) for (const side of [-1, 1]) add(side * TUNNEL_WALL - spot.lat, 0, SIZE.wall);
-  else if (here.rail) add(here.rail * railAt(spot.s, here.railFrom).lat - spot.lat, 0, SIZE.rail);
+  // 벽과 난간은 길을 따라 서 있으니, 차가 돌아서 있으면 반대쪽 창에서 들려요.
+  const line = (lat: number, size: number) => stand(car.x + Math.cos(here.psi) * (lat - spot.lat), car.z + Math.sin(here.psi) * (lat - spot.lat), size);
+  if (here.tunnel > 0.5) for (const side of [-1, 1]) line(side * TUNNEL_WALL, SIZE.wall);
+  else if (here.rail) line(here.rail * railAt(spot.s, here.railFrom).lat, SIZE.rail);
   const nth = Math.round(spot.s / LAMP_GAP);
   for (let n = nth - 1; n <= nth + 1; n++) {
     const p = road.at(n * LAMP_GAP), lat = lampSide(p) * POLE_LAT;

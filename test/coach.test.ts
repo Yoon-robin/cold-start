@@ -30,6 +30,13 @@ test('브레이크를 안 밟는 사람에게는 굽이마다 말하고, 이미 
   assert.deepEqual(watch(new Coach(), many(20, { isTooFast: true, isBraking: true })), []);
 });
 
+test('흐르는 동안에도 너무 빠르면 브레이크를 알려 주고, 잠깐 비틀거린 것은 배운 것으로 치지 않는다', () => {
+  const wobble = [...Array.from({ length: 15 }, (_, i) => ({ slide: i })), ...many(30, {})], SLIP = '미끄러져요. 반대로 꺾으면 잡혀요';
+  assert.deepEqual(watch(new Coach(), [...wobble, ...wobble]), [SLIP, SLIP]);
+  // 잡는 법을 먼저 다 읽게 하고, 그래도 빠르면 말해요.
+  assert.deepEqual(watch(new Coach(), Array.from({ length: 40 }, (_, i) => ({ slide: 5 + i, isTooFast: true }))), [SLIP, FAST]);
+});
+
 test('첫 굽이 표지가 뜨면 숫자의 뜻을 한 번만 알려 주고, 급한 말이 생기면 바로 비켜 준다', () => {
   const SCALE = '좌 1이 가장 급하고 좌 6이 가장 완만해요';
   assert.deepEqual(watch(new Coach(), [...many(5, {}), ...many(60, { side: '좌' }), ...many(20, {}), ...many(60, { side: '우' })]), [SCALE]);

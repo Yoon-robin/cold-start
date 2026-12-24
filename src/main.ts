@@ -547,9 +547,11 @@ function finish(): void {
   }
   paintMore(more);
   get('steps').hidden = !isFinish;
-  if (isFinish) paintSteps(record);
-  // 계단이 솟는 때(style.css의 climb)에 맞춰요.
-  get('steps').querySelectorAll('.new').forEach((step) => sound?.notch(0.45 + 0.13 * [...step.parentElement!.children].indexOf(step), 0.8));
+  if (isFinish) {
+    paintSteps(record);
+    // 계단이 솟는 때(style.css의 climb)에 맞춰요.
+    get('steps').querySelectorAll('.new').forEach((step) => sound?.notch(0.45 + 0.13 * [...step.parentElement!.children].indexOf(step), 0.8));
+  }
   paintWhy();
   paintBends();
   paintButtons('다시 달리기', failedCorner() ? '이 굽이 연습' : '');
@@ -689,6 +691,8 @@ function act(action: Action): boolean {
 
 function bind(): void {
   input.onAction = act;
+  // 타는 동안의 기다림(style.css의 --wait)은 처음 뜨는 표시에만 필요해요. 남아 있으면 급한 말까지 늦어져요.
+  get('hud').addEventListener('animationend', (e) => { if (e.animationName === 'settle') document.documentElement.classList.remove('boarding'); });
   // 메뉴에서도 처음 누르는 때부터 바깥 소리가 들려요. 브라우저는 그 전에는 소리를 못 내게 해요.
   for (const type of ['click', 'keydown']) addEventListener(type, () => void startAudio(), { once: true });
   addEventListener('click', (e) => { if ((e.target as Element).closest('button, input:not([type=range])')) sound?.click(); });

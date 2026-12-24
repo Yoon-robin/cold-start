@@ -209,7 +209,8 @@ export class Sound {
   board(shut: number): void {
     const now = this.ctx.currentTime;
     this.pop(now + 0.02, this.volume, DOOR_OPEN, -0.4, this.buttons);
-    this.pop(now + shut, this.volume, DOOR_SHUT, -0.3, this.buttons);
+    // 타다가 멈추면 문 닫히는 소리도 같이 조용해져요.
+    this.pop(now + shut, 1, DOOR_SHUT, -0.3, this.master);
   }
 
   /** 단추를 눌렀을 때 */
@@ -219,7 +220,10 @@ export class Sound {
   }
 
   /** 고를 것이 한 칸 넘어가거나, 결과의 계단이 하나씩 채워질 때. after초 뒤에 나요. */
-  notch(after = 0, power = 1): void { this.pop(this.ctx.currentTime + after, power, NOTCH, 0, this.buttons); }
+  notch(after = 0, power = 1): void {
+    // 게임패드만으로는 소리가 안 열려요. 멈춘 시계에 맡기면 열리는 순간 한꺼번에 나요.
+    if (this.ctx.state === 'running') this.pop(this.ctx.currentTime + after, power, NOTCH, 0, this.buttons);
+  }
 
   /** 눈덩이 하나가 발밑을 때려요. 큰 것은 드물어요. */
   private pelt(now: number, power: number): void {

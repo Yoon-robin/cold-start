@@ -119,7 +119,9 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
     // 빙판과 저속에서는 꺾을 때 뒷바퀴의 옆힘을 더 남겨요.
     const grip = smoothstep(0.24, 0.6, ground.mu * ground.load) * smoothstep(4, 10, speed);
     const turn = smoothstep(0.3, 0.9, Math.abs(car.hand) + Math.abs(drift));
-    drive = Math.min(drive, gripR * (0.99 - 0.33 * (1 - grip) * turn));
+    // 맞대어 잡는 동안 밟고 있으면 힘을 덜어요. 다 실리면 잡은 차가 그대로 반대쪽으로 넘어가 좌우로 흔들려요.
+    const catching = smoothstep(0, 0.6, car.hand * Math.sign(drift)) * smoothstep(0.05, 0.25, Math.abs(drift));
+    drive = Math.min(drive, gripR * (0.99 - 0.33 * (1 - grip) * turn)) * (1 - 0.6 * catching);
   }
   if (car.gear < 0) drive *= car.vx < -7 ? 0 : -0.8;
   const engineBrake = (1 - car.throttle) * (260 + car.rpm * 0.11) * Math.sign(car.vx) * clamp(Math.abs(car.vx), 0, 1);

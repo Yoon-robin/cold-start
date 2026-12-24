@@ -8,7 +8,6 @@ import { CELL } from '../src/sim/forest.ts';
 import { Road, RAIL_LAT, START, STEP } from '../src/sim/road.ts';
 import { compareBends, findMark, TRACE_STEP } from '../src/sim/trace.ts';
 import { botInput } from './bot.ts';
-import { placeAt } from './place.ts';
 
 const flat: Surface = { mu: 0.64, drag: 0, riseAhead: 0, riseRight: 0, load: 1 };
 const idle = { steer: 0, throttle: 0, brake: 0 };
@@ -236,11 +235,14 @@ test('옆으로 밀리며 저속 경계를 지나도 앞바퀴가 갑자기 꺾�
   assert.ok(Math.abs(steerAt(2.0001) - steerAt(1.9999)) < 0.001);
 });
 
-test('짧게 맞대면 각을 줄여 이어 가고 계속 맞대면 반대로 흐른다', () => {
+test('톡 맞대면 드리프트가 이어지고, 0.3초 맞대면 잡히고, 계속 맞대면 반대로 흐른다', () => {
   for (const kmh of [40, 60, 80]) {
-    const tap = slideBy(kmh, true, 2, [[0, 1, 1], [1, -1, 1], [1.3, 0, 1]]);
+    const kept = slideBy(kmh, true, 2.5, [[0, 1, 1], [1, -1, 1], [1.15, 0, 1]]);
+    const caught = slideBy(kmh, true, 3, [[0, 1, 1], [1, -1, 1], [1.3, 0, 1]]);
     const held = slideBy(kmh, true, 2.5, [[0, 1, 1], [1, -1, 1]]);
-    assert.ok(tap.at(-1)! > 12 && tap.at(-1)! < Math.max(...tap), String(kmh));
+    assert.ok(kept.at(-1)! > 14 && kept.at(-1)! < Math.max(...kept), `${kmh} km/h 톡 ${kept.at(-1)}`);
+    // 처음 온 사람은 이만큼만 맞대요. 밟고 있어도 반대로 넘어가지 않고 천천히 펴져야 해요.
+    assert.ok(caught[tick(2.5)] < 12 && caught.at(-1)! < 6 && Math.min(...caught) > -2, `${kmh} km/h 0.3초 ${caught.at(-1)}`);
     assert.ok(held.at(-1)! < -8, String(kmh));
   }
 });
@@ -248,9 +250,10 @@ test('짧게 맞대면 각을 줄여 이어 가고 계속 맞대면 반대로 �
 test('S자에서 반대로 넘긴 드리프트도 더디지 않게 깊어지고, 맞대다 놓으면 가라앉는다', () => {
   for (const kmh of [60, 80]) {
     const swung = slideBy(kmh, true, 2.6, [[0, 1, 1], [1.2, -1, 1]]);
-    const caught = slideBy(kmh, true, 4, [[0, 1, 1], [1, -1, 1], [1.9, 0, 1]]);
+    const caught = slideBy(kmh, true, 5, [[0, 1, 1], [1, -1, 1], [1.9, 0, 1]]);
     assert.ok(swung.at(-1)! < -11.5, `${kmh} km/h ${swung.at(-1)}`);
-    assert.ok(Math.abs(caught.at(-1)!) < 3, `${kmh} km/h ${caught.at(-1)}`);
+    assert.ok(Math.min(...caught) > -18 && Math.abs(caught.at(-1)!) < 4, `${kmh} km/h ${caught.at(-1)}`);
+    for (let i = tick(3); i < tick(5); i += 60) assert.ok(caught[i + 60] > caught[i], '반대로 흐른 것은 계속 가라앉아요');
   }
 });
 
@@ -635,17 +638,15 @@ test('드리프트한 거리는 이어서 세고, 똑바로 가면 다시 0부�
   assert.equal(drive.lost, null);
 });
 
-test('잡은 것으로 판정할 프레임에 난간에 닿으면 기록이 남지 않는다', () => {
-  const course = new Course(42);
-  course.road.extend(3000);
-  const rail = course.road.samples.find((p) => p.rail === 1 && p.s > 100 && Math.abs(p.k) < 0.004)!;
-  const drive = placeAt(course, rail.s, 0, 16, 'sprint', 0.48);
-  drive.slide = 12;
-  for (let i = 0; i < 24; i++) drive.step(idle, 1 / 60);
-  assert.equal(drive.slide, 12);
-  drive.step(idle, 1 / 60);
-  assert.ok(drive.impacts.some((hit) => hit.what === 'rail'));
-  assert.deepEqual([drive.slide, drive.longestSlide, drive.caught, drive.lost?.length], [0, 0, null, 12]);
+test('같은 때에 같은 키를 누르면 화면이 느리든 빠르든 드리프트 기록이 같다', () => {
+  const slides = [30, 60, 120].map((fps) => {
+    const drive = new Drive('sprint', new Course(1234));
+    // 왼쪽으로 흘렸다가 오른쪽으로 넘기며 길을 벗어나요. 잡은 때와 벗어난 때가 아주 가까워요.
+    for (let i = 0; i < 8 * fps; i++) { const t = i / fps; drive.step({ steer: t < 4.5 ? 0 : t < 4.5 + 25 / 30 ? -1 : t < 4.5 + 56 / 30 ? 1 : 0, throttle: 1, brake: 0 }, 1 / fps); }
+    return drive.longestSlide.toFixed(3);
+  });
+  assert.equal(new Set(slides).size, 1, slides.join(' '));
+  assert.ok(Number(slides[0]) > 5);
 });
 
 test('드리프트는 부딪히면 사라지고, 나아간 길보다 길게 쳐주지 않는다', () => {
@@ -653,9 +654,10 @@ test('드리프트는 부딪히면 사라지고, 나아간 길보다 길게 쳐�
   for (const code of [1234, 77, 4242, 5150, 8080]) for (const hasAssist of [true, false]) {
     const drive = new Drive('sprint', new Course(code));
     drive.hasAssist = hasAssist;
-    for (let i = 0; i < 60 * 90 && !drive.outcome; i++) {
-      const { slide, caught: last } = drive, weave = Math.sign(Math.sin(i / 23));
-      drive.step({ steer: Math.max(-1, Math.min(1, steerAlong(drive.road, drive.car, drive.spot.s) + weave)), throttle: drive.speed < 15 ? 1 : 0, brake: 0 }, 1 / 60);
+    // 셈의 한 걸음씩 봐요. 화면 한 장으로 보면 잡자마자 부딪힌 것이 한꺼번에 보여요.
+    for (let i = 0; i < 240 * 90 && !drive.outcome; i++) {
+      const { slide, caught: last } = drive, weave = Math.sign(Math.sin(i / 92));
+      drive.step({ steer: Math.max(-1, Math.min(1, steerAlong(drive.road, drive.car, drive.spot.s) + weave)), throttle: drive.speed < 15 ? 1 : 0, brake: 0 }, 1 / 240);
       if (drive.impacts.some((impact) => impact.what !== 'post')) {
         assert.equal(drive.slide, 0);
         assert.equal(drive.caught, last);

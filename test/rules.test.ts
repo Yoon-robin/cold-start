@@ -193,7 +193,7 @@ test('가만히 두어도 시동은 1초쯤에 걸려, 한 번 치솟았다가 �
   assert.equal(drive.time, 0);
 });
 
-for (const [name, isWide, half] of [['세로로 든 휴대폰', false, 0.56], ['넓은', true, 0.78]] as const) test(`급한 굽이에서 갈 길이 ${name} 화면 안에 있다`, () => {
+for (const [name, half] of [['세로로 든 휴대폰', 0.56], ['네모난', 0.67], ['넓은', 0.78]] as const) test(`급한 굽이에서 갈 길이 ${name} 화면 안에 있다`, () => {
   // half는 가운데에서 옆으로 보이는 각(rad)이에요.
   let total = 0, lost = 0;
   for (const code of [21, 340, 777, 4242]) {
@@ -201,7 +201,7 @@ for (const [name, isWide, half] of [['세로로 든 휴대폰', false, 0.56], ['
     for (let i = 0, look = 0; i < 60 * 200 && !drive.outcome; i++) {
       // 빠르게 들어가 미끄러지며 도는 운전자. 얌전히 돌면 어디를 봐도 길이 보여요.
       drive.step(botInput(drive, 0.8), TICK);
-      look += (gazeAlong(road, car, drive.spot.s, isWide) - look) * 5 * TICK;
+      look += (gazeAlong(road, car, drive.spot.s, half) - look) * 5 * TICK;
       if (drive.speed < 6 || Math.abs(road.at(drive.spot.s + drive.speed * 0.8).k) < 1 / 45) continue;
       const p = road.at(drive.spot.s + drive.speed * 1.8), off = Math.atan2(p.x - car.x, car.z - p.z) - car.psi - look;
       total++;
@@ -214,7 +214,7 @@ for (const [name, isWide, half] of [['세로로 든 휴대폰', false, 0.56], ['
 test('서 있을 때는 길이 옆에 있어도 고개를 돌리지 않는다', () => {
   const { car, road, spot } = new Drive('sprint', new Course(42));
   car.psi += 1.5;
-  assert.equal(gazeAlong(road, car, spot.s) + 0, 0);
+  assert.equal(gazeAlong(road, car, spot.s, 0.56) + 0, 0);
 });
 
 test('눈보라에 덮인 뒤에 굴러간 거리는 기록에도 결과에도 들어가지 않는다', () => {

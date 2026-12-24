@@ -2,8 +2,8 @@
 const SLIDE_TIPS = 2;
 /** 빨간 표지에 브레이크를 이만큼 밟았으면 배운 것으로 보고 더 말하지 않아요. */
 const BRAKE_LESSONS = 2;
-/** 이보다 길게 흘렀다가 잡아야 드리프트로 쳐요(m). */
-const DRIFT = 10;
+/** 이보다 길게 흘렀다가 잡아야 드리프트로 쳐요(m). 차가 관성으로 도니 잠깐 비틀거려도 10 m는 넘게 흘러요. */
+const DRIFT = 25;
 /** 흐르기 시작한 때의 빠르기가 이만큼은 남아 있어야 잡은 거예요. 눈둑에 처박혀 멈춘 것과 길 밖으로 나간 것(isOff)은 칭찬하지 않아요. */
 const KEPT = 0.5;
 
@@ -41,7 +41,7 @@ export class Coach {
     } else if (isCaught && this.slide >= DRIFT && speed > this.entry * KEPT && !this.hasDrifted && !isOff && !isOver) {
       this.hasDrifted = true;
       this.say(`잡았어요. 방금 ${Math.round(this.slide)} m를 드리프트로 돌았어요`, time + 2.6);
-    } else if (isTooFast && !isBraking && !isSliding && this.lessons < BRAKE_LESSONS && (this.canWait || time >= this.until - 0.9)) {
+    } else if (isTooFast && !isBraking && this.lessons < BRAKE_LESSONS && (this.canWait || time >= this.until - 0.9)) {
       this.say(`너무 빨라요. ${slow} 속도를 줄여요`, time + 0.9);
     } else if (side && !this.hasScale && !isTooFast && !isSliding && !isOver && time >= this.until) {
       // 첫 표지는 출발하고 곧은 길을 달릴 때 떠요. 그 뒤로는 바빠서 읽을 틈이 없어요.
