@@ -8,7 +8,7 @@ export async function measureLoudness(drive: Drive, isRunning = true, seconds = 
   const ctx = new OfflineAudioContext(1, rate * seconds, rate);
   const sound = new Sound(ctx, new Samples());
   await sound.load();
-  sound.update(drive, isRunning);
+  sound.update(drive, isRunning ? 'seat' : null);
   const data = (await ctx.startRendering()).getChannelData(0).subarray(rate * 0.8);
   let sum = 0, peak = 0;
   for (const v of data) { sum += v * v; peak = Math.max(peak, Math.abs(v)); }

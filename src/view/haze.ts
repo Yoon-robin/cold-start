@@ -37,8 +37,16 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
       float along = dot(at, hazeRay);
       float off = sqrt(max(dot(at, at) - along * along, 0.) + .6);
       float seen = (atan((hazeFar - along) / off) + atan(along / off)) / off;
-      gl_FragColor.rgb += pointLights[i].color * seen * fogDensity * .085 * smoothstep(58., 26., length(at));
+      // 머리 위의 등까지 다 더하면 하늘이 통째로 누레져요. 앞에 보이는 등 둘레에서만 짙게 번져요.
+      float gap = length(at), core = 1. / (1. + max(dot(at, at) - along * along, 0.) * .05);
+      gl_FragColor.rgb += pointLights[i].color * seen * fogDensity * mix(.045, .62, core) * smoothstep(58., 30., gap) * smoothstep(3., 20., gap) * step(0., along);
     }
+  #endif
+  #if defined( STANDARD ) && NUM_SPOT_LIGHTS > 0 && !defined( INDOORS )
+    // 전조등이 눈안개에 되비쳐 앞이 뿌옇게 떠요. 등 바로 뒤에서 볼 때만 이렇게 보이니, 밖에서 찍을 때는 빼요.
+    vec3 beamRay = normalize(-vViewPosition), beamWay = -spotLights[0].direction;
+    float inBeam = smoothstep(.78, 1., dot(beamRay, beamWay)), lift = dot(beamRay, (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
+    gl_FragColor.rgb += spotLights[0].color * inBeam * inBeam * smoothstep(.34, -.02, lift) * (1. - exp(-length(vViewPosition) * .035)) * fogDensity * .0042 * smoothstep(6., 3.5, length(spotLights[0].position));
   #endif`);
 
 // 눈밭은 빛을 거의 다 되비춰요. 전조등과 가로등이 비춘 눈이 둘레를 아래에서 은은하게 밝혀요.
@@ -58,15 +66,7 @@ THREE.ShaderChunk.lights_fragment_maps = THREE.ShaderChunk.lights_fragment_maps.
       for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
         if (pointLights[i].distance < ${LAMP_REACH.toFixed(1)}) continue;
         vec3 foot = pointLights[i].position - (viewMatrix * vec4(0., 6.7, 0., 0.)).xyz - geometryPosition;
-        irradiance += pointLights[i].color * under * .016 / (1. + dot(foot, foot) * .02);
+        irradiance += pointLights[i].color * under * .009 / (1. + dot(foot, foot) * .03);
       }
     #endif
   #endif`);
-
-/** 안개 번짐이 하늘에도 보이도록 하늘 자리에 세우는 검은 막 */
-export function createSky(): THREE.Mesh {
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 24, 12), new THREE.MeshStandardMaterial({ color: 0, roughness: 1, side: THREE.BackSide, depthWrite: false }));
-  sky.renderOrder = -1;
-  sky.frustumCulled = false;
-  return sky;
-}

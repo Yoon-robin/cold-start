@@ -1,5 +1,6 @@
 import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
 import { CAR, type Car } from '../sim/car.ts';
+import { lookBeside } from '../sim/beside.ts';
 import type { Drive, Impact } from '../sim/drive.ts';
 import engineSource from './engine-worklet.js?raw';
 import { CLOD, type Samples } from './samples.ts';
@@ -20,6 +21,16 @@ const GATE: readonly { at: number; pops: readonly Pop[] }[] = [
 /** 운전석에서 듣는 자리 -1(왼쪽)..1(오른쪽). 기어봉은 오른손 옆에 있어요. */
 const STICK = 0.35, DOOR = 0.75;
 
+/** 듣는 자리. 운전석, 세워 둔 차 옆, 길가. 길가에서는 차까지의 거리(m)와 다가오는 빠르기(m/s)에 따라 달라져요. */
+export type Ear = 'seat' | 'parked' | { far: number; closing: number };
+
+/** 문고리가 풀리는 "철컥"과, 문이 닫히며 바깥이 먹먹해지는 "텅" */
+const DOOR_OPEN: readonly Pop[] = [[2100, 2.5, 0.5, 0.03], [820, 2, 0.7, 0.05]], DOOR_SHUT: readonly Pop[] = [[78, 1.1, 5, 0.2], [210, 1.4, 2.6, 0.13], [1500, 2, 0.6, 0.035]];
+/** 계기판 스위치: 누를 때와 뗄 때 */
+const SWITCH: readonly (readonly Pop[])[] = [[[2300, 2.2, 0.6, 0.018], [620, 2, 0.8, 0.03]], [[3100, 2.6, 0.3, 0.014], [900, 2, 0.25, 0.02]]];
+/** 돌림판이 한 칸 넘어가는 소리 */
+const NOTCH: readonly Pop[] = [[2700, 3, 0.4, 0.012], [1150, 2.5, 0.3, 0.016]];
+
 interface Layer { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode }
 
 export class Sound {
@@ -35,12 +46,18 @@ export class Sound {
   private readonly echo: GainNode;
   private readonly noise: AudioBuffer;
   private readonly engineTone: BiquadFilterNode;
+  /** 차체. 밖에서 들으면 열려서 배기음의 높은 결까지 들려요. */
+  private readonly body: BiquadFilterNode;
   private readonly engineGain: GainNode;
+  /** 단추 소리는 멈춘 동안에도 나야 해서 따로 나가요. */
+  private readonly buttons: GainNode;
   private engine: AudioWorkletNode | null = null;
   private readonly tyre: Layer;
   /** 바퀴가 눈을 긁는 소리. 미끄러질 때와 브레이크를 밟을 때 커져요. */
   private readonly grit: Layer;
   private readonly wind: Layer;
+  /** 내 차 소리가 길가의 것에 부딪혀 돌아오는 소리. 옆을 지날 때마다 그쪽 창에서 휙 하고 들려요. */
+  private readonly beside: { left: Layer; right: Layer };
   /** 틈새에서 우는 바람과 차체를 때리는 눈. 눈보라가 바로 뒤에 왔을 때만 나요. */
   private readonly howl: Layer;
   private readonly sleet: Layer;
@@ -76,10 +93,14 @@ export class Sound {
     // 차 안에서 듣는 소리: 철판과 흡음재가 높은 음을 걸러요.
     this.engineTone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 500, Q: 0.5 });
     this.engineGain = new GainNode(ctx, { gain: 0.5 });
-    this.engineTone.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 900, Q: 0.4 })).connect(this.engineGain).connect(this.mix);
+    this.body = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 900, Q: 0.4 });
+    this.buttons = new GainNode(ctx, { gain: 0 });
+    this.buttons.connect(this.limiter);
+    this.engineTone.connect(this.body).connect(this.engineGain).connect(this.mix);
     this.tyre = this.layer(this.noise, 'lowpass', 200, 0.2);
     this.grit = this.layer(samples.get('grit', ctx.sampleRate), 'bandpass', 900, 0.5);
     this.wind = this.layer(this.noise, 'lowpass', 300, 0.2);
+    this.beside = { left: this.layer(this.noise, 'bandpass', 1500, 0.6, 0.6, -DOOR), right: this.layer(this.noise, 'bandpass', 1500, 0.6, 1.4, DOOR) };
     this.howl = this.layer(this.noise, 'bandpass', 520, 5, 1);
     this.sleet = this.layer(this.noise, 'bandpass', 3800, 0.7, 2);
     this.clods = samples.get('clods', ctx.sampleRate);
@@ -112,36 +133,42 @@ export class Sound {
   /** 말소리가 나오는 동안 다른 소리를 살짝 낮춰요. */
   duck(isSpeaking: boolean): void { this.quiet = isSpeaking ? 0.62 : 1; }
 
-  update(drive: Drive, isRunning: boolean): void {
+  /** ear가 null이면 멈춘 화면이라 조용해요. */
+  update(drive: Drive, ear: Ear | null): void {
+    const isRunning = ear === 'seat';
     const { car, spot, road } = drive;
     const p = road.at(spot.s);
     const now = this.ctx.currentTime;
     const v = drive.speed;
     const set = (param: AudioParam, value: number, time = 0.05) => param.setTargetAtTime(value, now, time);
+    // 길가에서는 다가올 때 높고 크게, 멀어지면 낮고 작게 들려요.
+    const roadside = typeof ear === 'object' ? ear : null, near = ear === 'parked' ? 0 : roadside ? 1.5 / (1 + (roadside.far / 9) ** 1.4) : 1, bend = roadside ? 340 / (340 - clamp(roadside.closing, -60, 60)) : 1;
     if (isRunning && this.last.drive === drive && this.last.gear !== car.gear) this.shift(now);
     this.last = { drive, gear: car.gear };
     if ((isRunning && drive.isCranking) !== Boolean(this.starter)) this.crank(now);
     const { load, rpm } = drive;
     if (this.engine) {
-      set(this.engine.parameters.get('rpm')!, rpm, 0.01);
+      set(this.engine.parameters.get('rpm')!, rpm * bend, 0.01);
       set(this.engine.parameters.get('load')!, load, 0.02);
     }
-    set(this.master.gain, isRunning ? this.volume : 0, 0.12);
+    set(this.master.gain, ear ? this.volume * (isRunning ? 1 : ear === 'parked' ? 0.55 : 0.8) : 0, 0.12);
+    set(this.buttons.gain, this.volume, 0.02);
+    set(this.body.frequency, isRunning ? 900 : 3600, 0.03);
     set(this.mix.gain, this.quiet, 0.08);
     set(this.music.gain, this.volume * this.levels.music * this.quiet, 0.08);
     // 부딪히는 소리와 코드라이버의 말이 묻히지 않게, 이어지는 소리는 한계보다 낮춰 둬요.
-    set(this.engineGain.gain, 0.5 * this.levels.engine);
+    set(this.engineGain.gain, 0.5 * this.levels.engine * near);
     set(this.road.gain, 0.56 * this.levels.road);
-    set(this.engineTone.frequency, 260 + load * 90 + rpm * 0.02 + p.tunnel * 260, 0.1);
-    set(this.echo.gain, p.tunnel * 0.5, 0.15);
+    set(this.engineTone.frequency, roadside ? 700 + load * 900 : 260 + load * 90 + rpm * 0.02 + p.tunnel * 260, 0.1);
+    set(this.echo.gain, p.tunnel * 0.5 * Math.min(1, near), 0.15);
     const deep = Math.max(smoothstep(3.7, 5, Math.abs(spot.lat)), Math.abs(drive.lean));
     const snow = 1 - p.tunnel;
-    set(this.tyre.gain.gain, clamp(v / 28, 0, 1) * (1.35 + deep * 0.7) * lerp(0.6, 1, snow) * (1 - p.ice * 0.75));
+    set(this.tyre.gain.gain, clamp(v / 28, 0, 1) * (1.35 + deep * 0.7) * lerp(0.6, 1, snow) * (1 - p.ice * 0.75) * near);
     set(this.tyre.filter.frequency, 130 + v * 5 + deep * 160 + p.tunnel * 120);
     const slip = clamp((Math.max(car.slipRear, car.slipFront * 0.9) - 0.09) * 1.4, 0, 1) * clamp(v / 9, 0.25 * car.wheelspin, 1);
     // 브레이크는 앞바퀴로 눈을 밀며 낮게 긁고, 옆으로 미끄러지면 날카롭게 긁어요.
     const dig = car.brake * clamp(v / 9, 0, 1) * 0.26, roll = clamp(v / 28, 0, 1) * 0.045 * snow;
-    set(this.grit.gain.gain, (slip * (0.55 + deep * 0.25) + dig + roll) * GRIT * (1 - p.ice * 0.6));
+    set(this.grit.gain.gain, (slip * (0.55 + deep * 0.25) + dig + roll) * GRIT * (1 - p.ice * 0.6) * near);
     set(this.grit.filter.frequency, lerp(650, 1400, clamp(v / 30, 0, 1)) * lerp(1, 0.55, dig / (dig + slip + 0.001)) + p.ice * 900, 0.08);
     set(this.grit.source.playbackRate, 0.75 + clamp(v / 30, 0, 1) * 0.5, 0.1);
     // 단단한 길에서는 가끔, 미끄러지거나 눈둑을 헤치면 우수수 때려요. 얼음과 터널 바닥에는 던질 눈이 없어요.
@@ -149,8 +176,16 @@ export class Sound {
     if (isRunning && Math.random() < often * Math.min(0.05, now - this.heard)) this.pelt(now, clamp(v / 28, 0.3, 1));
     this.heard = now;
     // 서 있어도 히터 바람이 낮게 깔려요. 눈에 덮이면 바람이 닿지 않아요.
+    if (!isRunning) return this.blow(now);
     set(this.wind.gain.gain, 0.12 + clamp(v / 42, 0, 1) ** 2 * 1.2 + (drive.isBuried ? 0 : drive.storm * 0.1 + drive.chase * 0.7), drive.isBuried ? 0.5 : 0.05);
     set(this.wind.filter.frequency, 180 + v * 9 + drive.chase * 160);
+    const passing = lookBeside(drive), rush = clamp(v / 28, 0, 1.2) ** 3 * (drive.isBuried ? 0 : 1);
+    for (const side of ['left', 'right'] as const) {
+      const { near: close, ahead } = passing[side], { gain, filter } = this.beside[side];
+      // 먼 숲이 고르게 깔리면 바람과 같아져요. 가까운 것만 솟게 해요. 다가올 때는 높고 지나가면 낮아져요.
+      set(gain.gain, rush * Math.min(0.5, 2.5 * close ** 1.6), 0.015);
+      set(filter.frequency, 1500 + v * 14 + ahead * v * 16, 0.02);
+    }
     // 바람은 고르게 불지 않아요. 몰아칠 때 소리가 커지며 높아져요.
     const gust = drive.isBuried ? 0 : drive.gust * (0.55 + 0.45 * noise1(now * 0.9, 5)) * (0.35 + 0.65 * snow), sway = noise1(now * 0.7, 9);
     set(this.howl.gain.gain, gust * 2, 0.15);
@@ -158,6 +193,33 @@ export class Sound {
     set(this.sleet.gain.gain, gust * 0.5 * (0.8 + 0.2 * noise1(now * 7, 13)));
     set(this.cover.frequency, drive.isBuried ? 210 : OPEN, drive.isBuried ? 0.16 : 0.02);
   }
+
+  /** 차 밖의 밤바람. 숨 쉬듯 불었다 잦아들고, 이따금 전깃줄이 낮게 울어요. */
+  private blow(now: number): void {
+    const breath = 0.5 + 0.5 * noise1(now * 0.23, 3), set = (param: AudioParam, value: number, time: number) => param.setTargetAtTime(value, now, time);
+    set(this.wind.gain.gain, 0.3 + breath * 0.55, 0.3);
+    set(this.wind.filter.frequency, 330 + breath * 420, 0.3);
+    set(this.howl.gain.gain, Math.max(0, breath - 0.55) * 0.35, 0.4);
+    set(this.howl.filter.frequency, 430 + breath * 190, 0.4);
+    for (const quiet of [this.beside.left, this.beside.right, this.sleet]) set(quiet.gain.gain, 0, 0.05);
+    set(this.cover.frequency, OPEN, 0.02);
+  }
+
+  /** 문을 열고 타서 닫아요. shut은 닫힐 때까지의 시간(초)이에요. */
+  board(shut: number): void {
+    const now = this.ctx.currentTime;
+    this.pop(now + 0.02, this.volume, DOOR_OPEN, -0.4, this.buttons);
+    this.pop(now + shut, this.volume, DOOR_SHUT, -0.3, this.buttons);
+  }
+
+  /** 단추를 눌렀을 때 */
+  click(): void {
+    const now = this.ctx.currentTime;
+    SWITCH.forEach((pops, i) => this.pop(now + i * 0.07, 1, pops, 0, this.buttons));
+  }
+
+  /** 고를 것이 한 칸 넘어가거나, 결과의 계단이 하나씩 채워질 때. after초 뒤에 나요. */
+  notch(after = 0, power = 1): void { this.pop(this.ctx.currentTime + after, power, NOTCH, 0, this.buttons); }
 
   /** 눈덩이 하나가 발밑을 때려요. 큰 것은 드물어요. */
   private pelt(now: number, power: number): void {
@@ -216,9 +278,9 @@ export class Sound {
   }
 
   /** 이쪽저쪽에서 들릴 소리를 넣는 곳 */
-  private aside(pan: number): StereoPannerNode {
+  private aside(pan: number, into: AudioNode = this.mix): StereoPannerNode {
     const side = new StereoPannerNode(this.ctx, { pan });
-    side.connect(this.mix);
+    side.connect(into);
     return side;
   }
 
@@ -269,8 +331,8 @@ export class Sound {
     for (const { at, pops } of GATE) this.pop(now + at, this.levels.engine * (0.85 + Math.random() * 0.3), pops, STICK);
   }
 
-  private pop(at: number, power: number, pops: readonly Pop[], pan = 0): void {
-    const { ctx } = this, out = this.aside(pan);
+  private pop(at: number, power: number, pops: readonly Pop[], pan = 0, into?: AudioNode): void {
+    const { ctx } = this, out = this.aside(pan, into);
     for (const [frequency, Q, size, length] of pops) {
       const burst = new AudioBufferSourceNode(ctx, { buffer: this.noise });
       const envelope = new GainNode(ctx, { gain: 0.001 });
@@ -281,12 +343,13 @@ export class Sound {
     }
   }
 
-  /** 같은 잡음을 같은 때부터 틀면 겹치는 음이 서로 지워져요. 다른 층 위에 얹을 층은 from(초)을 달리해요. */
-  private layer(buffer: AudioBuffer, type: BiquadFilterType, frequency: number, Q: number, from = 0): Layer {
+  /** 같은 잡음을 같은 때부터 틀면 겹치는 음이 서로 지워져요. 다른 층 위에 얹을 층은 from(초)을 달리해요. pan을 주면 그쪽 창에서 들려요. */
+  private layer(buffer: AudioBuffer, type: BiquadFilterType, frequency: number, Q: number, from = 0, pan = 0): Layer {
     const source = new AudioBufferSourceNode(this.ctx, { buffer, loop: true });
     const filter = new BiquadFilterNode(this.ctx, { type, frequency, Q });
     const gain = new GainNode(this.ctx, { gain: 0 });
-    source.connect(filter).connect(gain).connect(this.road);
+    source.connect(filter).connect(gain);
+    (pan ? gain.connect(new StereoPannerNode(this.ctx, { pan })) : gain).connect(this.road);
     source.start(0, from);
     return { source, gain, filter };
   }

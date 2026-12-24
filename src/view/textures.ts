@@ -157,7 +157,8 @@ export function paintBeam(): THREE.CanvasTexture {
   });
 }
 
-export function paintGlow(): THREE.CanvasTexture {
+/** isSmeared면 와이퍼가 쓸고 간 젖은 유리에서처럼 빛줄기가 뻗어요. */
+export function paintGlow(isSmeared = false): THREE.CanvasTexture {
   return paint(256, 256, (g) => {
     const glow = g.createRadialGradient(128, 128, 0, 128, 128, 128);
     glow.addColorStop(0, 'rgba(255,255,255,1)');
@@ -167,5 +168,20 @@ export function paintGlow(): THREE.CanvasTexture {
     glow.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = glow;
     g.fillRect(0, 0, 256, 256);
+    if (!isSmeared) return;
+    g.globalCompositeOperation = 'lighter';
+    g.translate(128, 128);
+    for (const [turn, long, power] of [[0.12, 1, 0.5], [1.32, 0.8, 0.34], [1.74, 0.62, 0.22], [2.75, 0.5, 0.18]]) {
+      g.save();
+      g.rotate(turn);
+      g.scale(long, 0.018);
+      const ray = g.createRadialGradient(0, 0, 0, 0, 0, 127);
+      ray.addColorStop(0, `rgba(255,255,255,${power})`);
+      ray.addColorStop(0.35, `rgba(255,255,255,${power * 0.3})`);
+      ray.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = ray;
+      g.fillRect(-128, -128, 256, 256);
+      g.restore();
+    }
   });
 }

@@ -99,7 +99,7 @@ function lacquer(car: THREE.Group, light: THREE.Color) {
     .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * (1. - frost);')
     .replace('#include <normal_fragment_maps>', `normal = normalize(normal + (viewMatrix * vec4(mat3(carWorld) * vec3(drop.x, 0., drop.y), 0.)).xyz * .5);`)
     .replace('#include <opaque_fragment>', `vec3 n = normal * mat3(viewMatrix) * mat3(carWorld);
-      outgoingLight += diffuseColor.rgb * (outside * .42 + vec3(.024, .04, .052)) * (.68 + n.y * .38);
+      outgoingLight += diffuseColor.rgb * (outside * .42 + vec3(.0022, .003, .0038)) * (.68 + n.y * .38);
       #include <opaque_fragment>`);
   };
   return mat;
@@ -134,11 +134,11 @@ export function finishes(car: THREE.Group, light: THREE.Color) {
         vec3 n = normal * mat3(viewMatrix) * mat3(carWorld);
         float ao = .19 + .81 * smoothstep(.34, .87, cabinPos.y);
         float value = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
-        vec3 bounce = outside * .42 + vec3(.024, .04, .052);
+        vec3 bounce = outside * .42 + vec3(.0022, .003, .0038);
         outgoingLight += diffuseColor.rgb * bounce * (.68 + n.y * .38);
         vec3 cluster = cabinPos - vec3(-.37,.82,-.32);
         float spill = 1. - smoothstep(.018,.19,dot(cluster, cluster));
-        outgoingLight += vec3(.038,.108,.095) * spill * diffuseColor.rgb * (1. - n.z * .64);
+        outgoingLight += vec3(.007,.02,.0175) * spill * diffuseColor.rgb * (1. - n.z * .64);
         float edge = smoothstep(.5,.72,abs(cabinPos.x)) * smoothstep(.5,.92,cabinPos.y);
         outgoingLight += bounce * diffuseColor.rgb * edge * (1.2 - .7 * n.y);
         outgoingLight += env * bounce * (.19 + rim * .72 + metalnessFactor * .58)

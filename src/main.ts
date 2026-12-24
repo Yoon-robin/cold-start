@@ -18,6 +18,7 @@ import { Rumble, STILL } from './ui/rumble.ts';
 import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveResult, saveSettings, saveSlide } from './ui/store.ts';
 import { dayCode, listDays } from './ui/week.ts';
 import type { Room } from './view/shots.ts';
+import { SHUT } from './view/stand.ts';
 import { World } from './view/world.ts';
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -52,9 +53,7 @@ let course = new Course(code);
 let goals = buildGoals(course.road);
 /** 링크로 받은 친구 기록 */
 let friend: Goal | null = null;
-/** 메뉴에서는 출발 표지를 지나 가로등이 보이는 곳에 서 있어요(m). 표지가 제목과 겹치지 않아요. */
-const PARKED = 40;
-let drive = new Drive('sprint', course, PARKED);
+let drive = new Drive('sprint', course);
 let tape = new Tape();
 let caller = new Caller();
 let screen: Screen = 'menu';
@@ -217,8 +216,14 @@ function dissolve(): void {
   };
 }
 
-/** 결과 창 둘레에서 가장 넓은 빈자리 */
+const isStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** 메뉴나 결과 창 둘레에서 가장 넓은 빈자리 */
 function findRoom(): Room {
+  if (screen === 'menu') {
+    const title = document.querySelector('h1')!.getBoundingClientRect(), list = document.querySelector('.choose')!.getBoundingClientRect(), x = list.right / innerWidth, y = title.bottom / innerHeight;
+    return x < 0.75 ? { x, y: 0, w: 1 - x, h: 1 } : { x: 0, y, w: 1, h: Math.max(0.12, list.top / innerHeight - y) };
+  }
   const { left, right, top } = get('result').getBoundingClientRect(), x = right / innerWidth;
   return [{ x: 0, y: 0, w: left / innerWidth, h: 1 }, { x, y: 0, w: 1 - x, h: 1 }, { x: 0, y: 0, w: 1, h: top / innerHeight }].reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
 }
@@ -228,7 +233,7 @@ function showResult(): void {
   dissolve();
   show('result');
   world.room = findRoom();
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) world.play(tape);
+  if (!isStill()) world.play(tape);
 }
 
 /** 연습하러 가기 전에 사고가 난 판. 연습을 마치면 여기로 돌아와요. */
@@ -236,7 +241,8 @@ let crashed: Drive | null = null;
 
 function start(mode: Mode, corner?: Corner): void {
   void startAudio();
-  dissolve();
+  const isBoarding = screen === 'menu' && !isStill();
+  if (!isBoarding) dissolve();
   keepDistance();
   drive = corner ? Drive.practise(course, corner) : new Drive(mode, course);
   // 다시 달릴 때는 기다릴 것 없이 엔진이 돌고 있어요.
@@ -247,7 +253,8 @@ function start(mode: Mode, corner?: Corner): void {
   hud.reset();
   applySettings();
   pickTarget();
-  showDrive();
+  showDrive(isBoarding);
+  document.documentElement.classList.toggle('boarding', isBoarding);
   show('driving');
 }
 
@@ -277,10 +284,13 @@ function carryOn(): void {
 }
 
 /** 함께 달리는 차나 지난번에 멈춘 차와 같이 보여 줘요. */
-function showDrive(): void {
+function showDrive(isBoarding = false): void {
   tape = new Tape();
   const { mode } = drive, isGuide = mode === 'sprint' && isNewcomer();
-  world.show(drive, mode === 'sprint' ? { trace: isGuide ? goals[GUIDE].trace : target?.trace ?? [], isGuide } : { farthest: mode === 'endless' ? best.endless : 0 });
+  const company = mode === 'sprint' ? { trace: isGuide ? goals[GUIDE].trace : target?.trace ?? [], isGuide } : { farthest: mode === 'endless' ? best.endless : 0 };
+  if (!isBoarding) return world.show(drive, company);
+  world.board(drive, company);
+  sound?.board(SHUT);
 }
 
 /** 사고 난 굽이만 다시 돌아 봐요. 연습을 마친 뒤에 누르면 한 번 더 돌아요. */
@@ -308,11 +318,12 @@ function openMenu(): void {
     goals = buildGoals(course.road);
   }
   friend = friendTime === undefined ? null : buildMatch(course.road, friendTime);
-  drive = new Drive(drive.mode, course, PARKED);
+  drive = new Drive(drive.mode, course);
   applySettings();
-  world.show(drive);
+  world.park(drive, isStill());
   paintMenu();
   show('menu');
+  world.room = findRoom();
 }
 
 function setCode(next: number): void {
@@ -537,6 +548,8 @@ function finish(): void {
   paintMore(more);
   get('steps').hidden = !isFinish;
   if (isFinish) paintSteps(record);
+  // 계단이 솟는 때(style.css의 climb)에 맞춰요.
+  get('steps').querySelectorAll('.new').forEach((step) => sound?.notch(0.45 + 0.13 * [...step.parentElement!.children].indexOf(step), 0.8));
   paintWhy();
   paintBends();
   paintButtons('다시 달리기', failedCorner() ? '이 굽이 연습' : '');
@@ -600,6 +613,7 @@ function choices(): (HTMLButtonElement | HTMLInputElement)[] {
 function moveFocus(step: 1 | -1): boolean {
   const list = choices();
   if (!list.length) return false;
+  sound?.notch();
   const at = list.findIndex((c) => c === document.activeElement);
   list[at < 0 ? (step > 0 ? 0 : list.length - 1) : (at + step + list.length) % list.length].focus({ focusVisible: true } as FocusOptions);
   return true;
@@ -675,6 +689,10 @@ function act(action: Action): boolean {
 
 function bind(): void {
   input.onAction = act;
+  // 메뉴에서도 처음 누르는 때부터 바깥 소리가 들려요. 브라우저는 그 전에는 소리를 못 내게 해요.
+  for (const type of ['click', 'keydown']) addEventListener(type, () => void startAudio(), { once: true });
+  addEventListener('click', (e) => { if ((e.target as Element).closest('button, input:not([type=range])')) sound?.click(); });
+  form.addEventListener('input', (e) => { if ((e.target as HTMLInputElement).type === 'range') sound?.notch(0, 0.6); });
   world.glance = input.glance;
   for (const way of document.querySelectorAll<HTMLElement>('.way')) way.onclick = () => start(way.dataset.mode as Mode);
   get('today').onclick = () => setCode(dayCode(new Date()));
@@ -801,13 +819,13 @@ function advance(dt: number): void {
 function frame(dt: number): void {
   input.pollPad();
   // 크기를 바꾸면 캔버스가 지워지니 그리기 바로 전에 해요.
-  if (isResized) { isResized = false; isStale = true; world.resize(); if (screen === 'result') world.room = findRoom(); }
+  if (isResized) { isResized = false; isStale = true; world.resize(); if (screen === 'result' || screen === 'menu') world.room = findRoom(); }
   if (screen !== 'paused') advance(dt);
   input.rumble(settings.hasShake && screen === 'driving' ? rumble.update(drive, dt) : STILL, performance.now());
   // 장치가 멈춰 있으면 소리의 시계도 멈춰서, 바꾸라는 말이 한때에 쌓이기만 해요.
   if (audio?.state === 'running') {
     sound!.duck(voice.isSpeaking);
-    sound!.update(drive, screen === 'driving' || screen === 'result');
+    sound!.update(world.seen, screen === 'paused' ? null : world.ear);
   }
   if (screen !== 'paused' || isStale) world.render(screen === 'paused' ? 0.0005 : dt);
   isStale = false;

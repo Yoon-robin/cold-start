@@ -48,9 +48,9 @@ export class Flares {
       const power = 1 + (noise1(now * 13, 21 + i) * 0.22 + noise1(now * 31, 31 + i) * 0.12) * shake;
       if (Math.abs(s - SPRINT) < 90) burst.burn(tip, dt);
       // 심지 바로 옆 눈이 하얗게 타지 않게 빛은 조금 위에 둬요.
-      return { at: tip.clone().setY(tip.y + 0.5), color: RED, power: 30 * power, d: Math.abs(s - SPRINT) };
+      return { at: tip.clone().setY(tip.y + 0.5), color: RED, power: 13 * power, d: Math.abs(s - SPRINT) };
     });
-    this.glow.color.copy(RED).multiplyScalar(lamps[0].power / 30 * 2.2);
+    this.glow.color.copy(RED).multiplyScalar(lamps[0].power / 13 * 1.3);
     return lamps;
   }
 }

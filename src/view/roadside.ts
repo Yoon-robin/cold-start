@@ -13,7 +13,7 @@ import { createSurface } from './snow.ts';
 import { SHINE } from './snowfall.ts';
 import { paint, paintGlow } from './textures.ts';
 
-export const SODIUM = new THREE.Color(1, 0.5, 0.13);
+export const SODIUM = new THREE.Color(1, 0.67, 0.36);
 type Surface = 'road' | keyof Parts;
 
 function place(p: Sample, lat: number, y: number): THREE.Vector3 {
@@ -83,6 +83,7 @@ export class Roadside {
   private road!: Road;
   private mode!: Mode;
   private readonly ahead: number;
+  private readonly gate = new THREE.Group();
 
   constructor(ahead: number) {
     this.ahead = ahead;
@@ -103,7 +104,7 @@ export class Roadside {
       sign: yieldTo(retro({ map: sheeting(), vertexColors: true }, 2.38), this.uCar),
       glass: yieldTo(mirrorGlass(), this.uCar),
     };
-    this.glow = new THREE.SpriteMaterial({ map: paintGlow(), color: SODIUM.clone().multiplyScalar(0.75), ...SHINE, depthWrite: false, fog: true });
+    this.glow = new THREE.SpriteMaterial({ map: paintGlow(true), color: SODIUM.clone().multiplyScalar(1.1), ...SHINE, depthWrite: false, fog: true });
   }
 
   /** 달리는 방식만 바뀌었으면 출발선 둘레는 그대로 써요. 방식마다 다른 표지는 1 km부터 나와요. */
@@ -144,6 +145,9 @@ export class Roadside {
       if (!piece.visible && !this.isHome(i)) this.remove(i);
     }
   }
+
+  /** 출발 표지. 메뉴에서는 제목과 겹쳐서 걷어 둬요. */
+  set hasGate(has: boolean) { this.gate.visible = has; }
 
   setCar(inverse: THREE.Matrix4): void { this.uCar.value.copy(inverse); }
 
@@ -220,10 +224,20 @@ export class Roadside {
         }
       }
     }
-    if (from <= GATE && to > GATE) this.addGate(group, parts, GATE, 'Cold Start', '출발');
     if (this.mode !== 'sprint') for (let km = Math.max(1, Math.ceil(from / 1000)); km * 1000 < to; km++) this.addMilestone(group, parts, km);
     if (this.mode === 'sprint' && from <= SPRINT && to > SPRINT) this.addGate(group, parts, SPRINT, '정상', '도착');
+    this.assemble(group);
+    if (from > GATE || to <= GATE) return;
+    for (const batch of Object.values(parts)) batch.clear();
+    this.gate.clear();
+    this.addGate(this.gate, parts, GATE, 'Cold Start', '출발');
+    this.assemble(this.gate);
+    group.add(this.gate);
+  }
 
+  /** 모아 둔 조각을 재료마다 하나로 합쳐 group에 넣어요. */
+  private assemble(group: THREE.Group): void {
+    const { scratch: parts } = this;
     for (const key of Object.keys(parts) as (keyof Parts)[]) {
       if (!parts[key].size) continue;
       const worldUV = key === 'metal' || key === 'soft' || key === 'snow';

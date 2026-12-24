@@ -193,20 +193,19 @@ test('가만히 두어도 시동은 1초쯤에 걸려, 한 번 치솟았다가 �
   assert.equal(drive.time, 0);
 });
 
-test('급한 굽이에서 갈 길이 세로로 든 휴대폰 화면 안에 있다', () => {
-  // 세로 화면은 가운데에서 옆으로 0.56 rad까지 보여요.
-  const HALF = 0.56;
+for (const [name, isWide, half] of [['세로로 든 휴대폰', false, 0.56], ['넓은', true, 0.78]] as const) test(`급한 굽이에서 갈 길이 ${name} 화면 안에 있다`, () => {
+  // half는 가운데에서 옆으로 보이는 각(rad)이에요.
   let total = 0, lost = 0;
   for (const code of [21, 340, 777, 4242]) {
     const drive = new Drive('sprint', new Course(code)), { car, road } = drive;
     for (let i = 0, look = 0; i < 60 * 200 && !drive.outcome; i++) {
       // 빠르게 들어가 미끄러지며 도는 운전자. 얌전히 돌면 어디를 봐도 길이 보여요.
       drive.step(botInput(drive, 0.8), TICK);
-      look += (gazeAlong(road, car, drive.spot.s) - look) * 5 * TICK;
+      look += (gazeAlong(road, car, drive.spot.s, isWide) - look) * 5 * TICK;
       if (drive.speed < 6 || Math.abs(road.at(drive.spot.s + drive.speed * 0.8).k) < 1 / 45) continue;
       const p = road.at(drive.spot.s + drive.speed * 1.8), off = Math.atan2(p.x - car.x, car.z - p.z) - car.psi - look;
       total++;
-      if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > HALF) lost++;
+      if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > half) lost++;
     }
   }
   assert.ok(total > 1000 && lost === 0, `${lost}/${total}`);

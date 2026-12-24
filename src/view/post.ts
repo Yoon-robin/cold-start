@@ -112,8 +112,9 @@ const Grade = {
       vec3 color = vec3(texture2D(tDiffuse, .5 + bent * (1. - split)).r, texture2D(tDiffuse, .5 + bent).g, texture2D(tDiffuse, .5 + bent * (1. + split)).b);
       color *= mix(1., smoothstep(.95, .2, length(c)), .5);
       float l = dot(color, vec3(.2126, .7152, .0722));
-      // 밤눈: 어두운 곳은 채도를 낮추고 푸르게
-      color = mix(vec3(l) * vec3(.74, .92, 1.22), color, smoothstep(.0, .05, l));
+      // 밤눈: 어두운 곳은 채도를 낮추고 푸르게. 조금 밝은 곳도 색을 덜어야 등불 아래 눈이 모래처럼 보이지 않아요. 미등의 빨강은 지켜요.
+      float bright = max(color.r, max(color.g, color.b)), vivid = smoothstep(.35, .8, (bright - min(color.r, min(color.g, color.b))) / max(bright, 1e-4));
+      color = mix(vec3(l) * mix(vec3(.8, .94, 1.14), vec3(1.05, .99, .9), smoothstep(.0, .12, l)), color, smoothstep(.0, .03, bright) * mix(mix(.5, .85, smoothstep(.1, .7, bright)), 1., vivid));
       color = film(color);
       color = mix(color * 12.92, 1.055 * pow(max(color, 0.), vec3(1. / 2.4)) - .055, step(.0031308, color));
       // 밝기 설정: 어두운 곳만 들어 올려요. 전조등과 표지판은 하얗게 날아가지 않아요.
