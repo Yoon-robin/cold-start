@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadBest, saveResult } from '../src/ui/store.ts';
 import { createCar, stepCar, type Car, type Controls, type Surface } from '../src/sim/car.ts';
+import { placeAt } from './place.ts';
 import { Course, Drive, PENALTY, SPLIT, SPRINT, steerAlong } from '../src/sim/drive.ts';
 import { Caller, isTooFast, paceOf, speakNote, speakNumber } from '../src/sim/notes.ts';
 import { CELL } from '../src/sim/forest.ts';
@@ -642,11 +643,24 @@ test('같은 때에 같은 키를 누르면 화면이 느리든 빠르든 드리
   const slides = [30, 60, 120].map((fps) => {
     const drive = new Drive('sprint', new Course(1234));
     // 왼쪽으로 흘렸다가 오른쪽으로 넘기며 길을 벗어나요. 잡은 때와 벗어난 때가 아주 가까워요.
-    for (let i = 0; i < 8 * fps; i++) { const t = i / fps; drive.step({ steer: t < 4.5 ? 0 : t < 4.5 + 25 / 30 ? -1 : t < 4.5 + 56 / 30 ? 1 : 0, throttle: 1, brake: 0 }, 1 / fps); }
+    // 키는 1/30초의 칸으로 세요. 소수로 세면 끝자리 때문에 누르는 때가 화면마다 한 칸씩 어긋나요.
+    for (let i = 0; i < 8 * fps; i++) { const t = Math.floor((i * 30) / fps); drive.step({ steer: t < 135 ? 0 : t < 160 ? -1 : t < 191 ? 1 : 0, throttle: 1, brake: 0 }, 1 / fps); }
     return drive.longestSlide.toFixed(3);
   });
   assert.equal(new Set(slides).size, 1, slides.join(' '));
   assert.ok(Number(slides[0]) > 5);
+});
+
+test('길가 눈에 걸쳐도 벽에 부딪힌 것처럼 멈추지 않지만, 깊이 빠지면 나무에 닿기 전에 느려진다', () => {
+  const slow = (lat: number) => {
+    const drive = placeAt(new Course(42), 400, lat, 22);
+    for (let i = 0; i < 6; i++) drive.step({ steer: 0, throttle: 0, brake: 0 }, 1 / 60);
+    return (22 - drive.speed) * 10;
+  };
+  const road = slow(1), edge = slow(4.4), deep = slow(5.6);
+  // 브레이크를 꽉 밟은 것(약 6 m/s²)보다 약해야 해요.
+  assert.ok(edge > road + 1 && edge < 7, `길 ${road}, 가장자리 ${edge}`);
+  assert.ok(deep > 20, `깊은 눈 ${deep}`);
 });
 
 test('드리프트는 부딪히면 사라지고, 나아간 길보다 길게 쳐주지 않는다', () => {
@@ -762,17 +776,21 @@ test('"정상"에서 사고 뒤에 이어 달리면 시간을 더하고, 브레�
     }
     return drive;
   };
+  // 길마다 운이 갈려서 몇 길만 보면 못 믿어요. 열여섯 길의 가운데 값으로 봐요.
   let crashes = 0;
-  for (const code of [902, 903, 950, 951]) {
+  const behind: number[] = [];
+  for (let code = 900; code < 916; code++) {
     const rough = run(code, (d) => ({ ...botInput(d, 9), brake: 0, throttle: 1 })), calm = run(code, (d) => botInput(d));
     crashes += rough.rescues;
-    if (rough.rescues) assert.ok(rough.time > calm.time + 10, `${code}: ${rough.time} / ${calm.time}`);
+    if (rough.rescues) behind.push(rough.time - calm.time);
     if (rough.outcome?.kind !== 'finish') continue;
     // 자취가 시간과 맞아야 최고 기록의 차로 다시 달려요.
     assert.ok(Math.abs((rough.trace.length / 3) * TRACE_STEP - rough.time) < 0.5);
     assert.ok(rough.splits.length === SPRINT / SPLIT && rough.splits.every((t, i) => !i || t > rough.splits[i - 1]));
   }
-  assert.ok(crashes >= 4, `사고 ${crashes}`);
+  behind.sort((a, b) => a - b);
+  assert.ok(crashes >= 16 && behind[behind.length >> 1] > PENALTY, `사고 ${crashes}, 느린 만큼 ${behind.map((t) => t.toFixed(0)).join(' ')}`);
+  assert.ok(behind.filter((t) => t < 0).length <= behind.length / 8, `박는 쪽이 빠른 길 ${behind.map((t) => t.toFixed(0)).join(' ')}`);
 });
 
 test('길 밖 눈에 파묻혀 서 있으면 벗어난 것으로 치고, 길 위나 눈보라 앞에서 서 있는 것은 그대로 둔다', () => {

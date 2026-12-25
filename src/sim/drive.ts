@@ -69,13 +69,13 @@ export function steerAlong(road: Road, car: Car, s: number, lat = 0): number {
 }
 
 /**
- * 운전자가 고개를 돌리는 각(rad, 오른쪽이 +). 미끄러질 때는 차 앞이 아니라 가는 쪽을 보고, 1초 뒤에 지날 길 쪽으로 절반쯤 더 돌려요.
+ * 운전자가 고개를 돌리는 각(rad, 오른쪽이 +). 미끄러질 때는 차 앞이 아니라 가는 쪽을 보고, 1초 뒤에 지날 길 쪽으로 절반 넘게 더 돌려요.
  * 가는 쪽만 보면 급한 굽이에서 갈 길이 세로로 든 휴대폰의 화면 밖으로 나가요. 다 돌리면 차가 어디를 보는지 알 수 없어요.
  * 옆이 많이 보일수록 고개를 덜 돌려요. 고개가 다 따라가면 차가 도는 것이 느껴지지 않아요. half는 화면 가운데에서 옆 끝까지의 각(rad)이에요.
  */
 export function gazeAlong(road: Road, car: Car, s: number, half: number): number {
   const ahead = clamp(bearing(road, car, s + 4 + car.vx), -0.6, 0.6) * smoothstep(3, 8, car.vx);
-  const narrow = clamp(driftOf(car) * 0.8 + car.steer * 0.15 + ahead * 0.5, -0.6, 0.6), wide = clamp(driftOf(car) * 0.4 + ahead * 0.28, -0.36, 0.36);
+  const narrow = clamp(driftOf(car) * 0.8 + car.steer * 0.15 + ahead * 0.6, -0.6, 0.6), wide = clamp(driftOf(car) * 0.4 + ahead * 0.28, -0.36, 0.36);
   return lerp(narrow, wide, clamp((half - 0.56) / 0.22, 0, 1));
 }
 
@@ -84,6 +84,12 @@ function createCarOn(road: Road, s: number): Car {
   const p = road.at(s);
   return createCar(p.x + Math.cos(p.psi) * 1.1, p.z + Math.sin(p.psi) * 1.1, p.psi);
 }
+
+/**
+ * 눈이 차를 붙잡는 세기(1/s). 깊은 곳은 속도에 그대로 비례해서(deep) 길을 벗어난 차가 나무에 닿기 전에 느려져요.
+ * 길 가운데에서 from~to(m)의 가장자리는 still(m/s²)과 1 m/s마다 rush만 받아요. 여기까지 비례하면 살짝 걸쳐도 벽에 부딪힌 것처럼 멈춰요.
+ */
+const PLOUGH = { deep: 1.5, still: 3.5, rush: 0.3, from: 4.2, to: 5.6 } as const;
 
 /**
  * 길가 눈둑: 차 뒤가 길 가운데에서 from(m)을 넘으면 닿기 시작해 to에서 꽉 차요. 밖으로 밀리는 빠르기의 stiff배로, 많아야 most(m/s²)까지 되밀어요.
@@ -302,9 +308,11 @@ export class Drive {
     const crest = (grade(this.spot.s + 4) - grade(this.spot.s - 4)) / 8;
     // 갓길 비탈에 빠져도 천천히 기어오를 수 있게, 느릴 때는 눈을 파고들어요.
     const dig = deep * (1 - smoothstep(2, 6, this.speed));
+    const edge = Math.min(PLOUGH.deep, PLOUGH.rush + PLOUGH.still / Math.max(1, this.speed));
+    const plough = deep * lerp(edge, PLOUGH.deep, smoothstep(PLOUGH.from, PLOUGH.to, a));
     stepCar(car, input, {
       mu: lerp(lerp(packed, 0.3, p.ice) * lerp(1, 0.72, deep), 1.1, dig),
-      drag: deep * 1.5 - dig * 0.75,
+      drag: plough - dig * 0.75,
       riseAhead: rise(s * 1.3, -c * 1.3),
       riseRight: rise(c * 0.75, s * 0.75),
       load: clamp(1 + (crest * car.vx * car.vx) / 9.81, 0.55, 1.35),
