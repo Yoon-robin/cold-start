@@ -4,13 +4,16 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
-/** 셔터가 열려 있는 시간(초). 길수록 빠를 때 더 흘러요. */
-const SHUTTER = 1 / 75;
+/**
+ * 셔터가 열려 있는 시간(초)과 번진 길이를 나눠 찍는 횟수의 절반. move는 나아가서, turn은 고개가 돌아서 생기는 번짐이에요.
+ * 운전석에서 도는 것까지 길게 열면 미끄러질 때마다 굽이와 표지가 뭉개져요. 길가의 카메라는 늘 고개를 돌려서, 오래 열면 찍는 차까지 번져요.
+ */
+const SHUTTER = { seat: { move: 1 / 30, turn: 1 / 75, taps: 6 }, roadside: { move: 1 / 75, turn: 1 / 75, taps: 9 } } as const;
 
 // 점마다 지난 프레임에 어디 있었는지 깊이로 되짚어, 셔터가 열린 동안 움직인 만큼 흐리게 해요.
 // 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
 const Rush = {
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uOpen: { value: 0 }, uTaps: { value: 3 } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uOpen: { value: 0 }, uTaps: { value: SHUTTER.seat.taps } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack; uniform float uOpen; uniform int uTaps; varying vec2 vUv;
@@ -18,7 +21,7 @@ const Rush = {
       vec4 own = texture2D(tDiffuse, vUv);
       highp vec4 was = uBack * vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.);
       vec2 flow = (vUv - (was.xy / was.w * .5 + .5)) * uOpen;
-      flow *= min(1., .05 / max(length(flow), 1e-5));
+      flow *= min(1., .12 / max(length(flow), 1e-5));
       vec4 sum = vec4(own.rgb, 1.) * .001;
       // 표본 사이가 줄무늬로 보이지 않게 점마다 조금씩 어긋나게 찍어요.
       float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
@@ -131,11 +134,12 @@ export class Post {
   private readonly mirror = new ShaderPass(Mirror);
   private readonly rush = new ShaderPass(Rush);
   private readonly camera: THREE.PerspectiveCamera;
-  /** 지난 프레임의 시점(세계 → 화면) */
-  private readonly before = new THREE.Matrix4();
+  /** 지난 프레임의 시점 */
+  private readonly before = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
   private isFirst = true;
   /** 시점이 막 건너뛰었는지. 지난 프레임과 이어지지 않으니 흐름을 넣지 않아요. */
   private isCut = true;
+  private shutter: (typeof SHUTTER)[keyof typeof SHUTTER] = SHUTTER.seat;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number) {
     this.camera = camera;
@@ -165,7 +169,10 @@ export class Post {
   setLight(light: number): void { this.grade.uniforms.uLight.value = light; }
 
   /** 고개를 돌리는 길가의 카메라는 화면이 크게 번져서, 달릴 때만큼만 찍으면 눈송이가 점점이 끊겨요. */
-  set isPanning(is: boolean) { this.rush.uniforms.uTaps.value = is ? 9 : 3; }
+  set isPanning(is: boolean) {
+    this.shutter = is ? SHUTTER.roadside : SHUTTER.seat;
+    this.rush.uniforms.uTaps.value = this.shutter.taps;
+  }
 
   cut(): void { this.isCut = true; }
 
@@ -188,10 +195,12 @@ export class Post {
       if (body) uniforms.uBody.value.copy(body).invert().multiply(camera.matrixWorld);
       uniforms.uSky.value.copy(sky);
     }
-    const now = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorld.clone().invert());
-    this.rush.uniforms.uBack.value.copy(now).invert().premultiply(before);
-    before.copy(now);
-    this.rush.uniforms.uOpen.value = this.isCut ? 0 : SHUTTER / Math.max(dt, 0.004);
+    const { move, turn } = this.shutter, at = new THREE.Vector3(), facing = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    camera.matrixWorld.decompose(at, facing, new THREE.Vector3());
+    const past = new THREE.Matrix4().compose(before.at, facing.clone().slerp(before.turn, turn / move), one);
+    this.rush.uniforms.uBack.value.multiplyMatrices(camera.projectionMatrix, past.invert()).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
+    before.at.copy(at); before.turn.copy(facing);
+    this.rush.uniforms.uOpen.value = this.isCut ? 0 : move / Math.max(dt, 0.004);
     this.isCut = false;
     this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 10;
     this.grade.uniforms.uFade.value = fade;
