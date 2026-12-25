@@ -21,6 +21,9 @@ const GATE: readonly { at: number; pops: readonly Pop[] }[] = [
 /** 운전석에서 듣는 자리 -1(왼쪽)..1(오른쪽). 기어봉은 오른손 옆에 있어요. */
 const STICK = 0.35, DOOR = 0.75;
 
+/** 난간 기둥 사이(m). rail.ts가 세우는 간격이에요. */
+const RAIL_POST = 4;
+
 /** 듣는 자리. 운전석, 세워 둔 차 옆, 길가. 길가에서는 차까지의 거리(m)와 다가오는 빠르기(m/s)에 따라 달라져요. */
 export type Ear = 'seat' | 'parked' | { far: number; closing: number };
 
@@ -58,6 +61,8 @@ export class Sound {
   private readonly wind: Layer;
   /** 내 차 소리가 길가의 것에 부딪혀 돌아오는 소리. 옆을 지날 때마다 그쪽 창에서 휙 하고 들려요. */
   private readonly beside: { left: Layer; right: Layer };
+  /** 난간에 닿은 쪽 문짝이 긁히는 소리 */
+  private readonly scrape: { left: Layer; right: Layer };
   /** 틈새에서 우는 바람과 차체를 때리는 눈. 눈보라가 바로 뒤에 왔을 때만 나요. */
   private readonly howl: Layer;
   private readonly sleet: Layer;
@@ -98,9 +103,11 @@ export class Sound {
     this.buttons.connect(this.limiter);
     this.engineTone.connect(this.body).connect(this.engineGain).connect(this.mix);
     this.tyre = this.layer(this.noise, 'lowpass', 200, 0.2);
-    this.grit = this.layer(samples.get('grit', ctx.sampleRate), 'bandpass', 900, 0.5);
+    const grit = samples.get('grit', ctx.sampleRate);
+    this.grit = this.layer(grit, 'bandpass', 900, 0.5);
     this.wind = this.layer(this.noise, 'lowpass', 300, 0.2);
     this.beside = { left: this.layer(this.noise, 'bandpass', 1500, 0.6, 0.6, -DOOR), right: this.layer(this.noise, 'bandpass', 1500, 0.6, 1.4, DOOR) };
+    this.scrape = { left: this.layer(grit, 'bandpass', 1500, 0.8, 0.5, -DOOR), right: this.layer(grit, 'bandpass', 1500, 0.8, 1.1, DOOR) };
     this.howl = this.layer(this.noise, 'bandpass', 520, 5, 1);
     this.sleet = this.layer(this.noise, 'bandpass', 3800, 0.7, 2);
     this.clods = samples.get('clods', ctx.sampleRate);
@@ -186,6 +193,13 @@ export class Sound {
       set(gain.gain, rush * Math.min(0.5, 2.5 * close ** 1.6), 0.015);
       set(filter.frequency, 1500 + v * 14 + ahead * v * 16, 0.02);
     }
+    // 기둥을 지날 때마다 철판이 단단해져서 "드르륵" 하고 끊겨 들려요.
+    const { force, fy } = drive.scrape, rib = 0.72 + 0.28 * Math.cos((spot.s / RAIL_POST) * Math.PI * 2);
+    for (const [side, { gain, filter, source }] of [[-1, this.scrape.left], [1, this.scrape.right]] as const) {
+      set(gain.gain, side * fy > 0 ? force * rib * clamp(v / 16, 0, 1) * 1.1 : 0, 0.02);
+      set(filter.frequency, 760 + v * 26, 0.05);
+      set(source.playbackRate, 1.1 + clamp(v / 30, 0, 1) * 0.6, 0.05);
+    }
     // 바람은 고르게 불지 않아요. 몰아칠 때 소리가 커지며 높아져요.
     const gust = drive.isBuried ? 0 : drive.gust * (0.55 + 0.45 * noise1(now * 0.9, 5)) * (0.35 + 0.65 * snow), sway = noise1(now * 0.7, 9);
     set(this.howl.gain.gain, gust * 2, 0.15);
@@ -201,7 +215,7 @@ export class Sound {
     set(this.wind.filter.frequency, 330 + breath * 420, 0.3);
     set(this.howl.gain.gain, Math.max(0, breath - 0.55) * 0.35, 0.4);
     set(this.howl.filter.frequency, 430 + breath * 190, 0.4);
-    for (const quiet of [this.beside.left, this.beside.right, this.sleet]) set(quiet.gain.gain, 0, 0.05);
+    for (const quiet of [this.beside.left, this.beside.right, this.scrape.left, this.scrape.right, this.sleet]) set(quiet.gain.gain, 0, 0.05);
     set(this.cover.frequency, OPEN, 0.02);
   }
 

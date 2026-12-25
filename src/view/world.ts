@@ -313,6 +313,7 @@ export class World {
     this.roadside.update(spot.s, 1);
     this.trees.update(car.x, car.z);
     this.plow(dt, speed);
+    this.grind(dt, speed);
     if (this.drive.gust > 0 && tunnel < 1) {
       const p = road.at(spot.s), rate = this.drive.gust ** 2 * (1 - tunnel) * this.preset.burst * 0.35;
       this.burst.gust(car.x, drive.height(car.x, car.z), car.z, Math.sin(p.psi), -Math.cos(p.psi), speed, rate * dt);
@@ -434,6 +435,18 @@ export class World {
     this.burst.plow(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, Math.abs(lean) * speed * this.preset.burst * 0.022 * dt);
   }
 
+  private grind(dt: number, speed: number): void {
+    const { car, scrape: { force, fx, fy } } = this.drive;
+    if (!force || speed < 3) return;
+    const s = Math.sin(car.psi), c = Math.cos(car.psi), right = fy + Math.sign(fy) * 0.1;
+    // 모서리만이 아니라 문짝까지 옆면이 함께 쓸려요.
+    const count = 4, amount = (force * Math.min(speed, 25) * this.preset.burst * 0.026 * dt) / count;
+    for (let i = 0; i < count; i++) {
+      const ahead = fx * (1 - Math.random());
+      this.burst.grind(car.x + s * ahead + c * right, this.suspension.y + 0.7, car.z - c * ahead + s * right, car.vx * s + car.vy * c, car.vy * s - car.vx * c, amount);
+    }
+  }
+
   private tunnelDepth(): number {
     const s = this.drive.spot.s;
     for (const n of this.drive.road.notes) if (n.kind === 'tunnel' && n.end > s - 40 && n.s < s + 40) return Math.min(s - n.s, n.end - s);
@@ -446,7 +459,7 @@ export class World {
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     const h = (f: number, r: number) => this.drive.height(car.x + s * f + c * r, car.z - c * f + s * r);
     const fl = h(CAR.front, -0.7), fr = h(CAR.front, 0.7), rl = h(-CAR.rear, -0.7), rr = h(-CAR.rear, 0.7);
-    const rough = this.shake * (clamp(speed / 26, 0, 1) * (0.35 + 1.5 * smoothstep(3.6, 5.2, Math.abs(this.drive.spot.lat)) + this.drive.gust * 1.4) + Number(this.drive.isCranking) * 0.7);
+    const rough = this.shake * (clamp(speed / 26, 0, 1) * (0.35 + 1.5 * smoothstep(3.6, 5.2, Math.abs(this.drive.spot.lat)) + this.drive.gust * 1.4 + this.drive.scrape.force * 1.6) + Number(this.drive.isCranking) * 0.7);
     const bump = (seed: number) => noise1(this.now * 9 + speed * 0.01, seed) * rough;
     const target = {
       y: (fl + fr + rl + rr) / 4 + bump(1) * 0.012,

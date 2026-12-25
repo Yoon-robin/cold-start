@@ -71,7 +71,7 @@ export class Burst {
             along = length(along) > 1e-5 ? normalize(along) : vec2(0., 1.);
             at = mix(tail, at, position.y * .5 + .5);
             at.xy += vec2(-along.y, along.x) * position.x * look.x;
-            vTint = vec4(vec3(12., 4.4, .9) * (1. - age) * (1. - age) * smoothstep(.7, 2.4, near), 0.);
+            vTint = vec4(vec3(12., 4.4, .9) * (1. - age) * (1. - age) * smoothstep(.5, 1.5, near), 0.);
           }
           gl_Position = projectionMatrix * at;
         }`,
@@ -134,6 +134,16 @@ export class Burst {
       const carry = isPowder ? 1.1 + Math.random() * 0.5 : 0.8 + Math.random() * 0.5;
       this.add(isPowder ? POWDER : CHUNK, x + spread(0.5), y + 0.1 + Math.random() * 0.3, z + spread(0.5),
         vx * carry + spread(1.6), 1.2 + Math.random() * (isPowder ? 1.4 : 4), vz * carry + spread(1.6), isPowder ? 0.2 + Math.random() * 0.2 : 0.007 + Math.random() * 0.016, isPowder ? 0.8 : 1.1);
+    }
+  }
+
+  /** 난간이나 벽을 긁는 자리의 불티. 차와 벽 사이 좁은 틈이라 옆으로는 못 가고 위로 솟으며 뒤로 처져요. (vx, vz)는 차의 빠르기예요. */
+  grind(x: number, y: number, z: number, vx: number, vz: number, amount: number): void {
+    const count = Math.floor(amount + Math.random());
+    for (let i = 0; i < count; i++) {
+      const isPowder = Math.random() < 0.12, carry = 0.6 + Math.random() * 0.6;
+      this.add(isPowder ? POWDER : SPARK, x + spread(0.04), y + spread(0.12), z + spread(0.04),
+        vx * carry + spread(0.4), Math.random() * 4.2 - 0.6, vz * carry + spread(0.4), isPowder ? 0.14 : 0.002 + Math.random() * 0.002, isPowder ? 0.7 : 0.2 + Math.random() * 0.4);
     }
   }
 

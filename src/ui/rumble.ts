@@ -10,7 +10,7 @@ export class Rumble {
   private knock = 0;
 
   update(drive: Drive, dt: number): Shake {
-    const { spot, speed } = drive;
+    const { spot, speed } = drive, scrape = drive.scrape.force * smoothstep(1, 10, speed);
     this.knock *= Math.exp(-7 * dt);
     for (const { what, speed: force } of drive.impacts) this.knock = Math.max(this.knock, what === 'post' ? 0.35 : clamp(force / 9, 0.15, 1));
     const knock = this.knock < 0.03 ? 0 : this.knock;
@@ -18,6 +18,6 @@ export class Rumble {
     const slide = smoothstep(0.08, 0.5, drive.slideAngle) * smoothstep(3, 9, speed);
     const bank = Math.max(smoothstep(3.6, 5.2, Math.abs(spot.lat)) * (1 - drive.road.at(spot.s).tunnel) * smoothstep(1, 14, speed), Math.abs(drive.lean));
     const engine = drive.isCranking ? 0.3 : 0;
-    return { heavy: Math.max(knock, bank * 0.4, engine * 0.5), light: Math.max(knock * 0.6, slide * 0.5, bank * 0.3, drive.gust * 0.25, engine) };
+    return { heavy: Math.max(knock, bank * 0.4, scrape * 0.35, engine * 0.5), light: Math.max(knock * 0.6, slide * 0.5, bank * 0.3, scrape * 0.7, drive.gust * 0.25, engine) };
   }
 }

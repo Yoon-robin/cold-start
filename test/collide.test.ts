@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive } from '../src/sim/drive.ts';
 import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, RAIL_LAT, railAt } from '../src/sim/road.ts';
+import { botInput } from './bot.ts';
 import { placeAt } from './place.ts';
 
 const COAST = { steer: 0, throttle: 0, brake: 0 };
@@ -260,4 +261,31 @@ test('길가의 봉은 밟을 때마다 한 번만 울리고 차를 막지 않�
     assert.ok(before - drive.speed < 0.3, `눈밭에서 줄어드는 만큼만 느려져야 해요: ${before} → ${drive.speed}`);
   }
   assert.equal(knocks, 1);
+});
+
+test('난간에 기대어 달리면 느려지고, 떨어지면 곧 놓아준다', () => {
+  const course = new Course(1234);
+  course.road.extend(3400);
+  const all = course.road.samples;
+  const p = all.find((q, i) => q.s > 300 && q.rail && all.slice(i, i + 60).every((o) => o.rail === q.rail && Math.abs(o.k) < 0.008 && !o.tunnel));
+  assert.ok(p);
+  const run = (from: number, steer?: number) => {
+    const drive = placeAt(course, p.s, from * p.rail, 21, 'sprint', p.rail * 0.04);
+    let most = 0;
+    for (let i = 0; i < 180; i++) { drive.step(steer ? { steer: steer * p.rail, throttle: 1, brake: 0 } : botInput(drive), 1 / 60); most = Math.max(most, drive.scrape.force); }
+    assert.equal(drive.outcome, null);
+    return { drive, most };
+  };
+  const rider = run(3.3, 0.5), free = run(0);
+  assert.ok(rider.most > 0.8 && free.most === 0, `${rider.most} ${free.most}`);
+  assert.equal(Math.sign(rider.drive.scrape.fy), p.rail);
+  // 갇힌 것처럼 멈추지는 않아야 해요.
+  assert.ok(rider.drive.speed < free.drive.speed * 0.85 && rider.drive.speed > 8, `${rider.drive.speed} ${free.drive.speed}`);
+  for (let i = 0; i < 90; i++) rider.drive.step({ steer: -0.5 * p.rail, throttle: 1, brake: 0 }, 1 / 60);
+  assert.equal(rider.drive.scrape.force, 0);
+  // 결승을 지나 스스로 서는 동안에도 풀려야 소리와 불티가 남지 않아요.
+  const done = run(3.3, 0.5).drive;
+  done.outcome = { kind: 'finish' };
+  for (let i = 0; i < 480; i++) done.step({ steer: 0, throttle: 0, brake: 0 }, 1 / 60);
+  assert.equal(done.scrape.force, 0);
 });

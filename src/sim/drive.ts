@@ -98,6 +98,12 @@ const PLOUGH = { deep: 1.5, still: 3.5, rush: 0.3, from: 4.2, to: 5.6 } as const
  */
 const BANK = { from: 3.9, to: 4.9, stiff: 4, most: 5, scrape: 1.6, slip: 0.35, hold: 2.5 } as const;
 
+/**
+ * 난간과 터널 벽에 차 옆을 대고 달릴 때. 닿아 있는 동안 빠르기의 slow(1/s)배로 느려져요. 빠를수록 많이 잃어야 기대어 도는 것이 브레이크보다 싸지 않고, 느릴 때는 놓아줘서 갇히지 않아요.
+ * 철판은 튕기며 닿았다 떨어졌다 해서, 떨어진 뒤에도 fade(초)에 걸쳐 놓아줘요.
+ */
+const SCRAPE = { slow: 0.12, fade: 0.1 } as const;
+
 /** 길 밖 눈에 파묻혀 이만큼(초) 서 있으면 혼자서는 못 나와요. 재 본 일곱 번 가운데 네 번은 앞뒤로 빼 봐도 25초 안에 못 나왔어요. */
 const SUNK = 4;
 
@@ -106,6 +112,8 @@ const PRACTICE = { runup: 180, after: 20 } as const;
 
 /** "정상"에서 사고가 난 뒤 이어 달리면 더하는 시간(초). 더하지 않으면 브레이크를 안 밟고 박으며 달려도 서툴게나마 조심해서 달린 것과 시간이 같아요. */
 export const PENALTY = 10;
+
+const SMOOTH = { force: 0, fx: 0, fy: 0 } as const;
 
 /** 한 번의 주행: 길, 숲, 차, 기록. 화면과 소리는 이걸 읽기만 해요. */
 export class Drive {
@@ -144,6 +152,8 @@ export class Drive {
   private front = -CHASE.lead;
   /** 눈둑에 뒤를 기댄 정도 0..1. 오른쪽 뒤가 닿으면 +, 왼쪽 뒤면 - */
   lean = 0;
+  /** 난간이나 벽을 긁는 세기 0..1과, 닿은 모서리(앞 fx, 오른쪽 fy) */
+  scrape: { readonly force: number; readonly fx: number; readonly fy: number } = SMOOTH;
   /** 간 거리(m): 가장 멀리 간 자리. 뒤로 물러나도 줄지 않고, 끝난 뒤에 미끄러져 간 것은 넣지 않아요. */
   distance = 0;
   /** 길 밖에 멈춰 서 있은 시간(초) */
@@ -214,8 +224,8 @@ export class Drive {
 
   /** 지금 모습만 베낀 주행. 이 차가 더 움직여도 그대로예요. 길과 셈은 함께 써요. */
   copy(): Drive {
-    const { front, distance, lean, time, started, outcome, crank, flare } = this;
-    return Object.assign(Object.create(this) as Drive, { car: { ...this.car }, spot: { ...this.spot }, front, distance, lean, time, started, outcome, crank, flare });
+    const { front, distance, lean, scrape, time, started, outcome, crank, flare } = this;
+    return Object.assign(Object.create(this) as Drive, { car: { ...this.car }, spot: { ...this.spot }, front, distance, lean, scrape, time, started, outcome, crank, flare });
   }
 
   height(x: number, z: number): number {
@@ -239,6 +249,7 @@ export class Drive {
       const brake = car.vx > 0.6 ? 0.45 : car.vx > 0.3 ? 0.1 : 0;
       this.move({ steer: steerAlong(this.road, car, this.spot.s, 1.1), throttle: 0, brake }, elapsed / count);
       this.collide(elapsed / count);
+      this.grind(elapsed / count);
     }
   }
 
@@ -253,6 +264,7 @@ export class Drive {
     this.spot = this.road.locate(this.car.x, this.car.z, this.spot.index);
     this.outcome = this.entry = this.caught = this.lost = null;
     this.slide = this.straight = this.sunk = 0;
+    this.scrape = SMOOTH;
     this.started = false;
   }
 
@@ -267,6 +279,7 @@ export class Drive {
       if (note.kind === 'corner' && (!this.practice || this.entry?.corner !== this.practice)) this.entry = { corner: note, speed: this.speed };
     }
     this.collide(dt);
+    this.grind(dt);
     this.sunk = this.started && Math.abs(this.spot.lat) > RAIL_LAT && this.speed < 0.8 ? this.sunk + dt : 0;
     this.judge();
     this.trackSlide(dt);
@@ -384,6 +397,16 @@ export class Drive {
     }
   }
 
+  private grind(dt: number): void {
+    const { car, scrape } = this;
+    if (!scrape.force) return;
+    const keep = Math.exp(-SCRAPE.slow * scrape.force * dt);
+    car.vx *= keep;
+    car.vy *= keep;
+    const force = scrape.force * Math.exp(-dt / SCRAPE.fade);
+    this.scrape = force < 0.02 ? SMOOTH : { ...scrape, force };
+  }
+
   private tread(): void {
     const { car, spot } = this;
     const n = Math.round(spot.s / POST_GAP), side = Math.sign(spot.lat), post = `${n}/${side}`;
@@ -467,6 +490,7 @@ export class Drive {
     // 도는 모서리가 때리는 속도는 빼고, 차가 통째로 다가간 속도로 끝낼지 정해요.
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     const into = car.vx * (nz * c - nx * s) - car.vy * (nx * c + nz * s);
+    if (what === 'rail' || what === 'wall') this.scrape = { force: 1, fx, fy };
     const speed = hit(car, fx, fy, nx, nz, depth, 0.2, 0.35);
     if (speed < 0.5) return;
     const isFatal = !this.outcome && into > CRASH_SPEED;
