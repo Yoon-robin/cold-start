@@ -23,12 +23,13 @@ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replac
     }
     #endif`);
 
+// 나무는 LAMBERT, 나머지는 STANDARD 재질이에요. 한쪽만 안개를 받으면 나무가 까만 종이를 오려 붙인 것처럼 떠요.
 // 가로등 빛이 눈안개에 번지는 모습: 눈에서 물체까지 가는 동안 안개가 되비추는 빛을 더해요(점광원의 산란 적분).
 // 멀리서 새로 켜지는 등은 눈에 띄지 않게 서서히 밝아져요.
 const FOG_END = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
 if (!THREE.ShaderChunk.fog_fragment.includes(FOG_END)) throw new Error('three.js의 안개 셰이더가 바뀌었어요');
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END, /* glsl */ `${FOG_END}
-  #if defined( STANDARD ) && NUM_POINT_LIGHTS > 0
+  #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_POINT_LIGHTS > 0
     float hazeFar = length(vViewPosition);
     vec3 hazeRay = -vViewPosition / hazeFar;
     for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
@@ -39,10 +40,10 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
       float seen = (atan((hazeFar - along) / off) + atan(along / off)) / off;
       // 머리 위의 등까지 다 더하면 하늘이 통째로 누레져요. 앞에 보이는 등 둘레에서만 짙게 번져요.
       float gap = length(at), core = 1. / (1. + max(dot(at, at) - along * along, 0.) * .05);
-      gl_FragColor.rgb += pointLights[i].color * seen * fogDensity * mix(.045, .62, core) * smoothstep(58., 30., gap) * smoothstep(3., 20., gap) * step(0., along);
+      gl_FragColor.rgb += pointLights[i].color * seen * fogDensity * mix(.045, .4, core) * smoothstep(58., 30., gap) * smoothstep(3., 20., gap) * step(0., along);
     }
   #endif
-  #if defined( STANDARD ) && NUM_SPOT_LIGHTS > 0 && !defined( INDOORS )
+  #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_SPOT_LIGHTS > 0 && !defined( INDOORS )
     // 전조등이 눈안개에 되비쳐 앞이 뿌옇게 떠요. 등 바로 뒤에서 볼 때만 이렇게 보이니, 밖에서 찍을 때는 빼요.
     vec3 beamRay = normalize(-vViewPosition), beamWay = -spotLights[0].direction;
     float inBeam = smoothstep(.78, 1., dot(beamRay, beamWay)), lift = dot(beamRay, (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
@@ -53,7 +54,7 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
 const LIGHTS = '#if defined( RE_IndirectDiffuse )';
 if (!THREE.ShaderChunk.lights_fragment_maps.includes(LIGHTS)) throw new Error('three.js의 조명 셰이더가 바뀌었어요');
 THREE.ShaderChunk.lights_fragment_maps = THREE.ShaderChunk.lights_fragment_maps.replace(LIGHTS, /* glsl */ `${LIGHTS}
-  #if defined( STANDARD )
+  #if defined( STANDARD ) || defined( LAMBERT )
     float under = .5 - .5 * dot(geometryNormal, (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
     #ifdef INDOORS
       under *= .1;
