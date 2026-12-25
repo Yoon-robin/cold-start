@@ -2,7 +2,7 @@
 //   node tools/look.mjs film 이름 '준비 코드' '(t, drive) => ({ steer, throttle, brake })' [간격 0.1] [장수 8] [크기 pc]   이어지는 장면. 한 장이면 줄이지 않고 그대로
 //   node tools/look.mjs screens 이름        메뉴·주행·멈춤·결과를 PC·세로·가로로
 //   node tools/look.mjs places 이름 '[{"s":470}, {"s":2300,"view":"hood"}]' [크기 pc] [길 번호]
-//   node tools/look.mjs pace [phone|calm|pc] [cabin|hood]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
+//   node tools/look.mjs pace [phone|calm|pc] [cabin|hood] [출발 자리 m]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
 //                                           calm은 휴대폰 크기 그대로 CPU만 안 늦춰요. 늦추는 흉내는 한 장의 셈을 두 배쯤 부풀리니, 옛 판과 견줄 때 써요
 //   node tools/look.mjs walk 이름           사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로로. 개발 서버에서만
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
@@ -91,7 +91,7 @@ const jobs = {
       return stitch(pictures, size === 'tall' ? 4 : 2);
     }));
   },
-  async pace(kind = 'phone', view = 'cabin') {
+  async pace(kind = 'phone', view = 'cabin', start = '') {
     const isPhone = kind !== 'pc';
     const slow = kind === 'phone' ? 4 : 1;
     console.log(kind, await visit({ size: isPhone ? 'tall' : 'pc', quality: isPhone ? 'low' : 'high' }, async ({ call, run, on }) => {
@@ -99,7 +99,7 @@ const jobs = {
       await run(PAD); await run(BOT);
       await call('Emulation.setCPUThrottlingRate', { rate: slow });
       const stop = await startTrace({ call, run, on });
-      const { text, late, from, to, count } = await run(`(async () => { rally.start('sprint'); rally.world.view = '${view}';
+      const { text, late, from, to, count } = await run(`(async () => { rally.start('sprint'); ${start && `rally.place(${+start}, 20);`} rally.world.view = '${view}';
         const gaps = [], late = []; let last = performance.now(); const from = last;
         await new Promise((done) => { const tick = (t) => { hold(bot(rally.drive, .45)); const g = t - last; last = t; gaps.push(g); if (g > 50 && t - from > 1000) late.push([Math.round(rally.drive.distance), t - g, t]);
           t - from < 15000 && !rally.drive.outcome ? requestAnimationFrame(tick) : done(); }; requestAnimationFrame(tick); });

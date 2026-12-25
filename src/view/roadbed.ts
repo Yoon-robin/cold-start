@@ -18,6 +18,12 @@ for (let r = 0, k = 0; r < ROWS - 1; r++) for (let i = 0; i < COLS - 1; i++) {
   k += 6;
 }
 
+/** 터널의 가까운 어귀에서 안으로 들어온 거리(m). 밖이면 0 */
+function depth(road: Road, s: number): number {
+  const tunnel = road.notes.find((note) => note.kind === 'tunnel' && note.s < s && note.end > s);
+  return tunnel ? Math.min(s - tunnel.s, tunnel.end - s) : 0;
+}
+
 /** 길바닥 한 조각. 한 프레임에 다 만들면 느린 휴대폰에서 멈칫해서, 몇 밀리초씩 끊어 가며 만들어요. */
 export function* layRoad(road: Road, from: number): Generator<void, THREE.BufferGeometry> {
   // 산비탈 높이는 계산이 무겁고 완만해서 1 m마다만 재고 사이는 이어요. 가장자리는 비탈 밑으로 파묻어요.
@@ -34,7 +40,7 @@ export function* layRoad(road: Road, from: number): Generator<void, THREE.Buffer
   const position = new Float32Array(ROWS * COLS * 3), uv = new Float32Array(ROWS * COLS * 2), surface = new Float32Array(ROWS * COLS * 3);
   for (let r = 0, v = 0; r < ROWS; r++) {
     const p = road.at(from + r / FINE), c = Math.cos(p.psi), s = Math.sin(p.psi);
-    const m = Math.min(LENGTH - 1, Math.floor(r / FINE)), t = r / FINE - m;
+    const m = Math.min(LENGTH - 1, Math.floor(r / FINE)), t = r / FINE - m, inside = depth(road, p.s);
     for (let i = 0; i < COLS; i++, v++) {
       const lat = ROW[i], a = Math.abs(lat), low = ground[m * COLS + i];
       // 제설차가 밀어 둔 눈덩이. 바퀴가 다니는 곳에는 없어요.
@@ -42,7 +48,7 @@ export function* layRoad(road: Road, from: number): Generator<void, THREE.Buffer
       const lump = pile && pile * (0.13 * noise2(p.s * 0.9, lat * 1.6, 61) + 0.075 * Math.abs(noise2(p.s * 2.6, lat * 3.4, 62)) - 0.02);
       position.set([p.x + c * lat, low + (ground[(m + 1) * COLS + i] - low) * t + lump, p.z + s * lat], v * 3);
       uv.set([lat / ROAD_SPAN + 0.5, p.s / ROAD_SPAN], v * 2);
-      surface.set([p.ice, p.tunnel, p.s], v * 3);
+      surface.set([p.ice, inside, p.s], v * 3);
     }
     if (r % 48 === 47) yield;
   }

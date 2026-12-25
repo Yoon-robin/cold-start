@@ -84,7 +84,7 @@ export function createSlope(): THREE.MeshStandardMaterial {
   });
 }
 
-/** 다져진 눈길. surface 속성은 (얼음, 터널, 길이 방향 거리)예요. */
+/** 다져진 눈길. surface 속성은 (얼음, 터널 어귀에서 들어온 거리, 길이 방향 거리)예요. */
 export function createSurface(): THREE.MeshStandardMaterial {
   const { map, normalMap } = bakeRoad(1024);
   return addSnow(new THREE.MeshPhysicalMaterial({ ...ROUGH, map, normalMap, roughness: 1 }), (shader) => {
@@ -104,7 +104,14 @@ export function createSurface(): THREE.MeshStandardMaterial {
         }`)
       .replace('#include <map_fragment>', `
         float lat = (vMapUv.x - .5) * ${ROAD_SPAN.toFixed(1)};
-        float along = vSurface.z, open = 1. - vSurface.y;
+        float along = vSurface.z, deep = vSurface.y, indoor = smoothstep(0., .3, deep);
+        float path = max(exp(-pow((abs(lat) - .85) / .3, 2.)), exp(-pow((abs(lat) - 2.28) / .28, 2.)));
+        // 터널 어귀에는 바퀴가 끌고 온 눈이 얼룩져 있고, 더 들어가면 녹은 물만 남아요.
+        float drag = soft(vec2(lat * 1.9, along * .24)) * .6 + soft(vec2(lat * 5., along * 1.1) + 9.) * .25 + path * .16;
+        float strewn = smoothstep(-.03, .13, drag + .5 * exp(-deep / 2.) - .4 - deep * .018);
+        float damp = soft(vec2(lat * .8 + 30., along * .13)) * .7 + path * .5;
+        float wet = indoor * (1. - strewn) * smoothstep(-.1, .16, damp - .42 - deep * .0012);
+        float open = 1. - indoor * (1. - strewn * .55);
         vec4 worn = mix(texture2D(map, vMapUv), texture2D(map, vec2(vMapUv.x, vMapUv.y * .37 + .4)), .45);
         diffuseColor.rgb *= worn.rgb;
         float packed_ = worn.r;
@@ -118,7 +125,6 @@ export function createSurface(): THREE.MeshStandardMaterial {
         press *= open * (1. - shoulder);
         vec4 crumb = texture2D(uClumps, vGround.xz * .8), chunk = texture2D(uClumps, vGround.xz * .33);
         // 바퀴가 자주 지난 자리는 눈이 닳아 젖은 아스팔트가 드러나요.
-        float path = max(exp(-pow((abs(lat) - .85) / .3, 2.)), exp(-pow((abs(lat) - 2.28) / .28, 2.)));
         float bare = smoothstep(.62, .8, path * .62 + soft(vec2(lat * 1.7, along * .16)) * .5 + (crumb.a - .5) * .5) * open;
         diffuseColor.rgb *= 1. - press.x * .13;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.105, .1, .096) * (.6 + crumb.a * .9), bare * .72);
@@ -130,7 +136,7 @@ export function createSurface(): THREE.MeshStandardMaterial {
         float split = smoothstep(.022, .0, abs(soft(vec2(lat, along) * .8 + soft(vec2(lat, along) * 2.4) * .5) - .5)) * smoothstep(26., 8., length(vViewPosition));
         float dust = smoothstep(.6, .85, soft(vec2(along * .55 + lat * .35, lat * 2.2 - along * .5)) * .75 + crumb.a * .28) * .75;
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.013, .017, .019), vec3(.15, .18, .195), max(milk, split * .8)), vec3(.62, .66, .7), dust), iceEdge);
-        float gloss = iceEdge * (1. - dust) * (1. - milk * .55);
+        float gloss = max(iceEdge * (1. - dust) * (1. - milk * .55), wet * .95);
         // 터널 안은 눈이 없는 아스팔트: 노란 중앙선 두 줄과 흰 길가선
         vec3 tar = vec3(.07, .068, .066) * (.55 + .8 * texture2D(uClumps, vec2(lat, along) * 1.9).a) * (1. - .28 * path);
         float chipped = smoothstep(.2, .45, crumb.a);
@@ -138,12 +144,13 @@ export function createSurface(): THREE.MeshStandardMaterial {
         float edge = smoothstep(.09, .065, abs(abs(lat) - 3.45)) * chipped;
         tar = mix(tar, vec3(.6, .35, .03), mid * .8);
         tar = mix(tar, vec3(.5), edge * .75);
-        diffuseColor.rgb = mix(diffuseColor.rgb, tar, vSurface.y);
+        tar *= 1. - .75 * wet;
+        diffuseColor.rgb = mix(diffuseColor.rgb, tar, 1. - open);
         float snowy = open * (1. - iceEdge) * (1. - bare);`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(worn.a, .94, shoulder);
         roughnessFactor = mix(roughnessFactor, .34, bare * .8);
         roughnessFactor = mix(roughnessFactor, mix(.8, .09, gloss), iceEdge);
-        roughnessFactor = mix(roughnessFactor, .5, vSurface.y);`)
+        roughnessFactor = mix(roughnessFactor, mix(.5, .16, wet), 1. - open);`)
       .replace('#include <normal_fragment_maps>', `${THREE.ShaderChunk.normal_fragment_maps.replace(NORMAL_READ, `vec3 mapN = vec3(0., 0., 1.);
         vec2 rough_ = (texture2D(normalMap, vNormalMapUv).xy * 2. - 1.) * .42;
         mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.5, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;`)}
@@ -152,7 +159,7 @@ export function createSurface(): THREE.MeshStandardMaterial {
       .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>\n${BUMP}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float pool = .42 + .58 * pow(.5 + .5 * cos(along * ${((Math.PI * 2) / TUNNEL_LAMP_GAP).toFixed(5)}), 1.5);
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .5, .13) * pool * 2.6 * vSurface.y;
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .5, .13) * pool * 2.6 * indoor * smoothstep(-2., 6., deep);
         // 비스듬히 볼수록 밤하늘이 비쳐요
         totalEmissiveRadiance += vec3(.035, .062, .1) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 5.) * bare * .5 * open * (1. - iceEdge);`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 1. + gloss;');

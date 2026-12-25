@@ -380,12 +380,13 @@ export class World {
     this.post.render(dt, this.fade * (this.stand?.light ?? 1), this.findIce(), !this.isOutside && this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
   }
 
-  /** 앞에 보이는 빙판이 바라보는 쪽. 없으면 null */
+  /** 앞에 보이는 빙판이나 젖은 터널 바닥이 바라보는 쪽. 없으면 null */
   private findIce(): THREE.Vector3 | null {
     const { road, spot } = this.drive;
-    const ice = road.notes.find((note) => note.kind === 'ice' && note.end + 8 > spot.s && note.s - 8 < spot.s + 130);
-    if (!ice) return null;
-    const a = road.at(ice.s), b = road.at(ice.end);
+    const wet = road.notes.find((note) => note.kind !== 'corner' && note.end + 8 > spot.s && note.s - 8 < spot.s + 130);
+    if (!wet) return null;
+    // 터널은 길어서 끝까지 이으면 오르막이 달라져요. 앞 30 m만 봐요.
+    const from = clamp(spot.s, wet.s, wet.end - 10), a = road.at(from), b = road.at(Math.min(wet.end, from + 30));
     const along = new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z).normalize();
     return new THREE.Vector3(0, 1, 0).addScaledVector(along, -along.y).normalize();
   }
