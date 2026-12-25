@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { TUNNEL_LAMP_GAP } from '../sim/road.ts';
 import { bakeClumps, bakeRoad, bakeSnow, ROAD_SPAN } from './textures.ts';
 
-const NORMAL_READ = 'texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;';
+// 물체 공간 쪽에도 같은 줄이 있어서, 앞의 선언까지 넣어야 실제로 쓰는 쪽이 바뀌어요.
+const NORMAL_READ = 'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;';
 if (!THREE.ShaderChunk.normal_fragment_maps.includes(NORMAL_READ)) throw new Error('three.js의 법선 셰이더가 바뀌었어요');
 
 let clumps: { value: THREE.Texture } | undefined;
@@ -74,10 +75,10 @@ export function createSlope(): THREE.MeshStandardMaterial {
         float hollow = clod.a * .5 + texture2D(uClumps, mat2(.6, .8, -.8, .6) * vGround.xz * .12).a * .5;
         diffuseColor.rgb *= mix(vec3(.5, .54, .62), vec3(1.), smoothstep(.3, .62, hollow));
         diffuseColor.rgb = mix(diffuseColor.rgb, stone, rock);`)
-      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(NORMAL_READ, `vec3(0., 0., 1.);
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(NORMAL_READ, `vec3 mapN = vec3(0., 0., 1.);
         vec2 big = texture2D(normalMap, wide).xy * 2. - 1., mid = texture2D(normalMap, vNormalMapUv).xy * 2. - 1., fine = clod.xy * 2. - 1.;
         float drift = soft(vGround.xz * .23);
-        mapN.xy = big * .9 + mid * .55 + fine * mix(.18, .75, drift * drift) * snowy;`)
+        mapN.xy = big * .9 + mid * .55 + fine * mix(.14, .5, drift * drift) * snowy;`)
         + '\n        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(crack), dFdy(crack)) * .22 * rock, 1.);');
     shader.fragmentShader = shader.fragmentShader.replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>\n${BUMP}`);
   });
@@ -143,9 +144,9 @@ export function createSurface(): THREE.MeshStandardMaterial {
         roughnessFactor = mix(roughnessFactor, .34, bare * .8);
         roughnessFactor = mix(roughnessFactor, mix(.8, .09, gloss), iceEdge);
         roughnessFactor = mix(roughnessFactor, .5, vSurface.y);`)
-      .replace('#include <normal_fragment_maps>', `${THREE.ShaderChunk.normal_fragment_maps.replace(NORMAL_READ, `vec3(0., 0., 1.);
+      .replace('#include <normal_fragment_maps>', `${THREE.ShaderChunk.normal_fragment_maps.replace(NORMAL_READ, `vec3 mapN = vec3(0., 0., 1.);
         vec2 rough_ = (texture2D(normalMap, vNormalMapUv).xy * 2. - 1.) * .42;
-        mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .5, shoulder) * mix(.5, 1., open) + (chunk.xy * 2. - 1.) * shoulder * 1.05 * open;`)}
+        mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.5, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;`)}
         normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(press.y), dFdy(press.y)) * .012 * smoothstep(16., 6., length(vViewPosition)), 1.);
         normal = normalize(mix(normal, nonPerturbedNormal, iceEdge * .93));`)
       .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>\n${BUMP}`)
