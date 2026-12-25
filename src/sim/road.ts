@@ -261,7 +261,8 @@ export class Road {
       const grade = 0.02 + 0.05 * noise1(s / 150, seed + 2) + 0.028 * noise1(s / 38, seed + 3);
       const slope = clamp(noise1(s / 210, seed + 4) * 1.5, -0.75, 0.75);
       const tunnel = s >= this.tunnelFrom && s <= this.tunnelTo ? 1 : 0;
-      const isLit = !tunnel && s > -60 && (s < 90 || noise1(s / 170, seed + 5) > 0.42);
+      // 가로등은 거의 이어지고, 이따금 200 m쯤 끊겨서 전조등만 남아요.
+      const isLit = !tunnel && s > -60 && (s < 90 || noise1(s / 90, seed + 5) > -0.3);
       const last = this.samples.at(-1);
       const rail = tunnel || Math.abs(slope) < 0.22 ? 0 : slope > 0 ? -1 : 1;
       this.samples.push({

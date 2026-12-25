@@ -120,9 +120,10 @@ test('터널 입구 옆의 벽은 뚫고 지나갈 수 없다', () => {
 test('가로등은 뚫고 지나갈 수 없다', () => {
   const course = new Course(42);
   course.road.extend(2500);
-  const lit = course.road.samples.filter((p) => p.s > 60 && p.s % LAMP_GAP === 0 && p.isLit && !p.tunnel);
-  assert.ok(lit.length >= 5);
-  for (const p of lit.slice(0, 5)) {
+  // 급한 굽이에서는 곧장 굴러간 차가 기둥에 닿기 전에 비탈로 미끄러져요.
+  const lit = course.road.samples.filter((p) => p.s > 60 && p.s % LAMP_GAP === 0 && p.isLit && !p.tunnel && Math.abs(p.k) < 0.02);
+  assert.ok(lit.length >= 10);
+  for (const p of lit.slice(0, 10)) {
     const lat = lampSide(p) * POLE_LAT;
     const fast = placeAt(course, p.s - 5, lat, 28);
     for (let i = 0; i < 240 && !fast.outcome; i++) fast.step(COAST, TICK);

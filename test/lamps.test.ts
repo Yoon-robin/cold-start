@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Road } from '../src/sim/road.ts';
+import { LAMP_GAP, Road } from '../src/sim/road.ts';
 import { findLamps } from '../src/view/roadside.ts';
 
 test('가로등의 갓은 언제나 길 쪽을 비추고, 가까운 등부터 고른다', () => {
@@ -55,4 +55,26 @@ test('등이 바닥에 떨구는 빛은 색이 보일 만큼 짙지만, 흰 눈�
     }
   }
   assert.equal(seen.size, 2);
+});
+
+test('가로등은 길을 따라 거의 이어지고, 끊겨서 전조등만 남는 곳도 조금 있다', () => {
+  let dark = 0, count = 0;
+  const longest: number[] = [];
+  for (let seed = 1; seed <= 16; seed++) {
+    const road = new Road(seed * 397);
+    road.extend(3200);
+    let run = 0, most = 0;
+    for (let s = 0; s < 3000; s += 4) {
+      const next = Math.ceil(s / LAMP_GAP) * LAMP_GAP;
+      const isDark = [next, next + LAMP_GAP].every((at) => !road.at(at).isLit && !road.at(at).tunnel);
+      run = isDark ? run + 4 : 0;
+      most = Math.max(most, run);
+      dark += Number(isDark);
+      count++;
+    }
+    longest.push(most);
+  }
+  longest.sort((a, b) => a - b);
+  assert.ok(dark / count > 0.08 && dark / count < 0.28, `앞에 등이 없는 길 ${((dark / count) * 100).toFixed(0)}%`);
+  assert.ok(longest[8] < 300, `가장 긴 어둠의 가운데 값 ${longest[8]} m`);
 });
