@@ -40,7 +40,9 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
       float seen = (atan((hazeFar - along) / off) + atan(along / off)) / off;
       // 머리 위의 등까지 다 더하면 하늘이 통째로 누레져요. 앞에 보이는 등 둘레에서만 짙게 번져요.
       float gap = length(at), core = 1. / (1. + max(dot(at, at) - along * along, 0.) * .05);
-      gl_FragColor.rgb += pointLights[i].color * seen * fogDensity * mix(.045, .4, core) * smoothstep(58., 30., gap) * smoothstep(3., 20., gap) * step(0., along);
+      // 안개를 여러 번 거친 빛은 등의 색이 더 짙어요. 눈밭에 떨어진 빛까지 그만큼 짙으면 모래처럼 보여요.
+      vec3 lamp = pointLights[i].color, deep = lamp * lamp / max(max(lamp.r, max(lamp.g, lamp.b)), 1e-4);
+      gl_FragColor.rgb += deep * seen * fogDensity * mix(.045, .4, core) * smoothstep(58., 30., gap) * smoothstep(3., 20., gap) * step(0., along);
     }
   #endif
   #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_SPOT_LIGHTS > 0 && !defined( INDOORS )

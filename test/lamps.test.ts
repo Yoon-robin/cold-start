@@ -40,3 +40,19 @@ test('가로등은 주황이 더 많고 푸른 등이 섞이며, 같은 등은 �
   const cool = seen.size - warm;
   assert.ok(cool >= 3 && warm > cool, `주황 ${warm}, 푸른 ${cool}`);
 });
+
+test('등이 바닥에 떨구는 빛은 색이 보일 만큼 짙지만, 흰 눈을 모래색으로 바꿀 만큼은 아니다', () => {
+  const road = new Road(1234);
+  road.extend(3200);
+  const seen = new Set<string>();
+  for (let s = 0; s < 3000; s += 7) {
+    for (const { yaw, color } of findLamps(road, s, 4, [])) {
+      if (yaw === undefined) continue;
+      const strong = Math.max(color.r, color.g, color.b), depth = 1 - Math.min(color.r, color.g, color.b) / strong;
+      const isWarm = color.r > color.b;
+      seen.add(isWarm ? 'warm' : 'cool');
+      assert.ok(isWarm ? depth > 0.5 && depth < 0.75 : depth > 0.15 && depth < 0.4, `${isWarm ? '주황' : '푸른'} 등 ${depth.toFixed(2)}`);
+    }
+  }
+  assert.equal(seen.size, 2);
+});

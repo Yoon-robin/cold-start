@@ -20,7 +20,8 @@ const COMMON = /* glsl */ `
       vec3 h = hash3(floor(g) + k * 71.);
       float size = max(.28, length(fwidth(g)) * .7);
       float spark = pow(.5 + .5 * sin(dot(toEye, h * 90. - 45.) + h.x * 6.28), 24.);
-      sum += step(k == 0. ? .975 : .991, h.z) * smoothstep(size, size * .4, length(fract(g) - .5)) * spark * smoothstep(k == 0. ? 9. : 26., 1.5, far);
+      // 결정마다 크기가 달라서 몇 개만 세게 반짝여요. 다 같은 밝기면 뿌려 놓은 종잇조각 같아요.
+      sum += h.y * h.y * h.y * 2.4 * step(k == 0. ? .975 : .991, h.z) * smoothstep(size, size * .4, length(fract(g) - .5)) * spark * smoothstep(k == 0. ? 9. : 26., 1.5, far);
     }
     return sum;
   }`;

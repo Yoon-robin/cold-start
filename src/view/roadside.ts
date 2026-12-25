@@ -17,7 +17,9 @@ import { paint, paintGlow } from './textures.ts';
 /** 터널등 */
 export const SODIUM = new THREE.Color(1, 0.67, 0.36);
 /** 가로등 불빛. 낡은 나트륨등은 진한 주황이고, 고장 나 바꿔 단 LED등은 푸르게 희어요. */
-const STREET = { sodium: new THREE.Color(1.3, 0.7, 0.2), led: new THREE.Color(0.6, 0.8, 1.05) };
+const STREET = { sodium: new THREE.Color(1.27, 0.87, 0.48), led: new THREE.Color(0.79, 0.92, 1.05) };
+/** 불빛의 번짐은 바닥에 떨어진 빛보다 색이 짙어요(haze.ts의 deep과 같은 셈). */
+const deepen = (c: THREE.Color) => c.clone().multiply(c).multiplyScalar(1.1 / Math.max(c.r, c.g, c.b));
 /** 91은 출발선에서 앞의 첫 등이 나트륨, 그다음이 LED가 되는 씨앗이에요. */
 const bulbAt = (p: Sample): keyof typeof STREET => (hash(Math.round(p.s / LAMP_GAP), 0, 91) < 0.36 ? 'led' : 'sodium');
 type Surface = 'road' | keyof Parts;
@@ -113,8 +115,8 @@ export class Roadside {
     };
     const glow = { map: paintGlow(true), ...SHINE, depthWrite: false, fog: true };
     this.glows = {
-      sodium: new THREE.SpriteMaterial({ ...glow, color: STREET.sodium.clone().multiplyScalar(1.1) }),
-      led: new THREE.SpriteMaterial({ ...glow, color: STREET.led.clone().multiplyScalar(1.1) }),
+      sodium: new THREE.SpriteMaterial({ ...glow, color: deepen(STREET.sodium) }),
+      led: new THREE.SpriteMaterial({ ...glow, color: deepen(STREET.led) }),
     };
   }
 
