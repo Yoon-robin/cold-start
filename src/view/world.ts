@@ -34,6 +34,8 @@ const OPEN = 3;
 const FLARE_FAR = 0.3;
 /** 다시 보기를 되감는 가장 짧은 간격(초) */
 const SHORTEST = 6;
+/** 등이 먼 곳에서 눈밭이 되비추는 달빛. 1/(10 + 거리²)로 재는 가로등과 같은 자예요. */
+const MOONLIT = new THREE.Color(0.0011, 0.0014, 0.0018);
 const FOG = new THREE.Color(0.0052, 0.0072, 0.0098);
 /** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
 const WHITEOUT = new THREE.Color(0.05, 0.05, 0.052);
@@ -110,6 +112,8 @@ export class World {
   private stand: Stand | null = null;
   /** 등불이 차에 닿는 정도 0..1 */
   private lit = 1;
+  /** 차 둘레 빛의 색(밝기 1) */
+  private readonly tint = new THREE.Color();
   /** 메뉴에서 몰아칠 눈보라(0..1)와, 천천히 따라가는 지금 세기 */
   bluster = 0;
   private blow = 0;
@@ -384,9 +388,14 @@ export class World {
     // 가로등이 먼 곳에서는 전조등까지 덜어 새까매져요. 길가의 카메라는 차에 닿는 빛이 적으면 조리개를 열어요. 눈보라는 이미 환해서 덜 열어요.
     // 불꽃이 켜지거나 등이 바뀌는 순간 밝기가 튀지 않게 천천히 따라가요.
     const lit = smoothstep(0.001, 0.0095, spots.reduce((sum, { at }) => sum + 1 / (10 + at.distanceToSquared(this.body.position)), 0));
-    this.lit += (lit - this.lit) * (this.post.isCut ? 1 : Math.min(1, dt * 3));
+    const ease = this.post.isCut ? 1 : Math.min(1, dt * 3), tint = MOONLIT.clone();
+    for (const { at, color } of spots) tint.add(color.clone().multiplyScalar(1 / (10 + at.distanceToSquared(this.body.position))));
+    // 터널의 빛은 벽에 여러 번 튕길수록 색이 짙어져요.
+    tint.lerp(tint.clone().multiply(tint).multiplyScalar(1 / tint.r), tunnel);
+    this.tint.lerp(tint.multiplyScalar(1 / (0.3 * tint.r + 0.59 * tint.g + 0.11 * tint.b)), ease);
+    this.lit += (lit - this.lit) * ease;
     this.post.gain = this.replay ? lerp(OPEN, 1, Math.max(this.lit, storm)) : 1;
-    if (this.isOutside) this.own.update(drive, beam, this.lit, dt);
+    if (this.isOutside) this.own.update(drive, beam, this.lit, this.tint, dt);
     if (!this.replay) {
       this.cabin.isInside = this.view === 'cabin';
       this.cabin.update({

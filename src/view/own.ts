@@ -44,7 +44,8 @@ const REFLECTION = /* glsl */ `
   float edge = 1. - saturate(dot(normal, geometryViewDir));
   float fresnel = .083 + .72 * edge * edge * edge * edge;
   float bearing = atan(r.z, r.x) * .477465 + vBody.z * .018 + vBody.x * .022;
-  float sky = texture2D(grain, vec2(bearing, clamp(r.y, .02, .97))).g * smoothstep(.04, .23, r.y);
+  // 겨울 길을 달린 칠은 뿌예서 비친 가지가 또렷하지 않아요.
+  float sky = texture2D(grain, vec2(bearing, clamp(r.y, .02, .97)), 2.6).g * smoothstep(.04, .23, r.y);
   #if NUM_DIR_LIGHTS > 0
     // 터널에서는 달빛이 사라지는 만큼 나무 대신 천장과 벽 띠가 비쳐요.
     float moon = saturate(directionalLights[0].color.b * 10.);
@@ -54,6 +55,8 @@ const REFLECTION = /* glsl */ `
   float rail = 1. - smoothstep(.009, .041, abs(r.y + .19));
   vec3 night = vec3(.002, .003, .0045) + vec3(.036, .052, .074) * sky * (1. - .74 * max(r.y, 0.));
   night += vec3(.03, .035, .041) * bank * (1. + r.y * .87 - rail * .78);
+  // 눈밭과 뿌연 하늘도 가로등 색으로 물들어서, 비친 모습이 푸르게 남으면 차만 오려 붙인 것 같아요.
+  night *= mix(vec3(1.), air / dot(air, vec3(.3, .59, .11)), .7);
   vec3 glint = vec3(0.);
   #if NUM_POINT_LIGHTS > 0
     for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
@@ -144,7 +147,7 @@ function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'shade'
       Object.assign(shader.uniforms, uniforms, { grain: { value: grain } });
       shader.vertexShader = varying + 'attribute float gloss;\n' + shader.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\n vPanel = uv; vBody = position; vAxleHeight = (mat3(modelMatrix) * position).y; vGloss = gloss; vSight = -mvPosition.xyz * mat3(modelViewMatrix);');
-      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform vec3 tail; uniform float air;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
+      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform vec3 tail; uniform vec3 air;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
     }
     const shadow = kind === 'shade' ? 'if (gl_FragColor.a < .01) discard; gl_FragColor.rgb = vec3(gl_FragColor.a);' : '';
     shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>',
@@ -176,7 +179,7 @@ export class Own {
   private readonly front: { mesh: THREE.Mesh; whole: THREE.BufferGeometry }[];
   private roll = 0;
   /** 둘레에서 차에 고르게 닿는 빛 */
-  private readonly air = { value: 1 };
+  private readonly air = { value: new THREE.Color() };
 
   constructor() {
     const shell = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true }), 'coat', { tail: { value: this.red.color }, air: this.air }), wheel = buildWheel();
@@ -209,11 +212,11 @@ export class Own {
       0, 0, 1, 0, 0, 0, 0, 1);
   }
 
-  /** beam은 전조등의 세기, lit은 등불이 차에 닿는 정도 0..1 */
-  update(drive: Drive, beam: number, lit: number, dt: number): void {
+  /** beam은 전조등의 세기, lit은 등불이 차에 닿는 정도 0..1, tint는 둘레 빛의 색(밝기 1)이에요. */
+  update(drive: Drive, beam: number, lit: number, tint: THREE.Color, dt: number): void {
     const { car } = drive;
     // 등불이 먼데 그대로면 창과 옆선만 스스로 빛나는 것처럼 떠요.
-    this.air.value = lerp(DUSK, 1, lit);
+    this.air.value.copy(tint).multiplyScalar(lerp(DUSK, 1, lit));
     this.placeShade(drive);
     this.roll = (this.roll + Math.min(MOST_ROLL, (car.vx * dt) / CAR.wheelRadius)) % (2 * Math.PI);
     for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, car.steer, this.roll);

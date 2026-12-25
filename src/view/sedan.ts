@@ -134,7 +134,7 @@ function buildBody(): THREE.BufferGeometry[] {
     for (const side of [-1, 1]) {
       const arch = (u: number, v: number): Point => {
         const [x, y, z] = sections[start + Math.round(u * 18)][0];
-        return [side * (x + v * .005), y + v * (y - .33) * .079, z + v * (z - axle) * .076];
+        return [side * (x + v * .005), y + v * (y - .33) * .036, z + v * (z - axle) * .034];
       };
       parts.push(tint(grid(18, 1, arch, side > 0), PAINT));
       parts.push(tint(grid(18, 2, (u, v) => {
@@ -250,7 +250,7 @@ function buildDoors(side: number): THREE.BufferGeometry[] {
   for (const door of [-1, 0, 1]) {
     const seam = grid(3, 26, (u, v) => {
       const z = (door < 0 ? -.743 + .027 * (v - .46) ** 2 * 5 : door === 0 ? .132 + .022 * v :
-        .911 + .29 * smoothstep(.47, .94, v)) + (u - .5) * .018;
+        .911 + .29 * smoothstep(.47, .94, v)) + (u - .5) * .008;
       const h = height(z), y = lerp(.274 + .012 * z, h, v);
       const x = Math.min(flank(y, z) + .017 * smoothstep(h - .116, h - .089, y),
         width(z) - Math.max(.002, .043 + .5 * (y - h), .071 + 2 * (y - h)));
