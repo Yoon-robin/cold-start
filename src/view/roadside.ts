@@ -7,13 +7,19 @@ import { rails } from './rail.ts';
 import { board as backing, convexMirror, cornerSign, gantry, streetLight } from './signs.ts';
 import { CAR } from '../sim/car.ts';
 import { SPRINT, type Mode } from '../sim/drive.ts';
+import { hash } from '../sim/random.ts';
 import { GATE, LAMP_GAP, lampSide, START, TUNNEL_LAMP_GAP, type Road, type Sample } from '../sim/road.ts';
 import { layRoad, LENGTH } from './roadbed.ts';
 import { createSurface } from './snow.ts';
 import { SHINE } from './snowfall.ts';
 import { paint, paintGlow } from './textures.ts';
 
+/** 터널등 */
 export const SODIUM = new THREE.Color(1, 0.67, 0.36);
+/** 가로등 불빛. 낡은 나트륨등은 진한 주황이고, 고장 나 바꿔 단 LED등은 푸르게 희어요. */
+const STREET = { sodium: new THREE.Color(1.3, 0.7, 0.2), led: new THREE.Color(0.6, 0.8, 1.05) };
+/** 91은 출발선에서 앞의 첫 등이 나트륨, 그다음이 LED가 되는 씨앗이에요. */
+const bulbAt = (p: Sample): keyof typeof STREET => (hash(Math.round(p.s / LAMP_GAP), 0, 91) < 0.36 ? 'led' : 'sodium');
 type Surface = 'road' | keyof Parts;
 
 function place(p: Sample, lat: number, y: number): THREE.Vector3 {
@@ -28,7 +34,7 @@ export function findLamps(road: Road, s: number, count: number, extra: Lamp[]): 
   const spots = [...extra];
   for (let n = Math.ceil((s - 40) / LAMP_GAP); n * LAMP_GAP < s + 75; n++) {
     const p = road.at(n * LAMP_GAP);
-    if (p.isLit && p.tunnel < 0.1) spots.push({ d: Math.abs(p.s - s - 8), at: place(p, lampSide(p) * 3.3, 6.7), color: SODIUM, yaw: lampSide(p) > 0 ? p.psi + Math.PI : p.psi });
+    if (p.isLit && p.tunnel < 0.1) spots.push({ d: Math.abs(p.s - s - 8), at: place(p, lampSide(p) * 3.3, 6.7), color: STREET[bulbAt(p)], yaw: lampSide(p) > 0 ? p.psi + Math.PI : p.psi });
   }
   for (let n = Math.ceil((s - 30) / TUNNEL_LAMP_GAP); n * TUNNEL_LAMP_GAP < s + 30; n++) {
     const p = road.at(n * TUNNEL_LAMP_GAP);
@@ -78,7 +84,7 @@ export class Roadside {
   private readonly scratch = batches();
   private readonly pieces = new Map<number, THREE.Group>();
   private readonly materials: Record<Surface, THREE.Material>;
-  private readonly glow: THREE.SpriteMaterial;
+  private readonly glows: Record<keyof typeof STREET, THREE.SpriteMaterial>;
   private readonly uCar = { value: new THREE.Matrix4() };
   private road!: Road;
   private mode!: Mode;
@@ -101,10 +107,15 @@ export class Roadside {
       concrete: new THREE.MeshStandardMaterial({ ...shared, map: castWall(), roughness: 0.92 }),
       tunnel: lining(),
       lamp: new THREE.MeshBasicMaterial({ ...shared, color: new THREE.Color(13, 8, 3) }),
+      led: new THREE.MeshBasicMaterial({ ...shared, color: new THREE.Color(8, 10.5, 13) }),
       sign: yieldTo(retro({ map: sheeting(), vertexColors: true }, 2.38), this.uCar),
       glass: yieldTo(mirrorGlass(), this.uCar),
     };
-    this.glow = new THREE.SpriteMaterial({ map: paintGlow(true), color: SODIUM.clone().multiplyScalar(1.1), ...SHINE, depthWrite: false, fog: true });
+    const glow = { map: paintGlow(true), ...SHINE, depthWrite: false, fog: true };
+    this.glows = {
+      sodium: new THREE.SpriteMaterial({ ...glow, color: STREET.sodium.clone().multiplyScalar(1.1) }),
+      led: new THREE.SpriteMaterial({ ...glow, color: STREET.led.clone().multiplyScalar(1.1) }),
+    };
   }
 
   /** 달리는 방식만 바뀌었으면 출발선 둘레는 그대로 써요. 방식마다 다른 표지는 1 km부터 나와요. */
@@ -184,7 +195,9 @@ export class Roadside {
     verge(parts, road, from, to);
     for (let s = Math.ceil(from / LAMP_GAP) * LAMP_GAP; s < to; s += LAMP_GAP) {
       const p = road.at(s);
-      if (p.isLit && !p.tunnel) streetLight(parts, road, p, this.glow, group);
+      if (!p.isLit || p.tunnel) continue;
+      const bulb = bulbAt(p);
+      streetLight(parts, road, p, bulb === 'led' ? parts.led : parts.lamp, this.glows[bulb], group);
     }
     for (const note of road.notes) {
       if (note.end < from || note.s - 45 >= to) continue;

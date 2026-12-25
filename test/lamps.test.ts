@@ -22,3 +22,21 @@ test('가로등의 갓은 언제나 길 쪽을 비추고, 가까운 등부터 �
   }
   assert.ok(seen > 100);
 });
+
+test('가로등은 주황이 더 많고 푸른 등이 섞이며, 같은 등은 다가가도 색이 바뀌지 않는다', () => {
+  const road = new Road(1234);
+  road.extend(3200);
+  const seen = new Map<string, number>();
+  let warm = 0;
+  for (let s = 0; s < 3000; s += 7) {
+    for (const { at, yaw, color } of findLamps(road, s, 4, [])) {
+      if (yaw === undefined) continue;
+      const key = `${at.x.toFixed(2)},${at.z.toFixed(2)}`, before = seen.get(key);
+      assert.ok(before === undefined || before === color.getHex(), `${s} m`);
+      if (before === undefined && color.r > color.b) warm++;
+      seen.set(key, color.getHex());
+    }
+  }
+  const cool = seen.size - warm;
+  assert.ok(cool >= 3 && warm > cool, `주황 ${warm}, 푸른 ${cool}`);
+});

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { hash } from '../sim/random.ts';
 import { lampSide, POLE_LAT, type Road, type Sample, type Side } from '../sim/road.ts';
-import { frame, frost, iron, mound, rubber, sides, steel, type Frame, type Parts } from './fixtures.ts';
+import { frame, frost, iron, mound, rubber, sides, steel, type Batch, type Frame, type Parts } from './fixtures.ts';
 
-export function streetLight(parts: Parts, road: Road, p: Sample, glow: THREE.SpriteMaterial, group: THREE.Group) {
+export function streetLight(parts: Parts, road: Road, p: Sample, lamp: Batch, glow: THREE.SpriteMaterial, group: THREE.Group) {
   const side = lampSide(p), f = frame(p, side * POLE_LAT), m = parts.metal;
   const foot = f(0, 0);
   const ground = road.hill(foot.x, foot.z) - p.y;
@@ -28,12 +28,12 @@ export function streetLight(parts: Parts, road: Road, p: Sample, glow: THREE.Spr
   const neck = f(-side * (reach - 1.04), 7.115);
   m.rod(last, neck, 0.056, 0x84888a, 9, 0.045);
   m.rod(neck, f(-side * (reach - 0.94), 7.119), 0.062, iron, 9, 0.061);
-  parts.lamp.rod(neck, f(-side * reach, 7.155), 0.046, 0x211f1d, 9, 0.044);
+  lamp.rod(neck, f(-side * reach, 7.155), 0.046, 0x211f1d, 9, 0.044);
   m.rod(f(0, 5.87), f(-side * 1.68, 7.055), 0.023, iron);
   for (const h of [5.85, 6.23]) m.rod(f(0, h), f(0, h + 0.09), 0.072, iron, 10);
   const head = frame(p, side * 3.3, 7.1);
   // 점광원이 불과 수십 cm 아래에 있어서 외함까지 하얗게 타요. 반사경 안팎의 음영을 따로 줘요.
-  const lamp = parts.lamp, n = 16;
+  const n = 16;
   const rings = [
     [0.14, 0.155, 0.257, 0.117, 0x11141a], [0.093, 0.106, 0.489, 0.203, 0x0e131b],
     [0.065, 0.011, 0.571, 0.237, 0x101316], [0.059, -0.018, 0.576, 0.237, 0x272220],
