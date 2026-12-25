@@ -75,6 +75,8 @@ export class World {
   private readonly fog = new THREE.FogExp2(FOG, 0.0105);
   private readonly snowfall: Snowfall;
   private readonly burst: Burst;
+  /** 미끄러질 때 앞바퀴가 던지는 눈. 짧고 많아서, 같이 담으면 오래 떠 있는 눈가루를 밀어내요. */
+  private readonly spray: Burst;
   private readonly front: Stormfront;
   private readonly rival = new Rival();
   private readonly own = new Own();
@@ -151,11 +153,12 @@ export class World {
     }
     this.snowfall = new Snowfall(this.preset.snow);
     this.burst = new Burst(this.preset.burst, this.snowfall.light);
+    this.spray = new Burst(this.preset.burst * 1.5, this.snowfall.light);
     this.front = new Stormfront(this.snowfall.light);
     this.terrain = new Terrain(this.preset.land);
     this.roadside = new Roadside(this.preset.ahead);
     this.trees = new Trees(this.preset.trees);
-    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.rival.beam, this.rival.beam.target, this.flares.group, this.wreck.group, this.sky.mesh);
+    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.rival.beam, this.rival.beam.target, this.flares.group, this.wreck.group, this.sky.mesh);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples);
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
@@ -292,6 +295,7 @@ export class World {
     this.wrecked = null;
     this.post.isCut = true;
     this.burst.clear();
+    this.spray.clear();
     this.cabin.cracks.close();
     this.cabin.crumple(0);
     this.own.crumple(0, 0);
@@ -327,6 +331,7 @@ export class World {
     this.plow(dt, speed);
     this.grind(dt, speed);
     this.wake(dt, speed, tunnel);
+    this.fling(dt, tunnel);
     if (this.drive.gust > 0 && tunnel < 1) {
       const p = road.at(spot.s), rate = this.drive.gust ** 2 * (1 - tunnel) * this.preset.burst * 0.35;
       this.burst.gust(car.x, drive.height(car.x, car.z), car.z, Math.sin(p.psi), -Math.cos(p.psi), speed, rate * dt);
@@ -368,7 +373,8 @@ export class World {
     const facing = this.isOutside ? smoothstep(0, 0.8, ((eye.x - car.x) * s - (eye.z - car.z) * c) / Math.hypot(eye.x - car.x, eye.z - car.z)) : 0;
     this.headlight.intensity = BEAM * beam * lerp(1, FACED, facing);
     this.snowfall.light.uBeam.value = beam;
-    this.burst.update(dt, eye);
+    this.burst.update(dt, velocity);
+    this.spray.update(dt, velocity);
     this.snowfall.update(dt, eye, carInverse, velocity,
       this.lamps, tunnel, storm,
       new THREE.Vector3(s, 0, -c).multiplyScalar(this.drive.gust * 34));
@@ -467,6 +473,16 @@ export class World {
       const x = car.x - s * back + c * side, z = car.z + c * back + s * side;
       this.burst.wake(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, amount, kick);
     }
+  }
+
+  /** 앞바퀴가 미끄러지는 쪽으로 퍼 던지는 눈 */
+  private fling(dt: number, tunnel: number): void {
+    const { car, road, spot } = this.drive;
+    const push = Math.abs(car.vy), amount = smoothstep(1, 4, push) * 3000 * (1 - tunnel) * (1 - road.at(spot.s).ice) * (this.preset.burst / 1200) * dt;
+    if (!amount) return;
+    const s = Math.sin(car.psi), c = Math.cos(car.psi), side = Math.sign(car.vy), right = side * (CAR.halfWidth + 0.15);
+    const x = car.x + s * CAR.front + c * right, z = car.z - c * CAR.front + s * right;
+    this.spray.fling(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, c * side, s * side, push, amount);
   }
 
   private grind(dt: number, speed: number): void {

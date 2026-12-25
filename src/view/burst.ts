@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Impact } from '../sim/drive.ts';
-import { SNOW_LIGHT, type SnowLight } from './snowfall.ts';
+import { SNOW_LIGHT, TRAIL, type SnowLight } from './snowfall.ts';
 
 /** 가루: 퍼지며 떠 있는 눈. 덩이: 튀어서 떨어지는 눈. 불티: 쇠가 긁힌 자국. 연기: 가루와 같지만 떠올라요. */
 const SMOKE = -1, POWDER = 0, CHUNK = 1, SPARK = 2;
@@ -13,7 +13,9 @@ export class Burst {
   private readonly motion: THREE.InstancedBufferAttribute;
   private readonly look: THREE.InstancedBufferAttribute;
   private readonly now = { value: 0 };
-  private readonly eye = { value: new THREE.Vector3() };
+  /** 카메라의 빠르기와, 덩이가 화면에 남기는 줄의 길이(초) */
+  private readonly flow = { value: new THREE.Vector3() };
+  private readonly trail = { value: 0 };
   private readonly most: number;
   private next = 0;
   private quiet = Infinity;
@@ -37,16 +39,16 @@ export class Burst {
       // 투명도 채널은 어디를 흐리게 할지 적는 곳이라 건드리지 않아요.
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-      uniforms: { ...light, uNow: this.now, uEye: this.eye },
+      uniforms: { ...light, uNow: this.now, uFlow: this.flow, uTrail: this.trail },
       vertexShader: /* glsl */ `
         attribute vec4 start, motion; attribute vec2 look;
-        uniform float uNow; uniform vec3 uEye;
-        varying vec2 vAt; varying vec4 vTint; varying float vKind, vSeed;
+        uniform float uNow, uTrail; uniform vec3 uFlow;
+        varying vec2 vAt; varying vec4 vTint; varying float vKind, vSeed, vLong;
         ${SNOW_LIGHT}
         void main() {
           float t = uNow - start.w, life = motion.w, kind = look.y;
           gl_Position = vec4(2., 2., 2., 1.);
-          vAt = position.xy; vKind = kind; vSeed = fract(start.x * 7.3 + start.z * 3.1); vTint = vec4(0.);
+          vAt = position.xy; vLong = 0.; vKind = kind; vSeed = fract(start.x * 7.3 + start.z * 3.1); vTint = vec4(0.);
           if (life <= 0. || t < 0. || t > life) return;
           float drag = kind < .5 ? 2.6 : kind < 1.5 ? .7 : .9;
           vec3 fall = kind < -.5 ? vec3(.7, 1.1, .4) : kind < .5 ? vec3(.5, -.45, .3) : vec3(0., -9.8 / drag, 0.);
@@ -55,17 +57,29 @@ export class Burst {
           // 앞유리 안쪽으로는 들어오지 않아요.
           if (abs(car.x) < .9 && car.y < 1.5 && car.z < 1.7 && car.z > max(0., car.y - .9) * 1.256 - 1.1) return;
           vec4 at = viewMatrix * vec4(p, 1.);
-          float age = t / life, near = length(p - uEye);
+          float age = t / life, near = length(p - cameraPosition); // 거울의 카메라 코앞도 옅어져야 해서, 운전자의 눈이 아니라 그리는 카메라로 재요.
           if (kind < 1.5) {
-            float size = look.x * (kind < .5 ? 1. + 2.6 * (1. - exp(-2.2 * t)) : 1.);
+            // 코앞의 덩이는 초점이 나가 크고 옅어요.
+            float blur = kind < .5 ? 0. : uTrail * .2 * smoothstep(2.2, .5, near), size = look.x * (kind < .5 ? 1. + 2.6 * (1. - exp(-2.2 * t)) : 1.) + blur;
             float turn = vSeed * 6.28 + t * (kind < .5 ? .3 : 5.);
-            at.xy += mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * size;
+            vec4 tail = viewMatrix * vec4(p - ((motion.xyz - fall) * exp(-drag * t) + fall - uFlow) * uTrail, 1.);
+            tail.z = min(tail.z, -.2);
+            float streak = kind < .5 ? 0. : length(at.xy - tail.xy) * .5;
+            if (streak > size) {
+              // 창 바로 밖을 스치는 덩이는 셔터가 열린 동안 줄이 돼요.
+              vec2 along = at.xy / -at.z - tail.xy / -tail.z;
+              along = length(along) > 1e-5 ? normalize(along) : vec2(0., 1.);
+              at = mix(tail, at, position.y * .5 + .5);
+              at.xy += (vec2(-along.y, along.x) * position.x + along * position.y) * size;
+              vLong = streak / size;
+            } else at.xy += mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * size;
             float a = kind < .5 ? (kind < -.5 ? .14 : .33) * smoothstep(0., .05, t) * (1. - age) * (1. - age) : smoothstep(1., .7, age);
             // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
             vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .55 * exp(-.45 * length(car - vec3(0., .7, -2.8)));
             // 떠 있는 눈가루는 땅의 눈만큼 달빛을 받고, 차 뒤에서는 미등에 붉게 물들어요.
-            if (kind < .5) lit += vec3(.03, .04, .058) + vec3(.62, .035, .014) * exp(-1.1 * length(car - vec3(0., .7, 2.6)));
-            vTint = vec4(lit * vec3(.92, .97, 1.08) * (kind < .5 ? 1. : 1.4), a * smoothstep(.8, 2., near));
+            lit += vec3(.03, .04, .058);
+            if (kind < .5) lit += vec3(.42, .024, .01) * exp(-1.1 * length(car - vec3(0., .7, 2.6))) * smoothstep(1.8, 2.6, car.z);
+            vTint = vec4(lit * vec3(.92, .97, 1.08) * (kind < .5 ? 1. : 1.4), a * (kind < .5 ? smoothstep(.6, 1.6, near) : smoothstep(.35, .7, near) * look.x / (size * (1. + vLong * .2))));
           } else {
             vec3 v = (motion.xyz - fall) * exp(-drag * t) + fall;
             vec4 tail = viewMatrix * vec4(p - v * .02, 1.);
@@ -78,7 +92,7 @@ export class Burst {
           gl_Position = projectionMatrix * at;
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vAt; varying vec4 vTint; varying float vKind, vSeed;
+        varying vec2 vAt; varying vec4 vTint; varying float vKind, vSeed, vLong;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + vSeed * 50.) * 4375.85); }
         float cloud(vec2 p) {
           vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f);
@@ -86,9 +100,9 @@ export class Burst {
         }
         void main() {
           if (vKind > 1.5) { gl_FragColor = vec4(vTint.rgb * smoothstep(1., .2, abs(vAt.x)), 0.); return; }
-          float r = length(vAt), a = vTint.a;
+          float r = length(vec2(vAt.x, max(0., abs(vAt.y) * (vLong + 1.) - vLong))), a = vTint.a;
           if (vKind < .5) a *= smoothstep(1., .1, r + (cloud(vAt * 2.4 + 7.) * .6 + cloud(vAt * 6.) * .4 - .5) * .9);
-          else a *= smoothstep(1., .5, r + (cloud(vAt * 2.) - .5) * .8);
+          else a *= vLong > 0. ? smoothstep(1., 0., r) : smoothstep(1., .5, r + (cloud(vAt * 2.) - .5) * .8);
           gl_FragColor = vec4(vTint.rgb * a, a);
         }`,
     });
@@ -161,6 +175,16 @@ export class Burst {
     }
   }
 
+  /** 옆으로 미끄러지는 앞바퀴가 미끄러지는 쪽(ox, oz)으로 밀어 던지는 눈. 차가 그 속을 지나가서 옆 창으로 스쳐요. push는 옆으로 가는 빠르기(m/s)예요. */
+  fling(x: number, y: number, z: number, vx: number, vz: number, ox: number, oz: number, push: number, amount: number): void {
+    const count = Math.floor(amount + Math.random());
+    for (let i = 0; i < count; i++) {
+      const isPowder = Math.random() < 0.12, carry = 0.6 + Math.random() * 0.35, out = 0.4 + Math.random() * (0.8 + push * 0.25);
+      this.add(isPowder ? POWDER : CHUNK, x + spread(0.3), y + 0.1 + Math.random() * 0.2, z + spread(0.3),
+        vx * carry + ox * out, 2.6 + Math.random() * 4.4, vz * carry + oz * out, isPowder ? 0.12 + Math.random() * 0.2 : 0.003 + Math.random() ** 2 * 0.014, 0.55);
+    }
+  }
+
   /** 차를 앞지르는 눈보라. (sx, sz)는 부는 쪽, speed는 차의 빠르기예요. */
   gust(x: number, y: number, z: number, sx: number, sz: number, speed: number, amount: number): void {
     const count = Math.floor(amount + Math.random());
@@ -178,10 +202,12 @@ export class Burst {
     if (Math.random() < 40 * dt) this.add(SPARK, at.x, at.y, at.z, spread(1.3), 1 + Math.random() * 2, spread(1.3), 0.003, 0.35 + Math.random() * 0.25);
   }
 
-  update(dt: number, eye: THREE.Vector3): void {
+  /** velocity는 카메라의 빠르기. null이면 덩이를 둥글게 그려요(snowfall.ts와 같아요). */
+  update(dt: number, velocity: THREE.Vector3 | null): void {
+    this.trail.value = velocity ? TRAIL : 0;
+    if (velocity) this.flow.value.copy(velocity);
     this.now.value += dt;
     this.quiet += dt;
-    this.eye.value.copy(eye);
     this.mesh.visible = this.quiet < 4;
   }
 
