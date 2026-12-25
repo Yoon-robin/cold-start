@@ -4,7 +4,7 @@
 //   node tools/look.mjs places 이름 '[{"s":470}, {"s":2300,"view":"hood"}]' [크기 pc] [길 번호]
 //   node tools/look.mjs pace [phone|calm|pc] [cabin|hood] [출발 자리 m]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
 //                                           calm은 휴대폰 크기 그대로 CPU만 안 늦춰요. 늦추는 흉내는 한 장의 셈을 두 배쯤 부풀리니, 옛 판과 견줄 때 써요
-//   node tools/look.mjs walk 이름           사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로로. 개발 서버에서만
+//   node tools/look.mjs walk 이름 [글씨 배율]  사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로·좁은 세로로. 잘리거나 겹친 글과 단추를 적어요. 개발 서버에서만
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
 //   node tools/look.mjs press               단추를 누른 순간 화면이 멈추는 시간(느린 휴대폰 흉내)
 //   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
@@ -48,6 +48,9 @@ async function startTrace({ call, run, on }) {
 const SITE = 'https://yoon-robin.github.io/cold-start/';
 const keyOn = (call) => (type, code, key) => call('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
 const OUTSIDE = `[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility() && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className || e.tagName).join()`;
+/** 서로 겹친 글과 단추. 기운 판의 모서리와 글줄의 여백 몇 점은 봐줘요. */
+const OVERLAP = `(() => { const seen = [...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button, .note, #toast, #delta, #lead, #hint, #kmh, #gear, #rev, #resultMore :is(dt, dd), #result :is(h2, p, svg), #menu h1')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ opacityProperty: true }) && !(e.matches('svg') && e.closest('button, .note')); });
+  return seen.flatMap((a, i) => seen.slice(i + 1).filter((b) => { const p = a.getBoundingClientRect(), q = b.getBoundingClientRect(); return !a.contains(b) && !b.contains(a) && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 8 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 8; }).map((b) => [a, b].map((e) => e.id || e.className || e.textContent.trim().slice(0, 8)).join('+'))).join(', '); })()`;
 /** 카메라 섬 자리에 들어간 글과 단추. 기운 글자와 판의 모서리 몇 점은 봐줘요. */
 const BLOCKED = ({ left, right }) => `[...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button, #hud *, #menu *, #result *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ opacityProperty: true }) && (e.matches('button, #rev') || (!e.childElementCount && e.textContent.trim())) && (r.left < ${left - 10} || r.right > innerWidth - ${right - 10}); }).map((e) => e.id || e.className || e.textContent.trim().slice(0, 12)).join()`;
 
@@ -112,12 +115,15 @@ const jobs = {
       return `${text}\n  한 장에 쓴 시간: 게임 ${(game(from, to) * slow / count).toFixed(1)} ms, 그래픽 ${(gpu(from, to) / count).toFixed(1)} ms\n  1초 뒤부터 50 ms 넘음: ${late.map(blame).join(', ') || '없음'}`;
     }));
   },
-  async walk(name) {
-    await Promise.all(['pc', 'tall', 'wide'].map(async (size) => save(`${name}-${size}`, await visit({ size }, async ({ call, run, capture, stitch, errors }) => {
-      const pictures = [], blocked = [], key = keyOn(call), take = async (label, wait = 0) => {
+  async walk(name, scale = 1) {
+    await Promise.all(['pc', 'tall', 'wide', 'thin'].map(async (size) => save(`${name}-${size}`, await visit({ size }, async ({ call, run, capture, stitch, errors }) => {
+      await call('Page.setFontSizes', { fontSizes: { standard: Math.round(16 * scale), fixed: Math.round(13 * scale) } });
+      const pictures = [], blocked = [], crowded = [], key = keyOn(call), take = async (label, wait = 0) => {
         await sleep(wait);
         const hidden = INSETS[size] && await run(BLOCKED(INSETS[size]));
         if (hidden) blocked.push(`${label}: ${hidden}`);
+        const overlap = await run(OVERLAP);
+        if (overlap) crowded.push(`${label}: ${overlap}`);
         pictures.push({ data: await capture(), name: label });
       };
       const press = (selector) => run(`document.querySelector('${selector}').click()`);
@@ -127,11 +133,14 @@ const jobs = {
       const crash = `rally.drive.outcome = { kind: 'crash', cause: 'rail' }; 1`;
       await take('메뉴', 900); await press('#openSettings'); await take('설정', 400); await press('#closeSettings');
       await press('.way'); await key('keyDown', 'KeyW', 'w'); await until('rally.drive.started'); await take('출발 직후', 1500); await key('keyUp', 'KeyW', 'w');
+      // 구간 차이 판이 떠 있는 동안, 그리고 굽이 기록이 없는 이른 사고
+      await run(`rally.place(640, 20); 1`); await until(`!document.getElementById('delta').hidden`); await take('구간 차이', 300);
+      await run(crash); await until(shown); await take('이른 사고 결과', 600); await press('#carryOn'); await until('rally.drive.rescues === 1'); await tap(300);
       // 사고 → 그 굽이 연습 → 돌고 나서 → 이어 달리기
       const bend = await run(`rally.drive.road.notes.find((n) => n.kind === 'corner' && n.s > 700).s`);
       await run(`rally.place(${bend} - 12, 14); 1`); await until(`rally.drive.entry?.corner.s === ${bend}`); await run(crash); await until(shown); await take('사고 결과', 600);
       await press('#practise'); await until('rally.drive.practice'); await run(`rally.place(rally.drive.practice.end + 12, 14); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('연습을 마치면', 600);
-      await press('#carryOn'); await until(`rally.drive.rescues === 1 && !rally.drive.practice`); await take('이어 달리기', 700); await tap(300);
+      await press('#carryOn'); await until(`rally.drive.rescues === 2 && !rally.drive.practice`); await take('이어 달리기', 700); await tap(300);
       // 완주와 눈보라는 바로 앞까지 옮겨 놓고 봐요.
       await run(`rally.place(2985, 20); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('완주 결과', 600);
       await press('#leave'); await take('메뉴(기록 있음)', 700);
@@ -142,8 +151,8 @@ const jobs = {
       await press('#quit'); await take('다시 메뉴', 700);
       await press('.way[data-mode=free]'); await sleep(700); await tap(500);
       await run(`rally.place(1200, 6); rally.drive.outcome = { kind: 'crash', cause: 'tree' }; 1`); await until(`!rally.drive.outcome && !rally.drive.started`); await take('그냥 달리기, 사고 뒤', 700);
-      console.log(size, '페이지 오류', errors.length, '화면 밖', await run(OUTSIDE) || '없음', '섬에 가림', blocked.join(' / ') || '없음', '기록', await run('localStorage.length'));
-      return stitch(pictures, size === 'tall' ? 5 : 3);
+      console.log(size, '페이지 오류', errors.length, '화면 밖', await run(OUTSIDE) || '없음', '섬에 가림', blocked.join(' / ') || '없음', '겹침', crowded.join(' / ') || '없음', '기록', await run('localStorage.length'));
+      return stitch(pictures, size === 'tall' || size === 'thin' ? 5 : 3);
     }))));
   },
   async site(name) {

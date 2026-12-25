@@ -12,6 +12,8 @@ export const SIZE = {
   pc: { width: 1440, height: 810, deviceScaleFactor: 1, mobile: false },
   tall: { width: 393, height: 740, deviceScaleFactor: 2, mobile: true },
   wide: { width: 844, height: 390, deviceScaleFactor: 2, mobile: true },
+  /** 가장 좁은 휴대폰. 글씨를 키운 보통 휴대폰도 같은 배치가 돼요. */
+  thin: { width: 320, height: 568, deviceScaleFactor: 2, mobile: true },
 };
 /** 아이폰을 눕히면 어느 쪽으로 눕혀도 양옆이 카메라 섬만큼 비워야 할 자리예요. */
 export const INSETS = { wide: { top: 0, left: 59, right: 59, bottom: 21 } };
