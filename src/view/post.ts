@@ -101,10 +101,10 @@ const Mirror = {
 };
 
 const Grade = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFade: { value: 1 }, uLens: { value: 1 }, uLight: { value: 1 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFade: { value: 1 }, uLens: { value: 1 }, uLight: { value: 1 }, uGain: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime, uFade, uLens, uLight; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime, uFade, uLens, uLight, uGain; varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(41.31, 289.17)) + uTime * 61.) * 43758.5453); }
     vec3 film(vec3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
     void main() {
@@ -113,7 +113,7 @@ const Grade = {
       vec2 bent = c * (1. + uLens * .14 * dot(c, c)) / (1. + uLens * .07);
       float split = uLens * .006 * dot(c, c);
       vec3 color = vec3(texture2D(tDiffuse, .5 + bent * (1. - split)).r, texture2D(tDiffuse, .5 + bent).g, texture2D(tDiffuse, .5 + bent * (1. + split)).b);
-      color *= mix(1., smoothstep(.95, .2, length(c)), .5);
+      color *= uGain * mix(1., smoothstep(.95, .2, length(c)), .5);
       float l = dot(color, vec3(.2126, .7152, .0722));
       // 밤눈: 어두운 곳은 채도를 낮추고 푸르게. 등불의 주황까지 덜면 밤길이 통째로 잿빛이 돼요. 또렷한 색은 지켜요.
       float bright = max(color.r, max(color.g, color.b)), vivid = smoothstep(.2, .6, (bright - min(color.r, min(color.g, color.b))) / max(bright, 1e-4));
@@ -138,7 +138,7 @@ export class Post {
   private readonly before = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
   private isFirst = true;
   /** 시점이 막 건너뛰었는지. 지난 프레임과 이어지지 않으니 흐름을 넣지 않아요. */
-  private isCut = true;
+  isCut = true;
   private shutter: (typeof SHUTTER)[keyof typeof SHUTTER] = SHUTTER.seat;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number) {
@@ -168,13 +168,15 @@ export class Post {
   /** 화면 밝기. 1이 본래 밝기예요. */
   setLight(light: number): void { this.grade.uniforms.uLight.value = light; }
 
+  /** 조리개를 연 정도. 1이 달릴 때예요. */
+  set gain(gain: number) { this.grade.uniforms.uGain.value = gain; }
+
   /** 고개를 돌리는 길가의 카메라는 화면이 크게 번져서, 달릴 때만큼만 찍으면 눈송이가 점점이 끊겨요. */
   set isPanning(is: boolean) {
     this.shutter = is ? SHUTTER.roadside : SHUTTER.seat;
     this.rush.uniforms.uTaps.value = this.shutter.taps;
   }
 
-  cut(): void { this.isCut = true; }
 
   /** ice는 앞에 보이는 빙판이 바라보는 쪽(세계 좌표), body는 보닛이 보일 때 차의 자리. 둘 다 없으면 비추는 단계를 건너뛰어요. */
   render(dt: number, fade: number, ice: THREE.Vector3 | null, body: THREE.Matrix4 | null, sky: THREE.Color): void {

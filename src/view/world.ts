@@ -28,6 +28,8 @@ export type View = 'cabin' | 'hood';
 export type Quality = 'low' | 'high';
 /** 전조등의 세기와, 길가의 카메라를 똑바로 마주 볼 때 남기는 만큼 */
 const BEAM = 470, FACED = 0.14;
+/** 가로등이 먼 곳에서 길가의 카메라가 조리개를 여는 배수 */
+const OPEN = 3;
 /** 길가에서 찍을 때 결승 불꽃의 세기. 카메라가 불꽃 옆에 서면 온 화면이 빨개져서 차가 안 보여요. */
 const FLARE_FAR = 0.3;
 /** 다시 보기를 되감는 가장 짧은 간격(초) */
@@ -104,6 +106,8 @@ export class World {
   private replay: { readonly tape: Tape; readonly shots: readonly Shot[]; at: number; shot: number } | null = null;
   /** 메뉴에서 밖에 서 있거나, 차에 타는 중. 자리에 앉으면 null */
   private stand: Stand | null = null;
+  /** 등불이 차에 닿는 정도 0..1 */
+  private lit = 1;
   /** 메뉴에서 몰아칠 눈보라(0..1)와, 천천히 따라가는 지금 세기 */
   bluster = 0;
   private blow = 0;
@@ -259,7 +263,7 @@ export class World {
     if (replay.at > Math.max(replay.tape.length, SHORTEST)) { this.fade = 0; return this.rewind(); }
     this.drive = replay.tape.at(replay.at);
     for (const impact of replay.tape.impactsIn(from, replay.at)) this.strike(impact);
-    if (replay.at > replay.shots[replay.shot].until && replay.shot + 1 < replay.shots.length) { replay.shot++; this.post.cut(); }
+    if (replay.at > replay.shots[replay.shot].until && replay.shot + 1 < replay.shots.length) { replay.shot++; this.post.isCut = true; }
   }
 
   set hasWipers(isOn: boolean) { this.cabin.hasWipers = isOn; }
@@ -286,7 +290,7 @@ export class World {
     Object.assign(this.lean, { right: 0, ahead: 0, vr: 0, va: 0 });
     this.jolt = this.look = 0;
     this.wrecked = null;
-    this.post.cut();
+    this.post.isCut = true;
     this.burst.clear();
     this.cabin.cracks.close();
     this.cabin.crumple(0);
@@ -371,7 +375,12 @@ export class World {
 
     const light = new THREE.Color(0.006, 0.0075, 0.0095);
     for (const { at, color } of spots) light.add(color.clone().multiplyScalar(2.6 / (10 + at.distanceToSquared(eye))));
-    if (this.isOutside) this.own.update(drive, beam, dt);
+    // 가로등이 먼 곳에서는 전조등까지 덜어 새까매져요. 길가의 카메라는 차에 닿는 빛이 적으면 조리개를 열어요. 눈보라는 이미 환해서 덜 열어요.
+    // 불꽃이 켜지거나 등이 바뀌는 순간 밝기가 튀지 않게 천천히 따라가요.
+    const lit = smoothstep(0.001, 0.0095, spots.reduce((sum, { at }) => sum + 1 / (10 + at.distanceToSquared(this.body.position)), 0));
+    this.lit += (lit - this.lit) * (this.post.isCut ? 1 : Math.min(1, dt * 3));
+    this.post.gain = this.replay ? lerp(OPEN, 1, Math.max(this.lit, storm)) : 1;
+    if (this.isOutside) this.own.update(drive, beam, this.lit, dt);
     if (!this.replay) {
       this.cabin.isInside = this.view === 'cabin';
       this.cabin.update({
@@ -534,7 +543,7 @@ export class World {
     const { camera, body } = this;
     stand.update(dt);
     if (stand.isOver) { this.stand = null; camera.clearViewOffset(); return; }
-    if (this.isOutside !== stand.isOutside) { this.isOutside = stand.isOutside; this.post.cut(); }
+    if (this.isOutside !== stand.isOutside) { this.isOutside = stand.isOutside; this.post.isCut = true; }
     const inverse = body.matrixWorld.clone().invert(), away = body.quaternion.clone().invert();
     const seat: Pose = { at: camera.position.clone().applyMatrix4(inverse), turn: away.multiply(camera.quaternion), tan: Math.tan((camera.fov * Math.PI) / 360), shift: { x: 0, y: 0 } };
     const outside = stand.watch(this.room, camera.aspect), pose = stand.isBoarding ? stand.enter(outside, seat) : outside;

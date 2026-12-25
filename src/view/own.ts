@@ -4,6 +4,8 @@ import type { Drive } from '../sim/drive.ts';
 import { hash, lerp } from '../sim/random.ts';
 import { buildHeadlamps, buildShade, buildShell, buildTails, buildWheel, dent, MOST_ROLL, poseWheel } from './sedan.ts';
 
+/** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
+const DUSK = 0.3;
 const TAIL = new THREE.Color(1.9, 0.05, 0.03), HEADLAMP = new THREE.Color(5, 4.4, 3.4);
 
 // 반사되는 나뭇가지를 매 화소마다 계산하지 않도록 잡음의 옆 채널에 그려 둬요.
@@ -30,7 +32,7 @@ function createGrain(): THREE.DataTexture {
 const REFLECTION = /* glsl */ `
   vec2 border = min(vPanel, 1. - vPanel);
   float margin = min(border.x, border.y);
-  outgoingLight += diffuseColor.rgb * (.06 + .045 * dot(normal, viewMatrix[1].xyz));
+  outgoingLight += air * diffuseColor.rgb * (.06 + .045 * dot(normal, viewMatrix[1].xyz));
   if (vGloss < 0.) {
     float grainy = texture2D(grain, vBody.xz * .8).r;
     float melt = smoothstep(.025, .145, margin + .11 * (grainy - .5));
@@ -84,7 +86,7 @@ const REFLECTION = /* glsl */ `
       float gap = min(length(max(pad, 0.)), length(max(back, 0.)));
       seat = max(seat, 1. - smoothstep(.023, .039, gap));
     }
-    outgoingLight = (1. - .93 * seat) * (.004 + window * vec3(.041, .039, .036));
+    outgoingLight = (1. - .93 * seat) * (.004 + air * window * vec3(.041, .039, .036));
     float wire = abs(abs(r.y - 1.14 * r.x) - .036);
     night *= .38 + .62 * smoothstep(.002, .012, wire);
     vec2 uv = vPanel * vec2(1.3, .66);
@@ -97,7 +99,7 @@ const REFLECTION = /* glsl */ `
     // 테두리를 따라 고르게 끼면 만화의 외곽선처럼 보여요. 두 변이 만나는 구석과 아래에만 얼룩덜룩하게 남겨요.
     float nook = smoothstep(.62, .12, length(vec2(border.x * 1.3, vPanel.y)));
     float frost = (1. - smoothstep(.0, .11, rim + .2 * dust + .13 * ice - .14)) * smoothstep(.1, .8, nook + .5 * dust - .15);
-    outgoingLight += (vec3(.03, .037, .044) + .9 * night) * frost * (.34 + ice);
+    outgoingLight += (air * vec3(.03, .037, .044) + .9 * night) * frost * (.34 + ice);
     coat = (1. - .77 * frost) * smoothstep(0., .024, margin);
     if (vBody.z > .9) {
       float line = abs(fract(vPanel.y * 12.) - .5);
@@ -107,7 +109,7 @@ const REFLECTION = /* glsl */ `
   if (vGloss > 1.1 && vGloss < 1.2) {
     float fold = 1. - smoothstep(.004, .053, abs(vPanel.y - .694));
     outgoingLight *= .79 + 1.4 * fold;
-    outgoingLight += fold * (.044 + .21 * night);
+    outgoingLight += fold * (.044 * air + .21 * night);
   }
   if (vGloss > .69 && vGloss < 1.2 && vBody.y < .8 && (abs(vBody.x) > .56 || abs(vBody.z) > 1.9)) {
     vec2 uv = vec2(vBody.z - abs(vBody.x) * smoothstep(1.45, 1.95, abs(vBody.z)) * sign(vBody.z), vBody.y);
@@ -118,7 +120,7 @@ const REFLECTION = /* glsl */ `
     float drip = texture2D(grain, vec2(uv.x * .38 + uv.y * .014, uv.y * .024)).r;
     float salt = smoothstep(.05, .34, .264 + .17 * spray - uv.y + dust * .24 + speck * .19 + drip * .15);
     outgoingLight *= .77 + .23 * dust + .2 * drip;
-    outgoingLight += salt * vec3(.051, .052, .054) * (.13 + .67 * speck + .29 * dust);
+    outgoingLight += air * salt * vec3(.051, .052, .054) * (.13 + .67 * speck + .29 * dust);
     coat *= 1. - .88 * salt;
   }
   outgoingLight += coat * fresnel * (night + glint);
@@ -134,16 +136,15 @@ const REFLECTION = /* glsl */ `
 `;
 
 /** 카메라가 차를 따라 돌 때 차까지 흐려지지 않게, 차 안처럼 투명도를 0으로 남겨요(post.ts). */
-function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'shade' | 'lamp' = 'lamp', tail?: THREE.Color): T {
+function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'shade' | 'lamp' = 'lamp', uniforms: Record<string, THREE.IUniform> = {}): T {
   const grain = kind === 'coat' ? createGrain() : null;
   material.onBeforeCompile = (shader) => {
     if (grain) {
       const varying = 'varying vec3 vBody, vSight; varying vec2 vPanel; varying float vGloss, vAxleHeight;\n';
-      shader.uniforms.grain = { value: grain };
-      shader.uniforms.tail = { value: tail };
+      Object.assign(shader.uniforms, uniforms, { grain: { value: grain } });
       shader.vertexShader = varying + 'attribute float gloss;\n' + shader.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\n vPanel = uv; vBody = position; vAxleHeight = (mat3(modelMatrix) * position).y; vGloss = gloss; vSight = -mvPosition.xyz * mat3(modelViewMatrix);');
-      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform vec3 tail;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
+      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform vec3 tail; uniform float air;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
     }
     const shadow = kind === 'shade' ? 'if (gl_FragColor.a < .01) discard; gl_FragColor.rgb = vec3(gl_FragColor.a);' : '';
     shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>',
@@ -174,9 +175,11 @@ export class Own {
   /** 부딪히면 찌그러지는 것과 멀쩡할 때의 모양 */
   private readonly front: { mesh: THREE.Mesh; whole: THREE.BufferGeometry }[];
   private roll = 0;
+  /** 둘레에서 차에 고르게 닿는 빛 */
+  private readonly air = { value: 1 };
 
   constructor() {
-    const shell = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true }), 'coat', this.red.color), wheel = buildWheel();
+    const shell = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true }), 'coat', { tail: { value: this.red.color }, air: this.air }), wheel = buildWheel();
     this.wheels = Array.from({ length: 4 }, () => new THREE.Mesh(wheel, shell));
     for (const each of this.wheels) each.matrixAutoUpdate = false;
     this.shade.matrixAutoUpdate = false;
@@ -206,9 +209,11 @@ export class Own {
       0, 0, 1, 0, 0, 0, 0, 1);
   }
 
-  /** beam은 전조등의 세기 0..1 */
-  update(drive: Drive, beam: number, dt: number): void {
+  /** beam은 전조등의 세기, lit은 등불이 차에 닿는 정도 0..1 */
+  update(drive: Drive, beam: number, lit: number, dt: number): void {
     const { car } = drive;
+    // 등불이 먼데 그대로면 창과 옆선만 스스로 빛나는 것처럼 떠요.
+    this.air.value = lerp(DUSK, 1, lit);
     this.placeShade(drive);
     this.roll = (this.roll + Math.min(MOST_ROLL, (car.vx * dt) / CAR.wheelRadius)) % (2 * Math.PI);
     for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, car.steer, this.roll);
