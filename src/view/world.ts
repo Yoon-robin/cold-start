@@ -9,6 +9,7 @@ import { Cabin, EYE, HOOD_EYE } from './cabin.ts';
 import { BARE_REACH, shadedReach } from './haze.ts';
 import { Own } from './own.ts';
 import { Post } from './post.ts';
+import { settle, sway, type Body, type Lean } from './ride.ts';
 import { Rival } from './rival.ts';
 import { Flares } from './flares.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
@@ -82,13 +83,12 @@ export class World {
   private readonly terrain: Terrain;
   private readonly roadside: Roadside;
   private readonly trees: Trees;
-  private readonly suspension = { y: 0, vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 };
+  private readonly suspension: Body = { y: 0, vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 };
   /** 둘러보는 각. 보는 쪽으로 부드럽게 따라가요. */
   glance: { readonly x: number; readonly y: number } = { x: 0, y: 0 };
   private readonly turned = { x: 0, y: 0 };
   private jolt = 0;
-  /** 부딪히면 몸이 가던 쪽으로 쏠려요(m, 차에서 본 오른쪽과 앞). */
-  private readonly lean = { right: 0, ahead: 0, vr: 0, va: 0 };
+  private readonly lean: Lean = { right: 0, ahead: 0, vr: 0, va: 0 };
   /** 전조등에 남은 전기 0..1 */
   private power = 1;
   /** 사고가 난 뒤 지난 시간. 멀쩡하면 null */
@@ -476,20 +476,19 @@ export class World {
     const fl = h(CAR.front, -0.7), fr = h(CAR.front, 0.7), rl = h(-CAR.rear, -0.7), rr = h(-CAR.rear, 0.7);
     const rough = this.shake * (clamp(speed / 26, 0, 1) * (0.35 + 1.5 * smoothstep(3.6, 5.2, Math.abs(this.drive.spot.lat)) + this.drive.gust * 1.4 + this.drive.scrape.force * 1.6) + Number(this.drive.isCranking) * 0.7);
     const bump = (seed: number) => noise1(this.now * 9 + speed * 0.01, seed) * rough;
+    // 눈길의 잔 요철은 달린 거리를 따라와요. 그래서 빠를수록 잦아져요.
+    const at = this.drive.spot.s, { ice, tunnel } = this.drive.road.at(at);
+    const grain = this.shake * smoothstep(0.5, 22, speed) * (1 - 0.6 * Math.max(ice, tunnel));
+    const grit = (length: number, seed: number) => noise1(at / length, seed) * grain;
+    const rise = (fl + fr - rl - rr) / (2 * (CAR.front + CAR.rear));
     const target = {
       y: (fl + fr + rl + rr) / 4 + bump(1) * 0.012,
-      pitch: Math.atan2(fl + fr - rl - rr, 2 * (CAR.front + CAR.rear)) + clamp(car.ax, -8, 5) * 0.0042 + bump(2) * 0.004,
+      pitch: Math.atan(rise) + clamp(car.ax, -8, 5) * 0.0042 + bump(2) * 0.004,
       roll: Math.atan2(fr + rr - fl - rl, 2.8) + clamp(car.ay, -8, 8) * 0.0075 + bump(3) * 0.007,
     };
-    // 용수철이 튀지 않게 잘게 나눠 풀어요.
-    const n = Math.ceil(dt / 0.006), step = dt / n;
-    for (let i = 0; i < n; i++) {
-      b.vy += ((target.y - b.y) * 420 - b.vy * 27) * step; b.y += b.vy * step;
-      b.vp += ((target.pitch - b.pitch) * 170 - b.vp * 17) * step; b.pitch += b.vp * step;
-      b.vr += ((target.roll - b.roll) * 170 - b.vr * 17) * step; b.roll += b.vr * step;
-    }
-    this.body.position.set(car.x, b.y, car.z);
-    this.body.rotation.set(b.pitch, -car.psi, b.roll);
+    settle(b, target, rise, car.vx, dt);
+    this.body.position.set(car.x, b.y + grit(1.7, 21) * 0.0021 + grit(5.3, 22) * 0.0035, car.z);
+    this.body.rotation.set(b.pitch + grit(2.1, 23) * 0.0026, -car.psi, b.roll + grit(2.7, 24) * 0.0019);
     this.body.updateWorldMatrix(false, false);
   }
 
@@ -499,18 +498,14 @@ export class World {
     this.look += (gazeAlong(road, car, spot.s, Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect)) - this.look) * Math.min(1, 5 * dt);
     this.jolt *= Math.exp(-5 * dt);
     const { lean } = this;
-    const n = Math.ceil(dt / 0.006), step = dt / n;
-    for (let i = 0; i < n; i++) {
-      lean.vr -= (lean.right * 150 + lean.vr * 13) * step; lean.right += lean.vr * step;
-      lean.va -= (lean.ahead * 150 + lean.va * 13) * step; lean.ahead += lean.va * step;
-    }
+    sway(lean, car.ax, car.ay, dt);
     for (const axis of ['x', 'y'] as const) this.turned[axis] += (this.glance[axis] - this.turned[axis]) * Math.min(1, 12 * dt);
     const kick = this.jolt * this.shake;
     const eye = isCabin ? EYE : HOOD_EYE;
     const local = new THREE.Vector3(
-      eye.x - clamp(car.ay, -7, 7) * 0.0045 + noise1(this.now * 24, 5) * 0.03 * kick + lean.right * this.shake,
+      eye.x + noise1(this.now * 24, 5) * 0.03 * kick + lean.right * this.shake,
       eye.y + noise1(this.now * 22, 6) * 0.03 * kick,
-      eye.z - clamp(car.ax, -7, 5) * 0.004 - lean.ahead * this.shake,
+      eye.z - lean.ahead * this.shake,
     );
     this.camera.position.copy(local).applyMatrix4(this.body.matrixWorld);
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(
