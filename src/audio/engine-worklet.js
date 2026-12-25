@@ -1,5 +1,6 @@
 // 4기통 엔진: 폭발마다 짧은 충격을 하나 만들고, 배기 울림과 거친 소리 두 갈래로 걸러요.
 const SKEW = [0, 0.012, -0.008, 0.006]; // 실린더마다 조금씩 어긋난 폭발 시점(1/4바퀴 기준)
+const BOOM = 0.5; // 두 번에 한 번씩 세게 받는 몫. 0이면 낮은 울림이 회전수와 함께 사라져요
 const POWER = [1, 0.78, 1.1, 0.87]; // 고르지 않은 힘이 낮게 웅얼거리는 소리를 만들어요
 
 /** 낮은 소리(low)와 가운데 소리(band)를 함께 내는 2차 필터 */
@@ -22,13 +23,13 @@ class Engine extends AudioWorkletProcessor {
     super();
     this.rpm = 850; this.load = 0; this.wander = 0;
     this.quarter = 0; this.next = 0; this.carry = 0; this.shift = 0;
-    this.tilt = 0; this.dc = 0; this.puff = 0; this.air = 0;
+    this.tilt = 0; this.low = 0; this.dc = 0; this.puff = 0; this.air = 0;
     this.exhaust = new Filter(); this.rasp = new Filter(); this.boom = new Filter();
   }
   process(_inputs, [output], params) {
     const out = output[0];
     const { exhaust, rasp, boom } = this;
-    boom.tune(62, 0.9);
+    boom.tune(62 + this.rpm * 0.005, 0.9);
     exhaust.tune(120 + this.rpm * 0.03 + this.load * 70, 0.8);
     rasp.tune(520 + this.rpm * 0.05 + this.load * 160, 0.7);
     for (let n = 0; n < out.length; n++) {
@@ -42,7 +43,7 @@ class Engine extends AudioWorkletProcessor {
       this.wander += (noise - this.wander) * 0.0002;
       const step = (rpm * (1 + this.wander * 0.5)) / 30 / sampleRate;
       this.quarter += step;
-      let kick = this.carry;
+      let kick = this.carry, thump = 0;
       this.carry = 0;
       const late = this.quarter - this.next - SKEW[this.next % 4] - this.shift;
       if (late >= 0) {
@@ -52,6 +53,8 @@ class Engine extends AudioWorkletProcessor {
         const power = POWER[this.next % 4] * (1 + (Math.random() - 0.5) * 0.7 * uneven) * (0.6 + load * 0.4) * 60 / Math.pow(rpm, 0.2) * alive;
         const part = Math.min(1, late / step);
         kick += power * part;
+        // 두 번에 한 번씩 세게 받는 차체의 울림. 회전이 높아져도 배에 울리는 낮은 음이 남아요.
+        thump = this.next % 2 ? -power : power;
         this.carry = power * (1 - part);
         this.puff = alive;
         this.next++;
@@ -62,7 +65,8 @@ class Engine extends AudioWorkletProcessor {
       // 뿜어 나오는 배기가스는 음보다 바람에 가까워요. 폭발마다 거친 숨을 섞어요.
       this.puff *= 0.9965;
       rasp.run(kick * 0.15 + noise * (0.12 + this.puff) * (0.35 + load * 0.4) * 1.3);
-      boom.run(this.tilt);
+      this.low += (thump - this.low) * 0.03;
+      boom.run(this.tilt + this.low * BOOM);
       // 흡기: 폭발에 맞춰 숨 쉬는 바람 소리
       this.air += (noise - this.air) * 0.12;
       const breath = this.air * (0.3 + this.puff) * (0.03 + load * 0.09) * (rpm / 6500);

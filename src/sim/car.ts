@@ -8,6 +8,8 @@ export const CAR = {
 } as const;
 const G = 9.81;
 const wheelbase = CAR.front + CAR.rear;
+/** 출발할 때 힘을 셈하려고 붙잡아 두는 회전수(공회전에 보태는 rpm)와, 귀에 들리는 클러치가 물리는 회전수, 다 붙어서 바퀴와 같아지는 회전수 */
+const CLUTCH = { hold: 1500, bite: 1550, free: 3200 } as const;
 
 export interface Controls { steer: number; throttle: number; brake: number }
 export interface Surface {
@@ -33,6 +35,21 @@ export interface Car {
 
 export function createCar(x: number, z: number, psi: number): Car {
   return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
+}
+
+const gearRatio = (car: Car): number => (car.gear < 0 ? 3.4 : CAR.gears[car.gear]) * CAR.final;
+/** 지금 기어로 바퀴에 꼭 맞물린 엔진의 회전수 */
+const wheelRpm = (car: Car): number => (Math.abs(car.vx) / CAR.wheelRadius) * gearRatio(car) * 9.549;
+
+/**
+ * 클러치가 미끄러지는 동안 귀와 계기판에 보태는 회전수. 달리는 힘은 붙잡아 둔 car.rpm으로 셈하지만,
+ * 그대로 들려주면 출발할 때마다 한 음에 1초 넘게 멈춰 있어요. 낮게 물려서 차가 가는 만큼 올라가요.
+ */
+export function clutchSlip(car: Car): number {
+  if (car.gear > 0) return 0;
+  const wheel = wheelRpm(car);
+  if (wheel >= CLUTCH.free) return 0;
+  return car.throttle * (lerp(CLUTCH.bite, CLUTCH.free, wheel / CLUTCH.free) - Math.max(CAR.idle + CLUTCH.hold, wheel));
 }
 
 function torque(rpm: number): number {
@@ -100,16 +117,15 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const wanted = steeringAngle(car, speed, drift, ground.mu, hasAssist);
   car.steer = approach(car.steer, clamp(wanted, -1.05, 1.05), 8 * dt);
 
-  const ratio = (car.gear < 0 ? 3.4 : CAR.gears[car.gear]) * CAR.final;
-  const wheelRpm = (Math.abs(car.vx) / CAR.wheelRadius) * ratio * 9.549;
+  const ratio = gearRatio(car), wheel = wheelRpm(car);
   // 출발할 때는 바퀴가 따라올 때까지 클러치를 미끄러뜨려 회전수를 붙잡아요.
-  const targetRpm = Math.max(CAR.idle + car.throttle * 1500, wheelRpm) * (1 + car.wheelspin * 0.55);
+  const targetRpm = Math.max(CAR.idle + car.throttle * CLUTCH.hold, wheel) * (1 + car.wheelspin * 0.55);
   car.rpm += (Math.min(targetRpm, CAR.redline + 150) - car.rpm) * Math.min(1, 14 * dt);
   car.shift = Math.max(0, car.shift - dt);
   if (car.gear >= 0 && car.shift === 0) {
-    if (wheelRpm > 5900 && car.gear < CAR.gears.length - 1) { car.gear++; car.shift = 0.24; }
+    if (wheel > 5900 && car.gear < CAR.gears.length - 1) { car.gear++; car.shift = 0.24; }
     else if (car.gear > 0) {
-      const lower = (wheelRpm * CAR.gears[car.gear - 1]) / CAR.gears[car.gear];
+      const lower = (wheel * CAR.gears[car.gear - 1]) / CAR.gears[car.gear];
       if (lower < (car.throttle > 0.5 ? 4700 : 3400)) { car.gear--; car.shift = 0.16; }
     }
   }

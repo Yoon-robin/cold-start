@@ -1,4 +1,4 @@
-import { CAR, createCar, hit, stepCar, type Car, type Controls } from './car.ts';
+import { CAR, clutchSlip, createCar, hit, stepCar, type Car, type Controls } from './car.ts';
 import { CELL, Forest } from './forest.ts';
 import type { Corner, Entry } from './notes.ts';
 import { clamp, lerp, smoothstep } from './random.ts';
@@ -183,7 +183,7 @@ export class Drive {
   ignite(): void { this.crank = CRANK.time; }
   get isCranking(): boolean { return this.crank > 0; }
   /** 계기판과 소리에 쓰는 회전수. 시동은 서 있는 차의 모습과 소리만 바꾸고, 달리는 힘은 car.rpm을 그대로 써요. */
-  get rpm(): number { return this.isCranking ? CRANK.rpm : this.car.rpm + this.flare * CRANK.flare; }
+  get rpm(): number { return this.isCranking ? CRANK.rpm : this.car.rpm + clutchSlip(this.car) + this.flare * CRANK.flare; }
   /** 엔진에 실린 힘 0..1. 막 걸린 엔진은 밟지 않아도 한 번 "부릉" 하고 치솟아요. */
   get load(): number { return Math.max(this.car.throttle * (this.car.shift > 0 ? 0.15 : 1), this.flare); }
   /** 눈보라에 따라잡혀 덮였는지 */

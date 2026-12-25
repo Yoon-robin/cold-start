@@ -177,6 +177,15 @@ test('시동을 거는 중에 밟아도 바로 걸리고, 시동은 달리는 �
   assert.ok(Math.abs(cold.rpm - warm.rpm) < 1);
 });
 
+test('출발할 때 엔진 소리가 한 음에 멈춰 있지 않고 차가 가는 만큼 올라간다', () => {
+  const drive = new Drive('sprint', new Course(42)), heard: number[] = [];
+  while (drive.car.gear === 0 && drive.time < 5) { drive.step({ ...COAST, throttle: 1 }, TICK); heard.push(drive.rpm); }
+  assert.ok(heard.length > 100 && Math.min(...heard) > 650, `${heard.length} ${Math.min(...heard)}`);
+  // 0.3초 뒤부터 바퀴와 맞물려 기어를 바꿀 때까지
+  for (let i = 18; i + 12 < heard.length; i += 6) assert.ok(heard[i + 12] > heard[i] + 60, `${(i / 60).toFixed(1)}초: ${heard[i].toFixed(0)} → ${heard[i + 12].toFixed(0)}`);
+  assert.equal(drive.rpm, drive.car.rpm);
+});
+
 test('기어를 바꾸는 동안에는 엔진에 힘이 덜 실린다', () => {
   const drive = new Drive('sprint', new Course(42)), between: number[] = [];
   for (let i = 0; i < 60 * 6; i++) { drive.step({ ...COAST, throttle: 1 }, TICK); if (drive.car.shift > 0) between.push(drive.load); }

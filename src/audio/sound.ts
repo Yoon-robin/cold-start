@@ -9,6 +9,8 @@ import { CLOD, type Samples } from './samples.ts';
 const GRIT = 1.6;
 /** 아무것도 거르지 않을 때의 높이(Hz) */
 const OPEN = 20000;
+/** 차 안에서 바깥 소리가 먹먹해지기 시작하는 높이(Hz). 이게 없으면 창을 다 내린 것처럼 쉬익 소리만 커요. */
+const SHELL = 1600;
 
 /** 걸러 낸 잡음 한 번: 높이(Hz), 뾰족한 정도, 크기, 길이(초) */
 type Pop = readonly [frequency: number, Q: number, size: number, length: number];
@@ -51,6 +53,8 @@ export class Sound {
   private readonly engineTone: BiquadFilterNode;
   /** 차체. 밖에서 들으면 열려서 배기음의 높은 결까지 들려요. */
   private readonly body: BiquadFilterNode;
+  /** 길과 바람 소리가 차 안으로 들어오며 거치는 철판과 유리. 밖에서 들으면 열려요. */
+  private readonly shell: BiquadFilterNode;
   private readonly engineGain: GainNode;
   /** 단추 소리는 멈춘 동안에도 나야 해서 따로 나가요. */
   private readonly buttons: GainNode;
@@ -90,7 +94,8 @@ export class Sound {
     this.cover.connect(this.echo).connect(new ConvolverNode(ctx, { buffer: samples.get('echo', ctx.sampleRate) })).connect(this.master);
     this.road = new GainNode(ctx);
     // 낮은 울림은 엔진 몫으로 비워 둬요.
-    this.road.connect(new BiquadFilterNode(ctx, { type: 'highpass', frequency: 120, Q: 0.5 })).connect(this.mix);
+    this.shell = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: SHELL, Q: 0.5 });
+    this.road.connect(new BiquadFilterNode(ctx, { type: 'highpass', frequency: 120, Q: 0.5 })).connect(this.shell).connect(this.mix);
     this.music = new GainNode(ctx, { gain: 0 });
     this.music.connect(this.limiter);
     this.master.connect(this.limiter).connect(ctx.destination);
@@ -109,7 +114,7 @@ export class Sound {
     this.beside = { left: this.layer(this.noise, 'bandpass', 1500, 0.6, 0.6, -DOOR), right: this.layer(this.noise, 'bandpass', 1500, 0.6, 1.4, DOOR) };
     this.scrape = { left: this.layer(grit, 'bandpass', 1500, 0.8, 0.5, -DOOR), right: this.layer(grit, 'bandpass', 1500, 0.8, 1.1, DOOR) };
     this.howl = this.layer(this.noise, 'bandpass', 520, 5, 1);
-    this.sleet = this.layer(this.noise, 'bandpass', 3800, 0.7, 2);
+    this.sleet = this.layer(this.noise, 'bandpass', 2600, 0.7, 2);
     this.clods = samples.get('clods', ctx.sampleRate);
     this.glass = samples.get('glass', ctx.sampleRate);
     this.starterTone = samples.get('starter', ctx.sampleRate);
@@ -161,6 +166,7 @@ export class Sound {
     set(this.master.gain, ear ? this.volume * (isRunning ? 1 : ear === 'parked' ? 0.55 : 0.8) : 0, 0.12);
     set(this.buttons.gain, this.volume, 0.02);
     set(this.body.frequency, isRunning ? 900 : 3600, 0.03);
+    set(this.shell.frequency, isRunning ? SHELL : OPEN, 0.03);
     set(this.mix.gain, this.quiet, 0.08);
     set(this.music.gain, this.volume * this.levels.music * this.quiet, 0.08);
     // 부딪히는 소리와 코드라이버의 말이 묻히지 않게, 이어지는 소리는 한계보다 낮춰 둬요.
@@ -190,13 +196,13 @@ export class Sound {
     for (const side of ['left', 'right'] as const) {
       const { near: close, ahead } = passing[side], { gain, filter } = this.beside[side];
       // 먼 숲이 고르게 깔리면 바람과 같아져요. 가까운 것만 솟게 해요. 다가올 때는 높고 지나가면 낮아져요.
-      set(gain.gain, rush * Math.min(0.5, 2.5 * close ** 1.6), 0.015);
+      set(gain.gain, rush * Math.min(0.7, 3.5 * close ** 1.6), 0.015);
       set(filter.frequency, 1500 + v * 14 + ahead * v * 16, 0.02);
     }
     // 기둥을 지날 때마다 철판이 단단해져서 "드르륵" 하고 끊겨 들려요.
     const { force, fy } = drive.scrape, rib = 0.72 + 0.28 * Math.cos((spot.s / RAIL_POST) * Math.PI * 2);
     for (const [side, { gain, filter, source }] of [[-1, this.scrape.left], [1, this.scrape.right]] as const) {
-      set(gain.gain, side * fy > 0 ? force * rib * clamp(v / 16, 0, 1) * 1.1 : 0, 0.02);
+      set(gain.gain, side * fy > 0 ? force * rib * clamp(v / 16, 0, 1) * 1.8 : 0, 0.02);
       set(filter.frequency, 760 + v * 26, 0.05);
       set(source.playbackRate, 1.1 + clamp(v / 30, 0, 1) * 0.6, 0.05);
     }
@@ -204,7 +210,7 @@ export class Sound {
     const gust = drive.isBuried ? 0 : drive.gust * (0.55 + 0.45 * noise1(now * 0.9, 5)) * (0.35 + 0.65 * snow), sway = noise1(now * 0.7, 9);
     set(this.howl.gain.gain, gust * 2, 0.15);
     set(this.howl.filter.frequency, 470 + gust * 260 + sway * 110, 0.2);
-    set(this.sleet.gain.gain, gust * 0.5 * (0.8 + 0.2 * noise1(now * 7, 13)));
+    set(this.sleet.gain.gain, gust * 2.8 * (0.8 + 0.2 * noise1(now * 7, 13)));
     set(this.cover.frequency, drive.isBuried ? 210 : OPEN, drive.isBuried ? 0.16 : 0.02);
   }
 
