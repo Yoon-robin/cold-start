@@ -10,7 +10,7 @@ import { callCorner, Caller, isCornerOf, nameCorner, paceOf, wasTooFast, type Co
 import { Tape } from './sim/tape.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
 import { describeGap, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, nameTarget } from './ui/hud.ts';
-import { holdGas, Input, type Action } from './ui/input.ts';
+import { bindTaps, holdGas, Input, type Action } from './ui/input.ts';
 import { buildLink, parseLink } from './ui/link.ts';
 import { drawMap } from './ui/map.ts';
 import { Recorder } from './ui/recorder.ts';
@@ -58,6 +58,8 @@ let tape = new Tape();
 let caller = new Caller();
 let screen: Screen = 'menu';
 let resultDelay = 0;
+/** 결과가 뜬 때(ms) */
+let resultAt = 0;
 let isBest = false;
 /** 멈춘 동안에는 바뀐 것이 있을 때만 다시 그려요. */
 let isStale = true;
@@ -69,6 +71,7 @@ function show(next: Screen): void {
   screen = next;
   get('menu').hidden = next !== 'menu';
   get('result').hidden = next !== 'result';
+  if (next === 'result') resultAt = performance.now();
   hud.isVisible = next === 'driving' || next === 'paused';
   document.documentElement.classList.toggle('driving', next === 'driving');
   document.querySelector('.flying')?.remove();
@@ -709,6 +712,8 @@ function bind(): void {
   get('pauseButton').onclick = openPause;
   // 가속을 누른 채 다른 손가락으로 누르면 브라우저가 클릭을 안 보내요.
   get('pauseButton').onpointerup = (e) => { if (!e.isPrimary) openPause(); };
+  bindTaps(get('result'), () => resultAt);
+  bindTaps(pauseBox, () => -Infinity);
   get('resume').onclick = get('closeSettings').onclick = closePause;
   // 뒤로 가기처럼 브라우저가 닫은 경우. 늦게 오는 신호라 그새 다시 열렸으면 두어요.
   pauseBox.onclose = () => { if (!pauseBox.open) closePause(); };

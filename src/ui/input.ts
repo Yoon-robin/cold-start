@@ -34,6 +34,19 @@ export function holdGas(controls: Controls, isRolling: boolean): Controls {
   return isBraking || !(isRolling || controls.steer) ? controls : { ...controls, throttle: 1 };
 }
 
+/** 판이 뜨고 이만큼(ms) 안에 댄 손가락은 달리며 두드리던 손가락이에요. */
+const STRAY = 600;
+
+/** 달리다 뜨는 판의 단추를 손가락으로 누르게 해요. 세로 화면에서는 핸들을 두드리던 바로 그 자리에 단추가 떠요. */
+export function bindTaps(panel: HTMLElement, shownAt: () => number): void {
+  let isStray = false;
+  panel.addEventListener('pointerdown', (e) => { isStray = e.pointerType === 'touch' && performance.now() - shownAt() < STRAY; }, true);
+  // 키보드와 패드가 부른 click()은 detail이 0이에요.
+  panel.addEventListener('click', (e) => { if (isStray && e.detail) e.stopPropagation(); }, true);
+  // 페달에 다른 손가락이 닿아 있으면 브라우저가 클릭을 안 보내요.
+  panel.addEventListener('pointerup', (e) => { if (!e.isPrimary && !isStray) (e.target as Element).closest('button')?.click(); });
+}
+
 /** 키보드, 게임패드, 터치를 하나의 조작으로 모아요. */
 export class Input {
   /** 동작을 처리했으면 true */
@@ -93,12 +106,17 @@ export class Input {
    */
   private follow(touch: HTMLElement): void {
     const groups = [...touch.querySelectorAll<HTMLElement>(':scope > div')].map((area) => ({ area, buttons: [...area.querySelectorAll<HTMLElement>('[data-pedal]')] }));
+    // 결과나 멈춤 화면에서는 페달이 숨어서 자리를 잴 수 없어요. 그동안은 손가락마다 마지막에 누르던 단추를 그대로 둬요.
+    const chosen = new Map<number, HTMLElement>();
     const press = (fingers: readonly Touch[]) => {
+      for (const id of chosen.keys()) if (!fingers.some((f) => f.identifier === id)) chosen.delete(id);
       for (const { area, buttons } of groups) {
-        const pressed = new Set(fingers.filter((f) => area.contains(f.target as Node)).map((f) => {
+        const own = fingers.filter((f) => area.contains(f.target as Node));
+        if (area.getClientRects().length) for (const f of own) {
           const distance = (button: HTMLElement) => { const { left, width } = button.getBoundingClientRect(); return Math.abs(left + width / 2 - f.clientX); };
-          return buttons.reduce((a, b) => (distance(b) < distance(a) ? b : a));
-        }));
+          chosen.set(f.identifier, buttons.reduce((a, b) => (distance(b) < distance(a) ? b : a)));
+        }
+        const pressed = new Set(own.map((f) => chosen.get(f.identifier)));
         for (const button of buttons) {
           const id = `touch-${button.dataset.pedal}`, isHeld = pressed.has(button);
           button.classList.toggle('held', isHeld);
