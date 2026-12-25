@@ -115,12 +115,15 @@ const REFLECTION = /* glsl */ `
     outgoingLight += fold * (.044 * air + .21 * night);
   }
   if (vGloss > .69 && vGloss < 1.2 && vBody.y < .8 && (abs(vBody.x) > .56 || abs(vBody.z) > 1.9)) {
-    vec2 uv = vec2(vBody.z - abs(vBody.x) * smoothstep(1.45, 1.95, abs(vBody.z)) * sign(vBody.z), vBody.y);
+    // 옆면에서 앞뒤로 돌아가는 길이를 그대로 따라가요. 도중에 접히면 모서리에 거울처럼 비친 물결이 생겨요.
+    vec2 uv = vec2(vBody.z + (.82 - abs(vBody.x)) * smoothstep(0., 1.2, abs(vBody.z)) * sign(vBody.z), vBody.y);
+    // 앞뒤 면의 왼쪽과 오른쪽이 같은 얼룩으로 마주 보지 않게 어긋내요.
+    float apart = vBody.x * .14;
     float behind = min(abs(vBody.z + .76), abs(vBody.z - 1.82));
     float spray = max(0., 1. - 2.15 * behind);
-    float dust = texture2D(grain, vec2(uv.x * .052 - uv.y * .14, uv.y * .14)).r;
-    float speck = texture2D(grain, uv * vec2(.72, .91)).r;
-    float drip = texture2D(grain, vec2(uv.x * .38 + uv.y * .014, uv.y * .024)).r;
+    float dust = texture2D(grain, vec2(uv.x * .052 - uv.y * .14, uv.y * .14 + apart * .2)).r;
+    float speck = texture2D(grain, (uv + vec2(0., apart)) * vec2(.72, .91)).r;
+    float drip = texture2D(grain, vec2(uv.x * .38 + uv.y * .014, uv.y * .024 + apart)).r;
     float salt = smoothstep(.05, .34, .264 + .17 * spray - uv.y + dust * .24 + speck * .19 + drip * .15);
     outgoingLight *= .77 + .23 * dust + .2 * drip;
     outgoingLight += air * salt * vec3(.051, .052, .054) * (.13 + .67 * speck + .29 * dust);
@@ -128,9 +131,10 @@ const REFLECTION = /* glsl */ `
   }
   outgoingLight += coat * fresnel * (night + glint);
   }
-  if (vBody.z > 2.12 && vBody.y < .6) {
+  if (vBody.z > 1.8 && vBody.y < .64) {
     vec2 d = (vec2(abs(vBody.x), vBody.y) - vec2(.67, .589)) * vec2(6.3, 11.);
-    outgoingLight += tail * (.155 / (1. + dot(d, d) * 2.3));
+    // 등은 뒤를 봐서 옆면으로 돌아가며 옅어져요.
+    outgoingLight += tail * (.155 / (1. + dot(d, d) * 2.3)) * smoothstep(1.85, 2.16, vBody.z) * smoothstep(.64, .59, vBody.y);
   }
   if (abs(vBody.x) < .12 && abs(vBody.z) < .32 && vBody.y < .32) {
     // 바퀴는 굴러도 바퀴집이 드리우는 그늘은 위에 남아요.

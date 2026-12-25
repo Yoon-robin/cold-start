@@ -61,6 +61,8 @@ export async function visit({ size = 'pc', code = 1234, quality, url = process.e
     const capture = async () => (await call('Page.captureScreenshot', { format: 'jpeg', quality: 88 })).data;
     /** 사진 여러 장을 한 장으로 붙여요. */
     const stitch = async (pictures, columns, width = 1920) => {
+      // 게임이 도는 채로 페이지를 갈면 없어진 메뉴를 찾다가 게임에는 없는 오류가 적혀요.
+      await run('window.requestAnimationFrame = () => 0; new Promise((r) => setTimeout(r, 50))');
       const { frameTree } = await call('Page.getFrameTree');
       await call('Emulation.setDeviceMetricsOverride', { width, height: 400, deviceScaleFactor: 1, mobile: false });
       const cells = pictures.map(({ data, name }) => `<figure><img src="data:image/jpeg;base64,${data}"><figcaption>${name}</figcaption></figure>`).join('');

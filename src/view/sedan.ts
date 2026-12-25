@@ -106,6 +106,9 @@ const crown = (x: number, z: number) => {
   return height(z) + .036 * (1 - t * t) + .012 * Math.exp(-(((t - .69) * 10) ** 2)) * smoothstep(-.92, -1.25, z);
 };
 
+/** 바퀴집 둘레를 나눈 수. 적으면 다시 보기에서 둘레가 각져 보여요. */
+const ARCH = 28;
+
 // 개구부를 따라 단면의 시작 높이를 바꿔요. 바퀴 뒤까지 판이 남으면 조향할 때 타이어를 잘라요.
 function buildBody(): THREE.BufferGeometry[] {
   const sections: Point[][] = [], parts: THREE.BufferGeometry[] = [];
@@ -126,23 +129,23 @@ function buildBody(): THREE.BufferGeometry[] {
     if (axle > 0) for (const z of [-.71, -.45, -.15, .17, .48, .76, .86]) section(z);
     const start = sections.length;
     section(axle - GAP, FLOOR, .025);
-    for (let i = 0; i <= 16; i++) {
-      const angle = Math.PI * i / 16;
+    for (let i = 0; i <= ARCH; i++) {
+      const angle = Math.PI * i / ARCH;
       section(axle - .362 * Math.cos(angle), .337 + .34 * Math.sin(angle), .021);
     }
     section(axle + GAP, FLOOR, .025);
     for (const side of [-1, 1]) {
       const arch = (u: number, v: number): Point => {
-        const [x, y, z] = sections[start + Math.round(u * 18)][0];
+        const [x, y, z] = sections[start + Math.round(u * (ARCH + 2))][0];
         return [side * (x + v * .005), y + v * (y - .33) * .036, z + v * (z - axle) * .034];
       };
-      parts.push(tint(grid(18, 1, arch, side > 0), PAINT));
-      parts.push(tint(grid(18, 2, (u, v) => {
+      parts.push(tint(grid(ARCH + 2, 1, arch, side > 0), PAINT));
+      parts.push(tint(grid(ARCH + 2, 2, (u, v) => {
         const [x, y, z] = arch(u, 0);
         const t = 1 - .051 * v;
         return [x - side * .018 * v * v, .33 + (y - .33) * t, axle + (z - axle) * t];
       }, side < 0), 0x111318, .055));
-      parts.push(tint(grid(18, 1, (u, v) => {
+      parts.push(tint(grid(ARCH + 2, 1, (u, v) => {
         const [x, y, z] = arch(u, 0);
         return [lerp(side * .56, x - side * .018, v), .33 + (y - .33) * .949, axle + (z - axle) * .949];
       }, side > 0), 0x0a0b0e));
@@ -412,7 +415,7 @@ export function buildWheel(): THREE.BufferGeometry {
   const r = CAR.wheelRadius;
   // 단면을 안에서 바깥으로 돌려요. 타이어와 림이 만나는 턱은 따로 꺾어요.
   const turn = (profile: number[][], color: Hue, gloss: number) => {
-    const g = grid(24, profile.length - 1, (u, v) => {
+    const g = grid(40, profile.length - 1, (u, v) => {
       const [x, radius] = profile[Math.round(v * (profile.length - 1))], a = u * Math.PI * 2;
       return [x, radius * Math.cos(a), radius * Math.sin(a)];
     });
@@ -436,10 +439,12 @@ export function buildWheel(): THREE.BufferGeometry {
   }, true);
   parts.push(tint(cover, x => mix(0x0b0c0f, 0x828589, smoothstep(.081, .108, x)), .52));
   // 홈에 낀 눈은 바퀴와 함께 돌아요.
-  parts.push(tint(grid(48, 3, (u, v) => {
-    const a = u * 2 * Math.PI, clump = noise2(Math.cos(a) * 6, Math.sin(a) * 6, 5);
-    const radius = .198 - (.024 + .018 * clump) * v;
-    return [.103 + .012 * Math.sin(v * Math.PI) + .014 * clump - .014 * v, radius * Math.cos(a), radius * Math.sin(a)];
+  parts.push(tint(grid(80, 3, (u, v) => {
+    // 고르게 두르면 병뚜껑처럼 보여요. 두껍게 뭉친 데와 거의 떨어져 나간 데가 섞여요.
+    const a = u * 2 * Math.PI, x = Math.cos(a), y = Math.sin(a);
+    const clump = smoothstep(.12, .62, noise2(x * 1.7 + 4, y * 1.7, 5)) * (.75 + .25 * noise2(x * 5, y * 5, 9));
+    const radius = .198 - (.005 + .036 * clump) * v;
+    return [.101 + (.003 + .013 * clump) * Math.sin(v * Math.PI) + .006 * clump - .012 * v, radius * Math.cos(a), radius * Math.sin(a)];
   }), (_x, y, z) => mix(0x505357, SNOW, .52 + .46 * noise2(y * 44, z * 44, 2))));
   for (let i = 0; i < SLOTS; i++) {
     const angle = (i * Math.PI * 2) / SLOTS;
