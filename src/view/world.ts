@@ -9,7 +9,7 @@ import { Cabin, EYE, HOOD_EYE } from './cabin.ts';
 import { BARE_REACH, shadedReach } from './haze.ts';
 import { Own } from './own.ts';
 import { Post } from './post.ts';
-import { settle, sway, type Body, type Lean } from './ride.ts';
+import { knock, settle, sway, type Body, type Lean } from './ride.ts';
 import { Rival } from './rival.ts';
 import { Flares } from './flares.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
@@ -286,6 +286,7 @@ export class World {
     this.post.cut();
     this.burst.clear();
     this.cabin.cracks.close();
+    this.cabin.crumple(0);
     this.cabin.settle(car.gear);
   }
 
@@ -401,14 +402,14 @@ export class World {
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     const ahead = nx * s - nz * c, right = nx * c + nz * s;
     const push = Math.min(speed, 18);
-    this.lean.va = clamp(this.lean.va - ahead * push * 0.13, -2.4, 2.4);
-    this.lean.vr = clamp(this.lean.vr - right * push * 0.13, -2.4, 2.4);
+    knock(this.lean, right, ahead, speed);
     this.suspension.vp += ahead * push * 0.06 * this.shake;
     this.suspension.vr += right * push * 0.05 * this.shake;
     this.burst.hit(impact, this.drive.height(x, z));
     if (!isFatal) return;
     this.wrecked = 0;
     const side = (x - car.x) * c + (z - car.z) * s;
+    if (ahead < -0.4) this.cabin.crumple(push / 18);
     this.cabin.cracks.open(clamp(side * 0.7, -0.5, 0.5), 0.35 + push * 0.035);
   }
 

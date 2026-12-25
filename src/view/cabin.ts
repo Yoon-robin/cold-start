@@ -4,7 +4,7 @@ import { clamp, smoothstep } from '../sim/random.ts';
 import { displays } from './cabin-console.ts';
 import { dashboard } from './cabin-dash.ts';
 import { finishes } from './cabin-finish.ts';
-import { bonnet, cracks, CYCLE, STROKE, windscreen, wiperAngle, wipers } from './cabin-glass.ts';
+import { bonnet, buckle, cracks, CYCLE, STROKE, windscreen, wiperAngle, wipers } from './cabin-glass.ts';
 import { instruments, SWEEP } from './cabin-instruments.ts';
 import { mirrors } from './cabin-mirrors.ts';
 import { batch, group } from './cabin-parts.ts';
@@ -42,6 +42,7 @@ export class Cabin {
   private readonly wipers: THREE.Object3D[];
   private readonly glass: THREE.ShaderMaterial;
   readonly cracks: ReturnType<typeof cracks>;
+  private readonly hood: { mesh: THREE.Mesh; whole: THREE.BufferGeometry }[];
   private readonly screens = displays();
   private minute = -1;
   /** 끄면 앞유리에 눈이 쌓여요. */
@@ -73,6 +74,7 @@ export class Cabin {
     const hood = group(exterior);
     bonnet(hood, m);
     batch(hood);
+    this.hood = hood.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh).map((mesh) => ({ mesh, whole: mesh.geometry }));
     this.wipers = wipers(exterior, m);
     this.glass = windscreen(this.inside, this.outside);
     this.group.add(this.inside);
@@ -89,6 +91,14 @@ export class Cabin {
       };
     });
     this.cracks = cracks(this.inside, this.outside);
+  }
+
+  /** 정면으로 박은 만큼(0..1) 보닛을 꺾어요. 0이면 멀쩡한 보닛으로 되돌려요. */
+  crumple(amount: number): void {
+    for (const { mesh, whole } of this.hood) {
+      if (mesh.geometry !== whole) mesh.geometry.dispose();
+      mesh.geometry = amount ? buckle(whole, amount) : whole;
+    }
   }
 
   set isInside(value: boolean) { this.inside.visible = value; }

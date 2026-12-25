@@ -5,6 +5,8 @@ export interface Body { y: number; vy: number; pitch: number; vp: number; roll: 
 /** 자리에서 쏠린 머리(m). 앞과 오른쪽이 +예요. */
 export interface Lean { right: number; ahead: number; vr: number; va: number }
 
+/** 안전띠가 붙잡는 데까지(m). 여기서 더 나가면 얼굴이 핸들을 뚫어요. */
+const BELT = 0.38;
 /** 길보다 가파른 눈둑까지 따라 오르면 차가 튀어 올라요. */
 const STEEPEST = 0.1;
 
@@ -31,5 +33,14 @@ export function sway(lean: Lean, ax: number, ay: number, dt: number): void {
   for (let i = 0; i < count; i++) {
     lean.vr += ((right - lean.right) * 150 - lean.vr * 13) * step; lean.right += lean.vr * step;
     lean.va += ((ahead - lean.ahead) * 150 - lean.va * 13) * step; lean.ahead += lean.va * step;
+    if (lean.ahead > BELT) { lean.ahead = BELT; lean.va *= -0.2; }
   }
+}
+
+/** 부딪히면 차만 서고 머리는 가던 쪽으로 던져져요. right와 ahead는 차가 밀려난 쪽(합치면 길이 1), speed는 부딪힌 빠르기(m/s)예요. */
+export function knock(lean: Lean, right: number, ahead: number, speed: number): void {
+  const push = Math.min(speed, 18);
+  lean.vr = clamp(lean.vr - right * push * 0.13, -2.4, 2.4);
+  // 살짝 스칠 때는 움찔하고, 세게 박을수록 훨씬 크게 숙여져요.
+  lean.va = clamp(lean.va - ahead * push * (0.13 + 0.024 * push), -2.4, 11);
 }

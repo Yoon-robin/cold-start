@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { createRng } from '../sim/random.ts';
+import { clamp, createRng, noise1 } from '../sim/random.ts';
 import type { Finishes } from './cabin-finish.ts';
-import { batch, dial, group, pad, part, range, skin, tube, type Point } from './cabin-parts.ts';
+import { batch, bend, dial, group, pad, part, range, skin, tube, type Point } from './cabin-parts.ts';
 import { paint } from './textures.ts';
 
 const PIVOTS = [-269, 218];
@@ -80,6 +80,17 @@ export function bonnet(body: THREE.Group, m: Finishes) {
     return [[-1000, 873], [-1033, 880 + h], [-1054, 877 + h * 0.91], [-1083 - rand() * 29, 857], [-1153, 823]].map(([z, y]): Point => [x, y, z]);
   }));
   part(body, m.snow, bank, 0xaebfcb);
+}
+
+/** 앞이 밀려 들어온 보닛. 가로로 한 번 접혀 지붕처럼 솟고, 앞쪽 가운데는 부딪힌 것에 눌려 패여요. */
+export function buckle(whole: THREE.BufferGeometry, amount: number): THREE.BufferGeometry {
+  return bend(whole.clone(), (x, y, z) => {
+    const t = clamp((-z - 996) / 1170, 0, 1), side = Math.abs(x + 90) / 800;
+    // 접힌 줄은 가운데가 뒤로 밀리고, 양 끝은 경첩과 모서리에 붙들려 덜 솟아요.
+    const fold = 0.34 + 0.2 * side, rise = t < fold ? t / fold : (1 - t) / (1 - fold);
+    const wave = noise1(x * 0.0045 + 3, 32) * 8 * rise;
+    return [x, y + amount * (rise * 230 * (1 - 0.75 * side) + wave - 60 * t ** 3), z + amount * (90 * rise + 230 * t * Math.exp(-((side * 2.2) ** 2)) + 90 * t)];
+  });
 }
 
 function film() {
