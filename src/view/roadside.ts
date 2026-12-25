@@ -61,20 +61,25 @@ function yieldTo<M extends THREE.Material>(material: M, uCar: { value: THREE.Mat
   return material;
 }
 
-/** 역반사 표지: 전조등이 닿는 앞쪽에서만 빛나고, 코앞에서는 눈부시지 않게 줄여요. */
-function retro(options: THREE.MeshBasicMaterialParameters, gain: number): THREE.MeshBasicMaterial {
-  const material = new THREE.MeshBasicMaterial(options);
+/**
+ * 역반사 표지: 전조등이 닿는 앞쪽에서 빛나고, 코앞에서는 눈부시지 않게 줄여요.
+ * 빛을 받는 재질이어야 가로등이 번진 안개도 받아요(haze.ts). 아니면 멀리서 판만 까맣게 떠 보여요.
+ */
+function retro(options: THREE.MeshLambertMaterialParameters, gain: number): THREE.MeshLambertMaterial {
+  const material = new THREE.MeshLambertMaterial(options);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGain = { value: gain };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vEye;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvEye = mvPosition.xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vEye; uniform float uGain;')
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        float reach = length(vEye);
-        float beam = smoothstep(.70, .97, -vEye.z / reach);
-        diffuseColor.rgb *= .015 + beam * uGain * min(1., reach / 14.) / (1. + reach * reach * .0011);`);
+      .replace('#include <common>', '#include <common>\nuniform float uGain;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float reach = length(vViewPosition);
+        float beam = smoothstep(.70, .97, vViewPosition.z / reach);
+        totalEmissiveRadiance += diffuseColor.rgb * beam * uGain * min(1., reach / 14.) / (1. + reach * reach * .0011);
+        diffuseColor.rgb *= .25;`)
+      // 안개를 코앞까지 다 받으면 터널등 옆의 초록 표지판이 허옇게 떠서 글이 안 읽혀요.
+      .replace('#include <fog_fragment>', `vec3 clear = gl_FragColor.rgb;
+        #include <fog_fragment>
+        gl_FragColor.rgb = mix(clear, gl_FragColor.rgb, smoothstep(10., 60., reach));`);
   };
   return material;
 }

@@ -269,9 +269,8 @@ export function windscreen(parent: THREE.Group, light: THREE.Color) {
         float grime = dot(film.rg,vec2(.18,.24)) * (.25+uWet);
         float reflection = film.b * .18;
         a = max(a,frost * .38) + grime + reflection;
-        vec2 cell = fract(vPane*157.)-.5;
-        float dots = 1.-smoothstep(.22,.49,length(cell)+smoothstep(.019,.046,edge)*.5);
-        float mask = max(1.-smoothstep(.013,.016,edge),dots*.87);
+        // 진짜 유리 끝의 까만 점무늬는 길을 볼 때 초점이 안 맞아 뿌옇게 옅어져요. 점을 그리면 톱니처럼 보여요.
+        float mask = 1.-smoothstep(.008,.05,edge);
         vec3 color = mix(uLight, vec3(.002,.003,.005), mask);
         gl_FragColor = vec4(color, max(mask,clamp(a,0.,.85)));
       }`,
@@ -311,17 +310,18 @@ export function sideGlass(parent: THREE.Group, light: THREE.Color) {
         vec2 cell = floor(p); vec3 h = hash(cell);
         float grown = smoothstep(0., .12, share - h.z), size = (.09 + .25 * h.x * h.x * h.x) * grown;
         vec2 d = (fract(p) - .5 - (h.xy - .5) * .45) * vec2(1. / stretch, 1.);
-        float r = length(d), soften = fwidth(p.y) * .8;
+        float r = length(d), soften = fwidth(p.y) * 1.3;
         return vec3(step(.01, size) * (1. - smoothstep(size - soften, size + soften, r)), d / max(size, .01));
       }
       void main() {
-        vec3 drop = bead(vPane * 130., uWet * .8, 1.);
+        vec3 drop = bead(vPane * 130., uWet * .45, 1.);
         vec3 big = bead(vPane * 62. + 7., uWet * .5, 1.); if (big.x > drop.x) drop = big;
         // 바람에 밀려 가는 방울. 줄마다 빠르기가 달라요.
         float row = floor(vPane.y * 60.);
         vec3 run = bead(vec2(vPane.x * 24. - uCrawl * (.4 + hash(vec2(row, 5.)).x), vPane.y * 60.), uWet * .3, .6); if (run.x > drop.x) drop = run;
         // 방울은 풍경을 뒤집어 비춰요. 위쪽에 환한 눈밭이 초승달처럼 모이고, 나머지는 뒤가 살짝 어둡게 비쳐요.
-        vec3 color = (uLight * 5. + vec3(.009, .011, .014)) * smoothstep(-.1, .75, drop.z) * drop.x;
+        // 더 밝히면 까만 숲 앞에서 구슬을 붙인 것처럼 떠요.
+        vec3 color = (uLight * 1.8 + vec3(.009, .011, .014)) * smoothstep(-.1, .75, drop.z) * drop.x;
         if (drop.x < .2) discard;
         gl_FragColor = vec4(color, drop.x * .3);
       }`,
