@@ -86,10 +86,10 @@ function createCarOn(road: Road, s: number): Car {
 }
 
 /**
- * 눈이 차를 붙잡는 세기(1/s). 깊은 곳은 속도에 그대로 비례해서(deep) 길을 벗어난 차가 나무에 닿기 전에 느려져요.
- * 길 가운데에서 from~to(m)의 가장자리는 still(m/s²)과 1 m/s마다 rush만 받아요. 여기까지 비례하면 살짝 걸쳐도 벽에 부딪힌 것처럼 멈춰요.
+ * 눈이 차를 붙잡는 세기(1/s). 길 가운데에서 from(m)까지는 still(m/s²)과 1 m/s마다 rush를 받아요.
+ * 나무가 가까운 to(m)부터는 속도에 그대로 비례해서(deep) 나무에 닿기 전에 느려져요. 80 km/h에서 중력의 세 배라, 더 안쪽까지 비례하면 눈이 아니라 벽이에요.
  */
-const PLOUGH = { deep: 1.5, still: 3.5, rush: 0.3, from: 4.2, to: 5.6 } as const;
+const PLOUGH = { deep: 1.5, still: 3.5, rush: 0.3, from: 4.8, to: 6.6 } as const;
 
 /**
  * 길가 눈둑: 차 뒤가 길 가운데에서 from(m)을 넘으면 닿기 시작해 to에서 꽉 차요. 밖으로 밀리는 빠르기의 stiff배로, 많아야 most(m/s²)까지 되밀어요.

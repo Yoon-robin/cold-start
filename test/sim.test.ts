@@ -672,10 +672,31 @@ test('길가 눈에 걸쳐도 벽에 부딪힌 것처럼 멈추지 않지만, �
     for (let i = 0; i < 6; i++) drive.step({ steer: 0, throttle: 0, brake: 0 }, 1 / 60);
     return (22 - drive.speed) * 10;
   };
-  const road = slow(1), edge = slow(4.4), deep = slow(5.6);
+  const road = slow(1), edge = slow(4.4), deep = slow(5.6), wood = slow(7.2);
   // 브레이크를 꽉 밟은 것(약 6 m/s²)보다 약해야 해요.
   assert.ok(edge > road + 1 && edge < 7, `길 ${road}, 가장자리 ${edge}`);
-  assert.ok(deep > 20, `깊은 눈 ${deep}`);
+  // 여기부터 이미 나무 앞만큼 붙잡으면 눈이 아니라 벽이에요.
+  assert.ok(deep > 15 && deep < 25, `깊은 눈 ${deep}`);
+  assert.ok(wood > 30, `나무 앞 ${wood}`);
+});
+
+test('빠르게 비스듬히 눈에 빠져도 거의 서지는 않는다', () => {
+  const course = new Course(1234), slowest: number[] = [];
+  course.road.extend(3000);
+  for (let s = 200; s < 2700; s += 50) for (const side of [1, -1]) {
+    const run = [0, 20, 40, 60, 80].map((d) => course.road.at(s + d));
+    if (run.some((p) => Math.abs(p.k) > 0.004 || p.rail === side || p.tunnel > 0.05 || p.ice)) continue;
+    const drive = placeAt(course, s, 3.3 * side, 80 / 3.6, 'free', side * 18 * Math.PI / 180);
+    let low = 80;
+    for (let i = 0; i < 180 && !drive.outcome; i++) {
+      const ahead = drive.road.at(drive.spot.s + 14), aim = Math.atan2(ahead.x - drive.car.x, drive.car.z - ahead.z) - drive.car.psi;
+      drive.step({ steer: Math.max(-1, Math.min(1, Math.atan2(Math.sin(aim), Math.cos(aim)) * 3)), throttle: 1, brake: 0 }, 1 / 60);
+      low = Math.min(low, drive.speed * 3.6);
+    }
+    slowest.push(low);
+  }
+  slowest.sort((a, b) => a - b);
+  assert.ok(slowest.length > 4 && slowest[slowest.length >> 1] > 22, `${slowest.map(Math.round)}`);
 });
 
 test('드리프트는 부딪히면 사라지고, 나아간 길보다 길게 쳐주지 않는다', () => {
