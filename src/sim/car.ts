@@ -75,8 +75,8 @@ function steeringAngle(car: Car, speed: number, drift: number, mu: number, hasAs
   // 앞바퀴가 진행 방향을 따라가되 옆힘을 낼 미끄럼은 남겨요.
   const power = throttle * (1 - brake);
   const slip = lerp(0.145 - 0.05 * brake, 0.115, power) * Math.tanh(drift * 7);
-  // 옆으로 많이 흐르면 돌던 기세만큼 일찍 맞대요.
-  const lead = lerp(0.17 - 0.055 * brake, 0.075, power) + 0.36 * smoothstep(0.53, 1.2, angle);
+  // 옆으로 많이 흐르면 돌던 기세만큼 일찍 맞대요. 줄이면 계속 누를 때 65도를 넘어 돌아 버려요(spill과 짝이에요).
+  const lead = lerp(0.17 - 0.055 * brake, 0.075, power) + 0.8 * smoothstep(0.53, 1.2, angle);
   // 빙판에서 옆으로 밀릴 때는 속도가 낮아져도 맞대야 해요.
   const follow = Math.max(smoothstep(0.3, 0.9, angle), smoothstep(1, 5, speed));
   const caster = (drift - slip - lead * r) * follow;
@@ -137,7 +137,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
     const turn = smoothstep(0.3, 0.9, Math.abs(car.hand) + Math.abs(drift));
     // 맞대어 잡는 동안 밟고 있으면 힘을 덜어요. 다 실리면 잡은 차가 그대로 반대쪽으로 넘어가 좌우로 흔들려요.
     const catching = smoothstep(0, 0.6, car.hand * Math.sign(drift)) * smoothstep(0.05, 0.25, Math.abs(drift));
-    drive = Math.min(drive, gripR * (0.99 - 0.33 * (1 - grip) * turn)) * (1 - 0.6 * catching);
+    drive = Math.min(drive, gripR * (0.99 - 0.33 * (1 - grip) * turn)) * (1 - 0.8 * catching);
   }
   if (car.gear < 0) drive *= car.vx < -7 ? 0 : -0.8;
   const engineBrake = (1 - car.throttle) * (260 + car.rpm * 0.11) * Math.sign(car.vx) * clamp(Math.abs(car.vx), 0, 1);
@@ -150,6 +150,10 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   let forceR = drive - engineBrake - brakeX * 0.38 * grab;
   const useF = clamp(Math.abs(forceF) / gripF, 0, 1.4) * (hasAssist ? 1 - 0.42 * stop * Math.abs(car.hand) : 1);
   const useR = Math.min(1, Math.abs(forceR) / gripR);
+  // 크게 누운 채 헛도는 바퀴는 미는 힘과 옆힘을 같이 잃어요. 그래서 빨라지지 않고, 밟고 있으면 누운 채로 이어져요.
+  // useR보다 먼저 덜면 옆힘이 도로 살아나 차가 저절로 펴져요. 얕은 각까지 걸면 처음 온 사람이 굽이를 못 빠져나와요.
+  const spill = smoothstep(0.35, 0.9, Math.abs(drift));
+  forceR -= 0.8 * spill * drive;
   car.wheelspin += (clamp(drive / gripR - 1, 0, 1) - car.wheelspin) * Math.min(1, 9 * dt);
   forceF = clamp(forceF, -gripF, gripF);
   forceR = clamp(forceR, -gripR, gripR);
@@ -160,7 +164,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const slipF = Math.atan2(car.vy + CAR.front * car.r, along) - car.steer * dir * roll;
   const slipR = Math.atan2(car.vy - CAR.rear * car.r, along);
   const sideF = -gripF * lateral(slipF) * Math.sqrt(Math.max(0.2, 1 - Math.min(1, useF) ** 2));
-  const sideR = -gripR * lateral(slipR) * Math.sqrt(Math.max(0.24 + 0.22 * stop, 1 - useR ** 2 * 0.66));
+  const sideR = -gripR * lateral(slipR) * Math.sqrt(Math.max(0.24 + 0.22 * stop, 1 - useR ** 2 * (0.66 + 0.2 * spill)));
   car.slipFront = Math.abs(slipF) * roll;
   car.slipRear = Math.abs(slipR) * roll + car.wheelspin * 0.5;
 

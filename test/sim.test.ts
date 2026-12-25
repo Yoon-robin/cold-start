@@ -238,10 +238,11 @@ test('옆으로 밀리며 저속 경계를 지나도 앞바퀴가 갑자기 꺾�
 
 test('톡 맞대면 드리프트가 이어지고, 0.3초 맞대면 잡히고, 계속 맞대면 반대로 흐른다', () => {
   for (const kmh of [40, 60, 80]) {
-    const kept = slideBy(kmh, true, 2.5, [[0, 1, 1], [1, -1, 1], [1.15, 0, 1]]);
+    const kept = slideBy(kmh, true, 8, [[0, 1, 1], [1, -1, 1], [1.15, 0, 1]]);
     const caught = slideBy(kmh, true, 3, [[0, 1, 1], [1, -1, 1], [1.3, 0, 1]]);
     const held = slideBy(kmh, true, 2.5, [[0, 1, 1], [1, -1, 1]]);
-    assert.ok(kept.at(-1)! > 14 && kept.at(-1)! < Math.max(...kept), `${kmh} km/h 톡 ${kept.at(-1)}`);
+    // 125차례부터는 밟고 있으면 이어져요. 줄지는 않아도 되지만 끝없이 깊어지면 안 돼요.
+    assert.ok(kept[tick(2.5)] > 14 && Math.max(...kept) < 42, `${kmh} km/h 톡 ${kept[tick(2.5)]} ${Math.max(...kept)}`);
     // 처음 온 사람은 이만큼만 맞대요. 밟고 있어도 반대로 넘어가지 않고 천천히 펴져야 해요.
     assert.ok(caught[tick(2.5)] < 12 && caught.at(-1)! < 6 && Math.min(...caught) > -2, `${kmh} km/h 0.3초 ${caught.at(-1)}`);
     assert.ok(held.at(-1)! < -8, String(kmh));
@@ -291,6 +292,20 @@ test('출발선 뒤에서 흐른 것은 드리프트 기록이 되지 않는다'
   assert.ok(drive.spot.s < -30, `뒤로 ${drive.spot.s}`);
   hold(330, { throttle: 1 }); hold(30, { throttle: 1, steer: -1 }); hold(18, { steer: 1 }); hold(30, { throttle: 1, steer: 1 }); hold(72, {});
   assert.ok(drive.longestSlide <= drive.distance, `드리프트 ${drive.longestSlide}, 온 거리 ${drive.distance}`);
+});
+
+test('크게 던진 뒤에는 핸들을 놓고 밟고만 있어도 누운 채로 이어지고, 저절로 빨라지지 않는다', () => {
+  for (const speed of [60, 85]) {
+    const throwFor = (seconds: number, until: number) => {
+      const car = createCar(0, 0, 0); car.vx = speed / 3.6; car.gear = speed > 70 ? 2 : 1;
+      for (let i = 0; i < until * 240; i++) stepCar(car, { steer: i < seconds * 240 ? 1 : 0, throttle: 1, brake: 0 }, flat, true, 1 / 240);
+      return { angle: -Math.atan2(car.vy, car.vx) * 57.3, speed: Math.hypot(car.vx, car.vy) * 3.6 };
+    };
+    const held = throwFor(1, 4);
+    assert.ok(held.angle > 35 && held.angle < 55, `${speed} km/h에서 던지고 4초 뒤 ${held.angle.toFixed(0)}도`);
+    const spun = throwFor(3, 3);
+    assert.ok(spun.speed < speed + 5, `${speed} km/h에서 3초 꺾은 뒤 ${spun.speed.toFixed(0)} km/h`);
+  }
 });
 
 test('가속하며 짧게 여러 번 꺾어도 각이 쌓이지 않는다', () => {
