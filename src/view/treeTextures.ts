@@ -73,6 +73,17 @@ function bough(data: Pixels, tile: Tile, rng: Rng, crust: Float32Array, overhead
     }
   }
 
+  /** 가지를 따라 이어지는 눈이에요. 잘게 흩으면 멀리서 회색으로 섞이니 한 가지에 한 덩어리로 얹어요. */
+  function ridge(x: number, y: number, u: number, v: number, size: number, z: number) {
+    const n = Math.max(2, Math.ceil(Math.hypot(u - x, v - y) / (size * 0.45)));
+    const phase = rng() * 99;
+    for (let j = 0; j <= n; j++) {
+      const t = j / n;
+      const r = size * (0.92 + noise2(phase + t * n * 0.27, 5, 21) * 0.62) * (1 - t * 0.34);
+      cap(x + (u - x) * t, y + (v - y) * t - (overhead ? 1 : r * 0.62), r * (overhead ? 1.12 : 1.55), r * (overhead ? 0.94 : 0.8), z, 0.97);
+    }
+  }
+
   function spray(x: number, y: number, u: number, v: number, snow: number, z: number) {
     const angle = Math.atan2(v - y, u - x);
     line(x, y, u, v, 3, 0x3e3426);
@@ -82,15 +93,7 @@ function bough(data: Pixels, tile: Tile, rng: Rng, crust: Float32Array, overhead
       const px = x + (u - x) * t, py = y + (v - y) * t;
       line(px, py, px + Math.cos(a) * l, py + Math.sin(a) * l, 0.85 + rng() * 1.55, needles[Math.floor(rng() * needles.length)]);
     }
-    if (snow <= 0) return;
-    const size = (5.5 + rng() * 6.5) * snow;
-    for (let j = 0; j < 7; j++) {
-      const t = rng() * 0.95, r = (0.45 + rng() * 0.68) * size * (1 - t * 0.42);
-      const px = x + (u - x) * t + rng() * 6 - 3;
-      const py = y + (v - y) * t - (overhead ? 1 : size * 0.64) + rng() * 6 - 3;
-      cap(px, py, r * 1.65, r * 0.84, z, 0.84 + rng() * 0.18);
-      cap(px + r * (rng() - 0.5) * 2.7, py + r * (rng() - 0.5) * 2, r * 0.4, r * 0.44, z, 0.93);
-    }
+    if (snow > 0) ridge(x, y, x + (u - x) * 0.72, y + (v - y) * 0.72, (5.5 + rng() * 3.5) * snow, z);
   }
 
   const mid = (t: number) => h * (overhead ? 0.5 : 0.43) + Math.sin(t * 5) * 8 + Math.sin(10 * t) * 4;
@@ -101,7 +104,8 @@ function bough(data: Pixels, tile: Tile, rng: Rng, crust: Float32Array, overhead
     const reach = (0.58 + rng() * 0.46) * (1 - t ** 2) ** 0.7;
     const dx = 82 * reach + 19;
     const dy = overhead ? dir * reach * 115 : (rng() * 147 - 54) * reach;
-    const snow = rng() < load ? (0.76 + rng() * 0.62) * (overhead || dy < 26 ? 1.16 : 0.65) : 0;
+    // 옆에서 보면 눈은 가지 윗면에만 있고 늘어진 잎은 어두워요. 이 대비가 가지의 층을 만들어요.
+    const snow = rng() < load && (overhead || dy < 30) ? 0.8 + rng() * 0.5 : 0;
     const count = 4 + Math.floor(reach * 7);
     let px = x, py = y;
     for (let j = 1; j <= count; j++) {
@@ -111,13 +115,18 @@ function bough(data: Pixels, tile: Tile, rng: Rng, crust: Float32Array, overhead
       const s = j % 2 ? 1 : -1;
       const a = Math.atan2(dy, dx) + s * (0.45 + rng() * 0.88) + (overhead ? 0 : 0.33);
       const l = (18 + rng() * 26) * (0.6 + reach * 0.5);
-      spray(bx, by, bx + Math.cos(a) * l, by + Math.sin(a) * l, rng() < 0.84 ? snow : 0, 1 + i * 0.36);
+      spray(bx, by, bx + Math.cos(a) * l, by + Math.sin(a) * l, rng() < 0.62 ? snow : 0, 1 + i * 0.36);
       px = bx; py = by;
     }
+    if (snow) ridge(x, y, x + dx * 0.9, y + dy * 0.9, (overhead ? 13 : 14) * snow, 2 + i * 0.36);
   }
   for (let j = 0; j < 24; j++) {
     const t = j / 24, x = t * 408, y = mid(t) + rng() * 20 - 10;
-    spray(x, y, x + 28, y + rng() * 35 - 24, rng() < load * 0.84 ? 1.08 : 0, 16);
+    spray(x, y, x + 28, y + rng() * 35 - 24, 0, 16);
+  }
+  for (let j = 0; j < 9; j++) {
+    const t = j / 9, u = t + 0.13;
+    if (rng() < load) ridge(t * 380 + 20, mid(t), u * 396, mid(u) + rng() * 8 - 4, (overhead ? 15 : 20) * (1 - t * 0.45), 18);
   }
   // 끝에서 잘린 눈덩이와 이웃 칸의 색이 밉맵에 섞이지 않게 여백을 둬요.
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {

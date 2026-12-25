@@ -177,7 +177,7 @@ function fir(variant: number, level: Level) {
       const a = start + (j + rng() * 0.66) * Math.PI * 2 / count;
       const length = span * (0.64 + rng() * 0.56);
       const fall = length * (t * 0.43 - 0.54 + rng() * 0.36) + t ** 4 * 0.2;
-      const h = y + (rng() - 0.5) * (0.67 - t * 0.31);
+      const h = y + (rng() - 0.5) * (0.26 - t * 0.08);
       const p = new THREE.Vector3(0.08 - t ** 2 * 0.2, h, -0.08);
       const roll = rng() * 0.62 - 0.31;
       const snow = Math.floor(rng() * 2.48);
