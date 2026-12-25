@@ -104,6 +104,9 @@ export class World {
   private replay: { readonly tape: Tape; readonly shots: readonly Shot[]; at: number; shot: number } | null = null;
   /** 메뉴에서 밖에 서 있거나, 차에 타는 중. 자리에 앉으면 null */
   private stand: Stand | null = null;
+  /** 메뉴에서 몰아칠 눈보라(0..1)와, 천천히 따라가는 지금 세기 */
+  bluster = 0;
+  private blow = 0;
 
   constructor(canvas: HTMLCanvasElement, quality: Quality) {
     this.preset = PRESET[quality];
@@ -330,7 +333,8 @@ export class World {
     this.rival.update(dt, drive, this.burst, this.preset.burst / 1200);
 
     this.buried = drive.isBuried ? Math.min(1, this.buried + dt * 1.6) : 0;
-    const storm = Math.min(1, drive.storm + drive.chase * 0.4 + this.drive.gust * 0.3 + this.buried);
+    this.blow += ((this.stand && !this.stand.isBoarding ? this.bluster : 0) - this.blow) * Math.min(1, dt * 2.6);
+    const storm = Math.min(1, drive.storm + drive.chase * 0.4 + this.drive.gust * 0.3 + this.buried + this.blow);
     // 눈이 짙을수록 빛이 퍼져 먼 곳과 하늘이 희뿌예져요.
     this.fog.color.copy(FOG).multiplyScalar(1 + storm * storm * 1.6).lerp(WHITEOUT, this.buried);
     this.fog.density = lerp(0.0145 + storm * 0.0105, 0.0045, tunnel) + this.buried ** 2 * 0.1;

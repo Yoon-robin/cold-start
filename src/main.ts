@@ -110,16 +110,15 @@ function paintWeek(): void {
   get('today').hidden = !isNew;
   if (isNew) return;
   week.replaceChildren(...days.map((day) => {
-    const button = document.createElement('button'), pips = document.createElement('span'), isChosen = day.code === code;
+    const button = document.createElement('button'), bar = document.createElement('i'), isChosen = day.code === code;
     const time = loadBest(day.code).sprint?.at(-1);
-    pips.className = 'pips';
-    pips.replaceChildren(...(time ? buildPips(goalsOf(day.code), time) : Array.from({ length: goals.length }, () => document.createElement('i'))));
-    const count = pips.querySelectorAll('.had').length;
+    const count = time ? buildSteps(goalsOf(day.code), time).filter((step) => step === 'had').length : 0;
+    bar.style.setProperty('--had', `${(count / goals.length) * 100}%`);
     button.classList.toggle('full', count === goals.length);
     button.ariaCurrent = String(isChosen);
     button.ariaLabel = `${day.name === '오늘' ? day.name : `${day.name}요일`}의 길, 목표 ${goals.length}개 가운데 ${count}개`;
     button.tabIndex = isChosen || (!hasDay && day.name === '오늘') ? 0 : -1;
-    button.append(day.name, pips);
+    button.append(day.name, bar);
     button.onclick = () => {
       if (day.code !== code) setCode(day.code);
       // 길을 골랐으면 다음은 출발이에요. 바로 Enter를 눌러도 돼요.
@@ -216,6 +215,8 @@ function dissolve(): void {
   };
 }
 
+/** 메뉴에서 "끝까지"를 고르는 동안의 눈보라 세기 */
+const STORM = 0.7;
 const isStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** 메뉴나 결과 창 둘레에서 가장 넓은 빈자리 */
@@ -825,6 +826,8 @@ function frame(dt: number): void {
   // 크기를 바꾸면 캔버스가 지워지니 그리기 바로 전에 해요.
   if (isResized) { isResized = false; isStale = true; world.resize(); if (screen === 'result' || screen === 'menu') world.room = findRoom(); }
   if (screen !== 'paused') advance(dt);
+  // "끝까지"에 손을 올리면 쫓아올 눈보라가 메뉴에도 몰아쳐요.
+  world.bluster = screen === 'menu' && !isStill() && document.querySelector('.way[data-mode=endless]:is(:hover, :focus-visible)') ? STORM : 0;
   input.rumble(settings.hasShake && screen === 'driving' ? rumble.update(drive, dt) : STILL, performance.now());
   // 장치가 멈춰 있으면 소리의 시계도 멈춰서, 바꾸라는 말이 한때에 쌓이기만 해요.
   if (audio?.state === 'running') {
