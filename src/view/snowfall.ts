@@ -60,7 +60,7 @@ export class Snowfall {
       vertexShader: /* glsl */ `
         attribute vec4 seed;
         uniform vec3 uEye, uFront, uBox, uDrift, uFlow; uniform float uTime, uCover, uClose;
-        varying vec2 vShape; varying vec3 vLight;
+        varying vec2 vShape; varying float vLong; varying vec3 vLight;
         ${SNOW_LIGHT}
         // 등 두 개의 하향등. 등에 가까운 눈이 훨씬 밝고, 등보다 높은 눈은 거의 빛을 못 받아요.
         float lowBeam(vec3 car) {
@@ -90,6 +90,7 @@ export class Snowfall {
           at.xy += vec2(-dir.y, dir.x) * position.x * size + dir * (position.y * 2. - 1.) * size;
           gl_Position = projectionMatrix * at;
           vShape = vec2(position.x, position.y * 2. - 1.);
+          vLong = length(b.xy - a.xy) * .5 / size;
           vLight = snowLight(p, car) + vec3(1., .9, .76) * lowBeam(car) * uBeam * mix(80., 32., uStorm);
           // 길게 늘어난 만큼 옅어져요.
           vLight *= size / (size + length(tail - p) * .16) * 1.5;
@@ -100,9 +101,11 @@ export class Snowfall {
           if (inside) gl_Position = vec4(2., 2., 2., 1.);
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vShape; varying vec3 vLight;
+        varying vec2 vShape; varying float vLong; varying vec3 vLight;
         void main() {
-          float a = smoothstep(1., .2, abs(vShape.x)) * smoothstep(1., .2, abs(vShape.y));
+          // 끝이 둥근 줄. 네모나게 자르면 밝은 눈이 종잇조각처럼 보여요.
+          float r = length(vec2(vShape.x, max(0., abs(vShape.y) * (vLong + 1.) - vLong)));
+          float a = smoothstep(1., 0., r); a *= a * 1.5;
           gl_FragColor = vec4(vLight * a, 1.);
         }`,
     });
@@ -114,14 +117,15 @@ export class Snowfall {
   /** 이보다(m) 가까운 눈은 옅어져요. 멀리 당겨 찍는 렌즈에서는 코앞의 눈이 종잇조각처럼 커져요. */
   set close(distance: number) { this.uniforms.uClose.value = distance; }
 
-  update(dt: number, eye: THREE.Vector3, carInverse: THREE.Matrix4, velocity: THREE.Vector3, lamps: THREE.PointLight[], cover: number, storm: number, gust: THREE.Vector3): void {
+  /** velocity는 카메라의 빠르기. null이면 눈을 둥근 점으로 그려요. 고개를 돌리는 카메라는 화면 전체를 한 번 더 번지게 해서(post.ts), 줄로 그린 눈이 네모난 종잇조각이 돼요. */
+  update(dt: number, eye: THREE.Vector3, carInverse: THREE.Matrix4, velocity: THREE.Vector3 | null, lamps: THREE.PointLight[], cover: number, storm: number, gust: THREE.Vector3): void {
     const u = this.uniforms;
     const wind = new THREE.Vector3(1.4 + storm * 6, -1.7 - storm * 1.6, 0.8 + storm * 2).add(gust);
     u.uTime.value += dt;
     u.uDrift.value.addScaledVector(wind, dt);
     u.uEye.value.copy(eye);
     // 눈이 카메라에 대해 어디서 왔는지: 차 속도 빼기 바람
-    u.uFlow.value.copy(velocity).sub(wind);
+    if (velocity) u.uFlow.value.copy(velocity).sub(wind); else u.uFlow.value.setScalar(0);
     u.uCar.value.copy(carInverse);
     u.uFront.value.set(0, 1.5, -8).applyMatrix4(this.placed.copy(carInverse).invert());
     lamps.forEach((l, i) => {

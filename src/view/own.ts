@@ -94,8 +94,10 @@ const REFLECTION = /* glsl */ `
     if (vBody.z < -.3 && abs(vBody.x) < .69) {
       rim = min(rim, .795 - length(vec2(abs(uv.x - .65) - .31, uv.y + .088)));
     }
-    float frost = 1. - smoothstep(.005, .084, rim + .058 * dust + .064 * ice - .072);
-    outgoingLight += vec3(.128, .156, .184) * frost * (.34 + ice);
+    // 테두리를 따라 고르게 끼면 만화의 외곽선처럼 보여요. 두 변이 만나는 구석과 아래에만 얼룩덜룩하게 남겨요.
+    float nook = smoothstep(.62, .12, length(vec2(border.x * 1.3, vPanel.y)));
+    float frost = (1. - smoothstep(.0, .11, rim + .2 * dust + .13 * ice - .14)) * smoothstep(.1, .8, nook + .5 * dust - .15);
+    outgoingLight += (vec3(.03, .037, .044) + .9 * night) * frost * (.34 + ice);
     coat = (1. - .77 * frost) * smoothstep(0., .024, margin);
     if (vBody.z > .9) {
       float line = abs(fract(vPanel.y * 12.) - .5);

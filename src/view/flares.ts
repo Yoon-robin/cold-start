@@ -40,17 +40,18 @@ export class Flares {
     });
   }
 
-  /** 불꽃이 내는 빛. 흔들림을 끈 사람에게는 깜박이지 않아요. */
-  burn(dt: number, now: number, s: number, burst: Burst, shake: number): Lamp[] {
+  /** 불꽃이 내는 빛. dim(0..1)만큼 낮춰요. 흔들림을 끈 사람에게는 깜박이지 않아요. */
+  burn(dt: number, now: number, s: number, burst: Burst, shake: number, dim: number): Lamp[] {
     this.group.visible = Math.abs(s - SPRINT) < 220;
     if (!this.group.visible) return [];
-    const lamps = this.tips.map((tip, i) => {
+    // 세기가 아니라 색을 낮춰야 연기와 눈송이가 받는 빛도 같이 줄어요.
+    const color = RED.clone().multiplyScalar(dim), lamps = this.tips.map((tip, i) => {
       const power = 1 + (noise1(now * 13, 21 + i) * 0.22 + noise1(now * 31, 31 + i) * 0.12) * shake;
       if (Math.abs(s - SPRINT) < 90) burst.burn(tip, dt);
       // 심지 바로 옆 눈이 하얗게 타지 않게 빛은 조금 위에 둬요.
-      return { at: tip.clone().setY(tip.y + 0.5), color: RED, power: 13 * power, d: Math.abs(s - SPRINT) };
+      return { at: tip.clone().setY(tip.y + 0.5), color, power: 13 * power, d: Math.abs(s - SPRINT) };
     });
-    this.glow.color.copy(RED).multiplyScalar(lamps[0].power / 13 * 1.3);
+    this.glow.color.copy(color).multiplyScalar(lamps[0].power / 13 * 1.3);
     return lamps;
   }
 }

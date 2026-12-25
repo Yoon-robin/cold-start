@@ -1,5 +1,5 @@
 // 게임을 직접 보고 재는 도구. 개발 서버(5183)를 켜 두고 써요. 사진은 shots/에 남아요.
-//   node tools/look.mjs film 이름 '준비 코드' '(t, drive) => ({ steer, throttle, brake })' [간격 0.1] [장수 8] [크기 pc]   이어지는 장면
+//   node tools/look.mjs film 이름 '준비 코드' '(t, drive) => ({ steer, throttle, brake })' [간격 0.1] [장수 8] [크기 pc]   이어지는 장면. 한 장이면 줄이지 않고 그대로
 //   node tools/look.mjs screens 이름        메뉴·주행·멈춤·결과를 PC·세로·가로로
 //   node tools/look.mjs places 이름 '[{"s":470}, {"s":2300,"view":"hood"}]' [크기 pc] [길 번호]
 //   node tools/look.mjs pace [phone|calm|pc] [cabin|hood]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
@@ -62,7 +62,7 @@ const jobs = {
         await run(`(() => { for (const until = film.t + ${+every} - 1e-6; film.t < until;) film.step(); })()`);
         pictures.push({ data: await capture(), name: await run(`film.t.toFixed(2) + '초 ' + Math.round(rally.drive.speed * 3.6) + ' km/h'`) });
       }
-      return stitch(pictures, size === 'tall' ? 8 : 4);
+      return pictures.length > 1 ? stitch(pictures, size === 'tall' ? 8 : 4) : pictures[0].data;
     }));
   },
   async screens(name) {

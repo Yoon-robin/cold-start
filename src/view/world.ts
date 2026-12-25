@@ -27,6 +27,8 @@ export type View = 'cabin' | 'hood';
 export type Quality = 'low' | 'high';
 /** 전조등의 세기와, 길가의 카메라를 똑바로 마주 볼 때 남기는 만큼 */
 const BEAM = 470, FACED = 0.14;
+/** 길가에서 찍을 때 결승 불꽃의 세기. 카메라가 불꽃 옆에 서면 온 화면이 빨개져서 차가 안 보여요. */
+const FLARE_FAR = 0.3;
 /** 다시 보기를 되감는 가장 짧은 간격(초) */
 const SHORTEST = 6;
 const FOG = new THREE.Color(0.0052, 0.0072, 0.0098);
@@ -229,6 +231,7 @@ export class World {
 
   /** 차를 밖에서 보는지. 차의 겉모습과 차 안을 바꿔 그려요. */
   private set isOutside(is: boolean) {
+    this.post.isPanning = is;
     if (!is) this.camera.clearViewOffset();
     this.own.group.visible = this.tail.visible = is;
     this.snowfall.close = is ? 9 : 2.6;
@@ -314,6 +317,7 @@ export class World {
     this.trees.update(car.x, car.z);
     this.plow(dt, speed);
     this.grind(dt, speed);
+    this.wake(dt, speed, tunnel);
     if (this.drive.gust > 0 && tunnel < 1) {
       const p = road.at(spot.s), rate = this.drive.gust ** 2 * (1 - tunnel) * this.preset.burst * 0.35;
       this.burst.gust(car.x, drive.height(car.x, car.z), car.z, Math.sin(p.psi), -Math.cos(p.psi), speed, rate * dt);
@@ -332,7 +336,7 @@ export class World {
     this.hemi.intensity = lerp(0.075, 0.02, tunnel);
     this.moon.intensity = 0.2 * (1 - tunnel) * (1 - storm * 0.6);
     const spots = findLamps(road, spot.s, LAMPS, [
-      ...this.flares.burn(dt, this.now, drive.mode === 'sprint' ? spot.s : Infinity, this.burst, this.shake),
+      ...this.flares.burn(dt, this.now, drive.mode === 'sprint' ? spot.s : Infinity, this.burst, this.shake, this.replay ? FLARE_FAR : 1),
       ...this.wreck.update(this.now, this.camera.getWorldPosition(new THREE.Vector3()), spot.s, this.shake),
     ]);
     this.lamps.forEach((lamp, i) => {
@@ -346,8 +350,7 @@ export class World {
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     // 따라잡히면 앞질러 지나가며 앞을 덮어요.
     this.front.update(dt, road, spot.s - drive.lead + this.buried * 46, drive.mode === 'endless' ? smoothstep(175, 120, drive.lead) : 0);
-    // 길가에 세운 카메라에는 눈이 바람에만 흘러요.
-    const velocity = this.replay ? new THREE.Vector3() : new THREE.Vector3(car.vx * s + car.vy * c, 0, -car.vx * c + car.vy * s);
+    const velocity = this.replay ? null : new THREE.Vector3(car.vx * s + car.vy * c, 0, -car.vx * c + car.vy * s);
     const carInverse = this.body.matrixWorld.clone().invert();
     this.roadside.setCar(carInverse);
     const beam = this.beam(dt);
@@ -433,6 +436,17 @@ export class World {
     // 눈둑에 기댄 뒤 모서리가 눈을 깎아 내요.
     const side = Math.sign(lean) * CAR.halfWidth, x = car.x - s * CAR.halfLength + c * side, z = car.z + c * CAR.halfLength + s * side;
     this.burst.plow(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, Math.abs(lean) * speed * this.preset.burst * 0.022 * dt);
+  }
+
+  /** 뒷바퀴가 날리는 눈가루. 옆으로 흐를수록 눈을 퍼 올려 높고 짙게 피어올라요. */
+  private wake(dt: number, speed: number, tunnel: number): void {
+    const { car, slideAngle } = this.drive;
+    const kick = smoothstep(0.12, 0.6, slideAngle), s = Math.sin(car.psi), c = Math.cos(car.psi), back = CAR.rear + 0.3;
+    const amount = smoothstep(4, 18, speed) * (90 + 170 * kick) * (1 - tunnel) * (this.preset.burst / 1200) * dt;
+    for (const side of [-0.75, 0.75]) {
+      const x = car.x - s * back + c * side, z = car.z + c * back + s * side;
+      this.burst.wake(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, amount, kick);
+    }
   }
 
   private grind(dt: number, speed: number): void {

@@ -10,10 +10,10 @@ const SHUTTER = 1 / 75;
 // 점마다 지난 프레임에 어디 있었는지 깊이로 되짚어, 셔터가 열린 동안 움직인 만큼 흐리게 해요.
 // 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
 const Rush = {
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uOpen: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uOpen: { value: 0 }, uTaps: { value: 3 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack; uniform float uOpen; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack; uniform float uOpen; uniform int uTaps; varying vec2 vUv;
     void main() {
       vec4 own = texture2D(tDiffuse, vUv);
       highp vec4 was = uBack * vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.);
@@ -22,8 +22,8 @@ const Rush = {
       vec4 sum = vec4(own.rgb, 1.) * .001;
       // 표본 사이가 줄무늬로 보이지 않게 점마다 조금씩 어긋나게 찍어요.
       float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
-      for (float i = -3.; i <= 3.; i++) {
-        vec4 s = texture2D(tDiffuse, vUv + flow * (i + shift) / 7.);
+      for (int i = -uTaps; i <= uTaps; i++) {
+        vec4 s = texture2D(tDiffuse, vUv + flow * (float(i) + shift) / float(2 * uTaps + 1));
         sum += vec4(s.rgb, 1.) * smoothstep(.4, .9, s.a);
       }
       gl_FragColor = vec4(mix(own.rgb, sum.rgb / sum.a, smoothstep(.4, .9, own.a)), 1.);
@@ -163,6 +163,9 @@ export class Post {
 
   /** 화면 밝기. 1이 본래 밝기예요. */
   setLight(light: number): void { this.grade.uniforms.uLight.value = light; }
+
+  /** 고개를 돌리는 길가의 카메라는 화면이 크게 번져서, 달릴 때만큼만 찍으면 눈송이가 점점이 끊겨요. */
+  set isPanning(is: boolean) { this.rush.uniforms.uTaps.value = is ? 9 : 3; }
 
   cut(): void { this.isCut = true; }
 

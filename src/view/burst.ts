@@ -60,9 +60,11 @@ export class Burst {
             float size = look.x * (kind < .5 ? 1. + 2.6 * (1. - exp(-2.2 * t)) : 1.);
             float turn = vSeed * 6.28 + t * (kind < .5 ? .3 : 5.);
             at.xy += mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * size;
-            float a = kind < .5 ? .33 * smoothstep(0., .05, t) * (1. - age) * (1. - age) : smoothstep(1., .7, age);
+            float a = kind < .5 ? (kind < -.5 ? .14 : .33) * smoothstep(0., .05, t) * (1. - age) * (1. - age) : smoothstep(1., .7, age);
             // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
             vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .55 * exp(-.45 * length(car - vec3(0., .7, -2.8)));
+            // 떠 있는 눈가루는 땅의 눈만큼 달빛을 받고, 차 뒤에서는 미등에 붉게 물들어요.
+            if (kind < .5) lit += vec3(.03, .04, .058) + vec3(.62, .035, .014) * exp(-1.1 * length(car - vec3(0., .7, 2.6)));
             vTint = vec4(lit * vec3(.92, .97, 1.08) * (kind < .5 ? 1. : 1.4), a * smoothstep(.8, 2., near));
           } else {
             vec3 v = (motion.xyz - fall) * exp(-drag * t) + fall;
@@ -147,13 +149,15 @@ export class Burst {
     }
   }
 
-  /** 달리는 차의 뒷바퀴가 끌고 가는 눈가루. 꼬리등을 가리지 않게 낮게 깔려요. (vx, vz)는 차의 빠르기, amount는 이번 장면에 날릴 알갱이 수예요. */
-  wake(x: number, y: number, z: number, vx: number, vz: number, amount: number): void {
+  /** 달리는 차의 뒷바퀴가 끌고 가는 눈가루. 꼬리등을 가리지 않게 낮게 깔려요. (vx, vz)는 차의 빠르기, amount는 이번 장면에 날릴 알갱이 수, kick은 옆으로 미끄러지며 퍼 올리는 정도(0..1)예요. */
+  wake(x: number, y: number, z: number, vx: number, vz: number, amount: number, kick = 0): void {
     const count = Math.floor(amount + Math.random());
     for (let i = 0; i < count; i++) {
       const carry = 0.25 + Math.random() * 0.35;
       this.add(POWDER, x + spread(0.25), y + 0.05 + Math.random() * 0.1, z + spread(0.25),
-        vx * carry + spread(0.7), 0.1 + Math.random() * 0.6, vz * carry + spread(0.7), 0.12 + Math.random() * 0.12, 0.8 + Math.random() * 0.6);
+        vx * carry + spread(0.7 + kick), 0.1 + Math.random() * (0.6 + kick * 2.6), vz * carry + spread(0.7 + kick), (0.12 + Math.random() * 0.12) * (1 + kick * 1.2), 0.8 + Math.random() * (0.6 + kick));
+      if (Math.random() < kick * 0.5) this.add(CHUNK, x + spread(0.2), y + 0.1, z + spread(0.2),
+        vx * carry + spread(1.6), 1 + Math.random() * 2.6, vz * carry + spread(1.6), 0.006 + Math.random() * 0.012, 0.9);
     }
   }
 
