@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAR } from '../sim/car.ts';
-import { lerp, noise1, noise2, smoothstep } from '../sim/random.ts';
+import { clamp, lerp, noise1, noise2, smoothstep } from '../sim/random.ts';
 
 // 뒤따르는 차의 전조등을 똑바로 받는 면이라 실제 색보다 어둡게 둬야 꼬리등이 묻히지 않아요.
 const PAINT = 0x35404b, GLASS = 0x0c0f13, SKY = 0x1d242c, PLASTIC = 0x16181b, RUBBER = 0x0e0f11, STEEL = 0x6d747b, SNOW = 0xb8c3cc, SALT = 0x6c747c, PLATE = 0x3f5a48, CHALK = 0x9aa39c;
@@ -365,6 +365,9 @@ function buildNose(): THREE.BufferGeometry[] {
 }
 
 /** 바퀴와 켜지는 등은 따로 움직여요. */
+/** 앞유리 아래. 여기서 앞쪽(m)만 찌그러져요. */
+const DENT_FROM = 0.8;
+
 export function buildShell(): THREE.BufferGeometry {
   return mergeGeometries([
     ...buildBody(), ...buildNose(), ...buildCabin(), ...pair(buildBumper), ...pair(buildDoors),
@@ -485,3 +488,20 @@ export const buildHeadlamps = () => mergeGeometries(pair(side => {
       .014 + edge * (.097 + reflector * .24 + beam * 1.74) * flute);
   })];
 }));
+
+/** 정면으로 박아 앞이 찌그러진 차체. at은 부딪힌 자리(차 가운데에서 오른쪽으로 m), amount는 0..1이에요. */
+export function dent(whole: THREE.BufferGeometry, at: number, amount: number): THREE.BufferGeometry {
+  const g = whole.clone(), p = g.getAttribute('position'), before = whole.getAttribute('position'), old = whole.getAttribute('normal');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = clamp((-z - DENT_FROM) / 1.3, 0, 1);
+    if (!t) continue;
+    const near = Math.exp(-(((x - at) / 0.42) ** 2)), top = smoothstep(0.6, 0.74, y), rise = t < 0.45 ? t / 0.45 : (1 - t) / 0.55;
+    const crease = noise1(x * 5 + y * 3, 51) * smoothstep(0.35, 0.9, t);
+    p.setXYZ(i, x * (1 + 0.05 * t * amount), y + amount * (top * rise * 0.2 * (0.35 + 0.65 * near) + crease * 0.025 - 0.05 * t ** 3), z + amount * (0.42 * t ** 2.2 * (0.3 + 0.7 * near) + crease * 0.05));
+  }
+  g.computeVertexNormals();
+  // 찌그러지지 않은 뒤쪽은 빛을 받는 결까지 그대로 둬요.
+  const fresh = g.getAttribute('normal');
+  for (let i = 0; i < p.count; i++) if (-before.getZ(i) < DENT_FROM) fresh.setXYZ(i, old.getX(i), old.getY(i), old.getZ(i));
+  return g;
+}

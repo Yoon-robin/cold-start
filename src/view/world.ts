@@ -287,6 +287,7 @@ export class World {
     this.burst.clear();
     this.cabin.cracks.close();
     this.cabin.crumple(0);
+    this.own.crumple(0, 0);
     this.cabin.settle(car.gear);
   }
 
@@ -409,7 +410,11 @@ export class World {
     if (!isFatal) return;
     this.wrecked = 0;
     const side = (x - car.x) * c + (z - car.z) * s;
-    if (ahead < -0.4) this.cabin.crumple(push / 18);
+    // 스친 사고에서는 앞이 멀쩡해요. 보이는 쪽만 꺾어 부딪힌 순간의 셈을 줄여요.
+    if (ahead < -0.4) {
+      if (this.replay) this.own.crumple(clamp(side, -0.7, 0.7), push / 18);
+      else this.cabin.crumple(push / 18);
+    }
     this.cabin.cracks.open(clamp(side * 0.7, -0.5, 0.5), 0.35 + push * 0.035);
   }
 

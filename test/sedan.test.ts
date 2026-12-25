@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { CAR } from '../src/sim/car.ts';
 import { addMark, findMark, findPull, findSteer, TRACE_STEP } from '../src/sim/trace.ts';
 import { Road } from '../src/sim/road.ts';
-import { buildShell, buildTails, poseWheel } from '../src/view/sedan.ts';
+import { buildShell, buildTails, dent, poseWheel } from '../src/view/sedan.ts';
 
 const shell = buildShell();
 
@@ -63,4 +63,21 @@ test('앞차의 앞바퀴는 실제로 가는 쪽을 본다. 뒤가 흐르면 �
   const time = TRACE_STEP * 4, pace = findPull(trace, time);
   assert.ok(Math.abs(pace.side - 1.2) < 0.05);
   assert.ok(Math.abs(findSteer(findMark(trace, time)!.turn, pace, 0)) < 0.02);
+});
+
+test('정면으로 박으면 부딪힌 쪽 앞이 밀려 들어오고, 앞유리부터 뒤는 그대로다', () => {
+  const before = shell.getAttribute('position');
+  const nose = (g: THREE.BufferGeometry, side: number) => {
+    const p = g.getAttribute('position');
+    let most = 0;
+    for (let i = 0; i < p.count; i++) if (Math.sign(before.getX(i)) === side && Math.abs(before.getX(i)) > 0.4 && before.getZ(i) < -1.9) most = Math.max(most, p.getZ(i) - before.getZ(i));
+    return most;
+  };
+  const hurt = dent(shell, 0.5, 1), after = hurt.getAttribute('position');
+  assert.ok(nose(hurt, 1) > 0.3 && nose(hurt, 1) > nose(hurt, -1) * 1.5, `${nose(hurt, 1).toFixed(2)}, ${nose(hurt, -1).toFixed(2)}`);
+  assert.ok(nose(dent(shell, 0.5, 0.5), 1) < nose(hurt, 1) * 0.6);
+  for (let i = 0; i < before.count; i++) {
+    if (before.getZ(i) > -0.79) assert.ok(after.getX(i) === before.getX(i) && after.getY(i) === before.getY(i) && after.getZ(i) === before.getZ(i));
+    else assert.ok(after.getZ(i) < -0.6, '앞유리까지 밀려 들어왔어요');
+  }
 });

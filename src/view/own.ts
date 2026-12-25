@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
 import type { Drive } from '../sim/drive.ts';
 import { hash, lerp } from '../sim/random.ts';
-import { buildHeadlamps, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, poseWheel } from './sedan.ts';
+import { buildHeadlamps, buildShade, buildShell, buildTails, buildWheel, dent, MOST_ROLL, poseWheel } from './sedan.ts';
 
 const TAIL = new THREE.Color(1.9, 0.05, 0.03), HEADLAMP = new THREE.Color(5, 4.4, 3.4);
 
@@ -171,6 +171,8 @@ export class Own {
   private readonly white = keepSharp(new THREE.MeshBasicMaterial({ vertexColors: true }));
   private readonly shade = createShade();
   private readonly wheels: readonly THREE.Mesh[];
+  /** 부딪히면 찌그러지는 것과 멀쩡할 때의 모양 */
+  private readonly front: { mesh: THREE.Mesh; whole: THREE.BufferGeometry }[];
   private roll = 0;
 
   constructor() {
@@ -178,9 +180,17 @@ export class Own {
     this.wheels = Array.from({ length: 4 }, () => new THREE.Mesh(wheel, shell));
     for (const each of this.wheels) each.matrixAutoUpdate = false;
     this.shade.matrixAutoUpdate = false;
-    this.group.add(new THREE.Mesh(buildShell(), shell), new THREE.Mesh(buildTails(), this.red),
-      new THREE.Mesh(buildHeadlamps(), this.white), this.shade, ...this.wheels);
+    this.front = [new THREE.Mesh(buildShell(), shell), new THREE.Mesh(buildHeadlamps(), this.white)].map((mesh) => ({ mesh, whole: mesh.geometry }));
+    this.group.add(...this.front.map(({ mesh }) => mesh), new THREE.Mesh(buildTails(), this.red), this.shade, ...this.wheels);
     this.group.visible = false;
+  }
+
+  /** 정면으로 박은 자리(at, m)와 세기(0..1)만큼 앞을 찌그러뜨려요. 0이면 멀쩡한 차로 되돌려요. */
+  crumple(at: number, amount: number): void {
+    for (const { mesh, whole } of this.front) {
+      if (mesh.geometry !== whole) mesh.geometry.dispose();
+      mesh.geometry = amount ? dent(whole, at, amount) : whole;
+    }
   }
 
   // 차체가 기울거나 튀어도 그늘은 노면을 따라가야 눈 속으로 잘리지 않아요.
