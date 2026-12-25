@@ -4,7 +4,7 @@ const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/webm;codecs=vp9,
 const WIDTH = 1920, HEIGHT = 1080;
 
 /** score는 그 판의 기록이에요("정상"은 시간, "끝까지"는 거리). */
-export interface Caption { code: number; score: string; kmh: number }
+interface Caption { code: number; score: string; kmh: number }
 
 /** 달리는 화면과 소리를 1920 × 1080 영상으로 남겨요. 화면 크기가 바뀌어도 끊기지 않게 따로 둔 캔버스에 옮겨 그려요. */
 export class Recorder {

@@ -7,7 +7,7 @@ export const TRACE_STEP = 0.25;
 const FINE = 100;
 
 /** 길 위의 자리와, 길이 뻗은 쪽에서 차가 돌아간 각도 */
-export interface Mark { s: number; lat: number; turn: number }
+interface Mark { s: number; lat: number; turn: number }
 
 /** 자취는 (s, lat, turn)을 100배 한 정수를 차례로 이어 적은 줄이에요. 길을 기준으로 적어서 굽이 사이를 이어도 길을 따라가요. */
 export function addMark(trace: number[], road: Road, spot: Spot, psi: number): void {

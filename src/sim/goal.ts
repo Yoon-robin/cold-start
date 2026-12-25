@@ -77,7 +77,7 @@ export function gapOver(target: Target, splits: readonly number[]): number {
 export const findGoal = (goals: readonly Goal[], time = Infinity): Goal | undefined => goals.find((goal) => gapTo(goal, time) > 0);
 
 /** 목표 한 칸. had는 전에 넘은 것, new는 이번에 처음 넘은 것, next는 이제 넘을 것, left는 그 위에 남은 것이에요. */
-export type Step = 'had' | 'new' | 'next' | 'left';
+type Step = 'had' | 'new' | 'next' | 'left';
 /** 전의 최고 기록(record)과 이번 시간으로 본 목표 칸들 */
 export function buildSteps(goals: readonly Goal[], record: number, time = record): Step[] {
   const next = findGoal(goals, Math.min(record, time));

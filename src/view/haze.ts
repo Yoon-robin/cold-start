@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** 이보다 멀리 비추는 점광원만 가로등으로 봐요. 계기판 불빛은 안개를 밝히지 않아요. */
-export const LAMP_REACH = 46;
+const LAMP_REACH = 46;
 /** 갓 없이 사방을 비추는 불(터널등과 결승의 불꽃 신호)은 이만큼 닿게 둬서 가로등과 갈라요. */
 export const BARE_REACH = 48;
 

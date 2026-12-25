@@ -7,7 +7,7 @@ const WIDTH = 460, HEIGHT = 96, EDGE = 14, GAP = 12;
 const SAME = 0.15;
 
 /** isStopped는 정상에 닿지 못하고 멈췄는지예요. */
-export interface Run { distance: number; bends: Bend[]; worst?: Bend; finest?: Bend; isStopped?: boolean }
+interface Run { distance: number; bends: Bend[]; worst?: Bend; finest?: Bend; isStopped?: boolean }
 
 /** "정상"까지 가는 길의 모양. 출발은 왼쪽, 정상은 오른쪽에 오게 돌려요. 달린 뒤에는 간 데까지 진하게, 벌고 잃은 굽이는 색으로, 멈춘 자리는 ×로 그려요. */
 export function drawMap(road: Road, run?: Run): string {

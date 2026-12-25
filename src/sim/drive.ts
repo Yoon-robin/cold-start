@@ -10,7 +10,7 @@ export const SPLIT = 500;
 /** free는 시간도 눈보라도 없이 달리는 모드예요. 사고가 나도 판이 끝나지 않고 recover로 이어 가요. */
 export type Mode = 'sprint' | 'endless' | 'free';
 export type Cause = 'tree' | 'lamp' | 'rail' | 'wall' | 'lost' | 'storm';
-export type Outcome = { kind: 'finish' } | { kind: 'crash'; cause: Cause };
+type Outcome = { kind: 'finish' } | { kind: 'crash'; cause: Cause };
 /** 부딪힌 자리(x, z)와 차가 밀려나는 쪽(nx, nz). post는 길가의 반사 봉이라 밟고 지나가며 소리만 나요. isFatal은 이 충돌로 판이 끝났는지예요. */
 export interface Impact { what: 'rail' | 'wall' | 'tree' | 'lamp' | 'post'; speed: number; x: number; z: number; nx: number; nz: number; isFatal: boolean }
 

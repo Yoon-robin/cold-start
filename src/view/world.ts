@@ -24,8 +24,8 @@ import { paintBeam } from './textures.ts';
 import { Trees } from './trees.ts';
 import { Wreck } from './wreck.ts';
 
-export type View = 'cabin' | 'hood';
-export type Quality = 'low' | 'high';
+type View = 'cabin' | 'hood';
+type Quality = 'low' | 'high';
 /** 전조등의 세기와, 길가의 카메라를 똑바로 마주 볼 때 남기는 만큼 */
 const BEAM = 470, FACED = 0.14;
 /** 가로등이 먼 곳에서 길가의 카메라가 조리개를 여는 배수 */

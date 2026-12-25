@@ -403,7 +403,7 @@ export function buildShade(): THREE.BufferGeometry {
 }
 
 /** 휠 덮개의 홈 수. 홈이 있어야 구르는 것이 보여요. */
-export const SLOTS = 5;
+const SLOTS = 5;
 /** 한 장에 이보다 많이 구르면(rad) 홈이 다음 홈 자리를 지나쳐서 거꾸로 도는 것처럼 보여요. */
 export const MOST_ROLL = (0.35 * 2 * Math.PI) / SLOTS;
 

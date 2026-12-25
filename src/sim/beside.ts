@@ -9,7 +9,7 @@ const SIZE = { rail: 1.1, wall: 4.5, lamp: 7, tree: 7 } as const;
 const REACH = 14;
 
 /** 한쪽 창밖에 선 것들. near는 가까운 정도(0이면 아무것도 없음), ahead는 그것들이 앞에 있으면 +1, 지나갔으면 -1에 가까워요. */
-export interface Beside { near: number; ahead: number }
+interface Beside { near: number; ahead: number }
 
 /** 왼쪽과 오른쪽 창밖에 무엇이 얼마나 가까이 있는지. 가까운 것은 짧고 크게, 먼 것은 길고 작게 지나가요. */
 export function lookBeside({ car, spot, road, course }: Drive): { left: Beside; right: Beside } {

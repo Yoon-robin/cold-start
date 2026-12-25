@@ -2,7 +2,7 @@ import { clamp, createRng, hash } from './random.ts';
 import type { Road } from './road.ts';
 
 export const CELL = 32;
-export type Species = 'fir' | 'birch' | 'shrub';
+type Species = 'fir' | 'birch' | 'shrub';
 export interface Tree { x: number; y: number; z: number; radius: number; scale: number; turn: number; lean: number; species: Species }
 
 /** 숲을 바둑판 칸으로 나눠 필요한 칸만 심어요. 같은 길이면 늘 같은 나무예요. */

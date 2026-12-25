@@ -22,7 +22,7 @@ const WHEEL = { ratio: 8, most: 2.05, pace: 20 } as const;
 const needleTurn = (t: number) => SWEEP / 2 - clamp(t, 0, 1.03) * SWEEP;
 
 /** steer는 앞바퀴의 각(rad, 오른쪽이 +) */
-export interface CabinState { steer: number; gear: number; kmh: number; rpm: number; gust: { x: number; z: number }; wetness: number; light: THREE.Color; now: number }
+interface CabinState { steer: number; gear: number; kmh: number; rpm: number; gust: { x: number; z: number }; wetness: number; light: THREE.Color; now: number }
 
 /** 이름 없는 90년대 세단의 운전석 */
 export class Cabin {
