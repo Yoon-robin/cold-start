@@ -6,11 +6,11 @@ import engineSource from './engine-worklet.js?raw';
 import { CLOD, type Samples } from './samples.ts';
 
 /** 알갱이 소리를 다른 층과 같은 크기로 맞추는 배수 */
-const GRIT = 1.6;
+const GRIT = 2;
 /** 아무것도 거르지 않을 때의 높이(Hz) */
 const OPEN = 20000;
-/** 차 안에서 바깥 소리가 먹먹해지기 시작하는 높이(Hz). 이게 없으면 창을 다 내린 것처럼 쉬익 소리만 커요. */
-const SHELL = 1600;
+/** 차 안에서 바깥 소리가 먹먹해지기 시작하는 높이(Hz). 이게 없으면 창을 다 내린 것처럼 쉬익 소리만 커요. 높이면 1~4 kHz가 귀를 찔러요. */
+const SHELL = 1000;
 
 /** 걸러 낸 잡음 한 번: 높이(Hz), 뾰족한 정도, 크기, 길이(초) */
 type Pop = readonly [frequency: number, Q: number, size: number, length: number];
@@ -196,8 +196,8 @@ export class Sound {
     for (const side of ['left', 'right'] as const) {
       const { near: close, ahead } = passing[side], { gain, filter } = this.beside[side];
       // 먼 숲이 고르게 깔리면 바람과 같아져요. 가까운 것만 솟게 해요. 다가올 때는 높고 지나가면 낮아져요.
-      set(gain.gain, rush * Math.min(0.7, 3.5 * close ** 1.6), 0.015);
-      set(filter.frequency, 1500 + v * 14 + ahead * v * 16, 0.02);
+      set(gain.gain, rush * Math.min(0.45, 2.3 * close ** 1.6), 0.015);
+      set(filter.frequency, 900 + v * 9 + ahead * v * 12, 0.02);
     }
     // 기둥을 지날 때마다 철판이 단단해져서 "드르륵" 하고 끊겨 들려요.
     const { force, fy } = drive.scrape, rib = 0.72 + 0.28 * Math.cos((spot.s / RAIL_POST) * Math.PI * 2);
@@ -316,7 +316,7 @@ export class Sound {
     side.pan.linearRampToValueAtTime(DOOR, now + stroke);
     side.pan.linearRampToValueAtTime(-DOOR, now + stroke * 2);
     // 돌아올 때는 물기가 닦여 조금 더 높고 커요.
-    for (const [from, size, pitch] of [[now, 0.17, 620], [now + stroke, 0.21, 780]]) {
+    for (const [from, size, pitch] of [[now, 0.09, 520], [now + stroke, 0.11, 640]]) {
       tone.frequency.setValueAtTime(pitch, from);
       gain.gain.setValueAtTime(0, from);
       gain.gain.linearRampToValueAtTime(size, from + stroke * 0.35);
