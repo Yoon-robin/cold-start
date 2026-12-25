@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, createRng, noise1 } from '../sim/random.ts';
 import type { Finishes } from './cabin-finish.ts';
 import { batch, bend, dial, group, pad, part, range, skin, tube, type Point } from './cabin-parts.ts';
@@ -279,5 +280,54 @@ export function windscreen(parent: THREE.Group, light: THREE.Color) {
     [s * (0.8 - 0.2 * t), (BASE + RISE * t) / 1000, -1 + RUN * t / 1000])));
   pane.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
   part(parent, mat, pane).renderOrder = 5;
+  return mat;
+}
+
+/** 옆 창. 닦이지 않아서 녹은 눈이 물방울로 맺히고, 달리면 바람에 밀려 뒤로 기어가요. */
+export function sideGlass(parent: THREE.Group, light: THREE.Color) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    // 투명도는 바깥만 흐리게 하는 표시예요. 지워야 물방울이 풍경과 함께 번지지 않아요.
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor,
+    uniforms: { uWet: { value: 0.45 }, uCrawl: { value: 0 }, uLight: { value: light } },
+    vertexShader: `
+      varying vec2 vPane;
+      void main() {
+        vPane = vec2(position.z + step(0., position.x) * 9., position.y);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uWet, uCrawl;
+      uniform vec3 uLight;
+      varying vec2 vPane;
+      vec3 hash(vec2 p) {
+        vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
+        q += dot(q, q.yxz + 33.33);
+        return fract((q.xxy + q.yzz) * q.zyx);
+      }
+      // 칸마다 물방울 하나. x는 덮은 정도, yz는 방울 안의 자리(-1..1)예요.
+      vec3 bead(vec2 p, float share, float stretch) {
+        vec2 cell = floor(p); vec3 h = hash(cell);
+        float grown = smoothstep(0., .12, share - h.z), size = (.09 + .25 * h.x * h.x * h.x) * grown;
+        vec2 d = (fract(p) - .5 - (h.xy - .5) * .45) * vec2(1. / stretch, 1.);
+        float r = length(d), soften = fwidth(p.y) * .8;
+        return vec3(step(.01, size) * (1. - smoothstep(size - soften, size + soften, r)), d / max(size, .01));
+      }
+      void main() {
+        vec3 drop = bead(vPane * 130., uWet * .8, 1.);
+        vec3 big = bead(vPane * 62. + 7., uWet * .5, 1.); if (big.x > drop.x) drop = big;
+        // 바람에 밀려 가는 방울. 줄마다 빠르기가 달라요.
+        float row = floor(vPane.y * 60.);
+        vec3 run = bead(vec2(vPane.x * 24. - uCrawl * (.4 + hash(vec2(row, 5.)).x), vPane.y * 60.), uWet * .3, .6); if (run.x > drop.x) drop = run;
+        // 방울은 풍경을 뒤집어 비춰요. 위쪽에 환한 눈밭이 초승달처럼 모이고, 나머지는 뒤가 살짝 어둡게 비쳐요.
+        vec3 color = (uLight * 5. + vec3(.009, .011, .014)) * smoothstep(-.1, .75, drop.z) * drop.x;
+        if (drop.x < .2) discard;
+        gl_FragColor = vec4(color, drop.x * .3);
+      }`,
+  });
+  // 앞쪽 끝과 기울기는 앞기둥(cabin-trim.ts의 posts)의 가운데 선이에요. 더 안쪽이면 방울이 기둥 위에 떠요.
+  const panes = [-1, 1].map((s) => skin([[0.884, 0.816, -0.96], [1.45, 0.614, -0.273]].map(([y, x, front]) => [front, 0.7].map((z): Point => [s * x, y, z]))));
+  part(parent, mat, mergeGeometries(panes)).renderOrder = 5;
   return mat;
 }

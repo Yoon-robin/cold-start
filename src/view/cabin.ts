@@ -4,7 +4,7 @@ import { clamp, smoothstep } from '../sim/random.ts';
 import { displays } from './cabin-console.ts';
 import { dashboard } from './cabin-dash.ts';
 import { finishes } from './cabin-finish.ts';
-import { bonnet, buckle, cracks, CYCLE, STROKE, windscreen, wiperAngle, wipers } from './cabin-glass.ts';
+import { bonnet, buckle, cracks, CYCLE, STROKE, sideGlass, windscreen, wiperAngle, wipers } from './cabin-glass.ts';
 import { instruments, SWEEP } from './cabin-instruments.ts';
 import { mirrors } from './cabin-mirrors.ts';
 import { batch, group } from './cabin-parts.ts';
@@ -41,6 +41,7 @@ export class Cabin {
   private readonly swing = { x: 0, z: 0, vx: 0, vz: 0 };
   private readonly wipers: THREE.Object3D[];
   private readonly glass: THREE.ShaderMaterial;
+  private readonly sideGlass: THREE.ShaderMaterial;
   readonly cracks: ReturnType<typeof cracks>;
   private readonly hood: { mesh: THREE.Mesh; whole: THREE.BufferGeometry }[];
   private readonly screens = displays();
@@ -91,6 +92,7 @@ export class Cabin {
       };
     });
     this.cracks = cracks(this.inside, this.outside);
+    this.sideGlass = sideGlass(this.inside, this.outside);
   }
 
   /** 정면으로 박은 만큼(0..1) 보닛을 꺾어요. 0이면 멀쩡한 보닛으로 되돌려요. */
@@ -152,6 +154,10 @@ export class Cabin {
     this.glass.uniforms.uTime.value = state.now;
     this.glass.uniforms.uCycle.value = this.cycle;
     this.glass.uniforms.uWet.value = state.wetness;
+    // 터널에 들어가도 맺힌 방울은 천천히 말라요.
+    const { uWet, uCrawl } = this.sideGlass.uniforms;
+    uWet.value += (state.wetness - uWet.value) * Math.min(1, dt * 0.08);
+    uCrawl.value += Math.max(0, state.kmh - 30) * 0.012 * dt;
     const date = new Date();
     if (date.getMinutes() !== this.minute) {
       this.minute = date.getMinutes();
