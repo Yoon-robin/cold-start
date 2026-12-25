@@ -31,10 +31,12 @@ export interface Car {
   /** 뒷바퀴와 앞바퀴의 미끄럼 정도 0..1+ (소리·눈보라용) */
   slipRear: number; slipFront: number;
   ax: number; ay: number;
+  /** 방금(0.6초쯤)까지 옆으로 흐르던 각(rad). 반대쪽으로 넘어온 드리프트인지 알려고요. */
+  sway: number;
 }
 
 export function createCar(x: number, z: number, psi: number): Car {
-  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
+  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0, sway: 0 };
 }
 
 const gearRatio = (car: Car): number => (car.gear < 0 ? 3.4 : CAR.gears[car.gear]) * CAR.final;
@@ -63,7 +65,7 @@ const lateral = (slip: number) => Math.sin(1.38 * Math.atan(8.5 * slip));
 const approach = (from: number, to: number, step: number) => from + clamp(to - from, -step, step);
 
 function steeringAngle(car: Car, speed: number, drift: number, mu: number, hasAssist: boolean): number {
-  const { hand, throttle, brake, r } = car;
+  const { hand, throttle, brake, r, sway } = car;
   const angle = Math.abs(drift);
   const counter = hand * drift > 0;
   const limit = Math.min(0.4, wheelbase * mu * G / Math.max(speed * speed, 1) + (hasAssist ? 0.12 : 0.135));
@@ -79,7 +81,10 @@ function steeringAngle(car: Car, speed: number, drift: number, mu: number, hasAs
   const lead = lerp(0.17 - 0.055 * brake, 0.075, power) + 0.8 * smoothstep(0.53, 1.2, angle);
   // 빙판에서 옆으로 밀릴 때는 속도가 낮아져도 맞대야 해요.
   const follow = Math.max(smoothstep(0.3, 0.9, angle), smoothstep(1, 5, speed));
-  const caster = (drift - slip - lead * r) * follow;
+  // 잡은 차가 반대쪽으로 넘어올 때 키를 놓거나 맞대면 돌던 기세를 더 받아요. 아니면 늦게 놓는 사람은 곧은 길에서도 계속 휘청여요.
+  // 새로 던진 드리프트나 반대로 누르고 있을 때까지 받으면 관성으로 흐르는 맛이 없어져요. 빠를 때 받으면 이어지는 굽이를 못 돌아요.
+  const settle = 0.4 * power * (1 - Math.max(0, hand * Math.sign(r))) * smoothstep(0.02, 0.1, sway * Math.sign(r)) * (1 - smoothstep(15, 22, speed));
+  const caster = (drift - slip - (lead + settle) * r) * follow;
 
   // 고속 타력 주행에서는 덜 꺾어도 맞대는 쪽은 끝까지 쓸 수 있어요.
   const coast = smoothstep(10, 20, speed) * (1 - throttle) * (1 - brake);
@@ -95,6 +100,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const rate = Math.abs(target) < Math.abs(car.hand) || target * car.hand < 0 ? 13 : 3.6;
   car.hand = approach(car.hand, target, rate * dt);
   const drift = Math.atan2(car.vy, car.vx) * smoothstep(0, 4, speed) * smoothstep(0, 1, car.vx);
+  car.sway += (drift - car.sway) * Math.min(1, dt / 0.6);
 
   const weight = CAR.mass * G * ground.load;
   // 차체 전체가 받는 눈의 저항은 앞뒤 하중을 옮기지 않아요.

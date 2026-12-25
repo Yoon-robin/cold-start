@@ -829,6 +829,23 @@ test('"정상"에서 사고 뒤에 이어 달리면 시간을 더하고, 브레�
   assert.ok(behind.filter((t) => t < 0).length <= behind.length / 8, `박는 쪽이 빠른 길 ${behind.map((t) => t.toFixed(0)).join(' ')}`);
 });
 
+test('느릴 때 맞댄 키를 조금 늦게 놓아도 반대쪽으로 넘어간 차가 1초 안에 펴진다', () => {
+  // 펴지지 않으면 곧은 길에서도 좌우로 휘청이기를 되풀이해요.
+  for (const kmh of [35, 45, 55]) {
+    const car = createCar(0, 0, 0);
+    car.vx = kmh / 3.6;
+    car.gear = 1;
+    const run = (seconds: number, steer: number) => { for (let i = 0; i < seconds * 240; i++) stepCar(car, { steer, throttle: 1, brake: 0 }, { ...flat, mu: 0.7 }, true, 1 / 240); };
+    const drift = () => Math.atan2(car.vy, car.vx) * 180 / Math.PI;
+    run(0.8, -1);
+    assert.ok(drift() > 5, `${kmh} km/h 첫 각 ${drift()}`);
+    run(0.7, 1);
+    assert.ok(drift() < 0, `${kmh} km/h 넘어간 각 ${drift()}`);
+    run(1, 0);
+    assert.ok(Math.abs(drift()) < 5, `${kmh} km/h 1초 뒤 ${drift()}`);
+  }
+});
+
 test('길 밖 눈에 파묻혀 서 있으면 벗어난 것으로 치고, 길 위나 눈보라 앞에서 서 있는 것은 그대로 둔다', () => {
   const wait = (mode: 'sprint' | 'free' | 'endless', lat: number, seconds: number, isStarted = true) => {
     const drive = new Drive(mode, new Course(1234));
