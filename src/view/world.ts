@@ -234,7 +234,7 @@ export class World {
     this.post.isPanning = is;
     if (!is) this.camera.clearViewOffset();
     this.own.group.visible = this.tail.visible = is;
-    this.snowfall.close = is ? 9 : 2.6;
+    this.snowfall.close = is ? 9 : 1.4;
     this.cabin.group.visible = this.rival.beam.visible = !is;
     this.roadside.hasGate = !this.stand || !is;
   }

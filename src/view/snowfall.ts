@@ -2,9 +2,13 @@ import * as THREE from 'three';
 
 const BOX = new THREE.Vector3(44, 18, 60);
 /** 전조등 바로 앞의 눈은 따로 촘촘히 채워요. 넓은 상자에 고르게 뿌리면 빛줄기 안에는 몇 송이밖에 없어요. 눈보라에서는 길이 보이도록 이 몫과 밝기를 줄여요. */
-const NEAR = new THREE.Vector3(14, 4, 15), NEAR_SHARE = 0.72, STORM_SHARE = 0.36;
-/** 눈에 남는 줄의 길이(초) */
-const TRAIL = 0.024;
+const NEAR = new THREE.Vector3(14, 4, 15), NEAR_SHARE = 0.4, STORM_SHARE = 0.36;
+/** 눈에 남는 줄의 길이(초). 바람에 날리는 몫은 눈보라가 아니면 줄여요. 다 늘이면 서 있을 때도 눈이 우박처럼 막대로 쏟아져요. */
+const TRAIL = 0.02, SWAY = 0.4;
+/** 초점 거리(m)와 번지는 정도. 코앞의 눈은 초점이 나가 크고 옅은 동그라미가 돼요. */
+const FOCUS = 9, BLUR = 0.02;
+/** 눈송이가 보이는 가장 작은 반지름(화면 높이의 절반을 1로). 화소보다 작은 눈은 깜박여서, 키운 만큼 옅게 그려요. */
+const SMALLEST = 0.0016;
 export const LAMPS = 3;
 
 export interface SnowLight { [name: string]: THREE.IUniform; uCar: { value: THREE.Matrix4 }; uLamps: { value: THREE.Vector3[] }; uTints: { value: THREE.Color[] } }
@@ -15,7 +19,7 @@ export const SNOW_LIGHT = /* glsl */ `
   vec3 snowLight(vec3 p, vec3 car) {
     float ahead = -car.z - 2.;
     float cone = smoothstep(.55, .12, abs(car.x) / max(ahead, .1)) * smoothstep(.34, .02, (car.y - .7) / max(ahead, .1)) * step(0., ahead);
-    vec3 light = vec3(1., .85, .66) * cone * uBeam * (5.5 + uStorm * 9.) / (1. + ahead * ahead * .016) + vec3(.008, .0105, .015);
+    vec3 light = vec3(1., .85, .66) * cone * uBeam * (8. + uStorm * 6.5) / (1. + ahead * ahead * .016) + vec3(.008, .0105, .015);
     for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uLamps[i] - p; light += uTints[i] * 5. / (3. + dot(d, d)); }
     return light;
   }`;
@@ -43,7 +47,7 @@ export class Snowfall {
     uDrift: { value: new THREE.Vector3() },
     uFlow: { value: new THREE.Vector3() },
     uCover: { value: 0 },
-    uClose: { value: 2.6 },
+    uClose: { value: 1.4 },
   };
   private readonly geometry: THREE.InstancedBufferGeometry;
   private readonly most: number;
@@ -83,17 +87,23 @@ export class Snowfall {
           vec3 tail = p + uFlow * ${TRAIL};
           vec4 a = viewMatrix * vec4(p, 1.), b = viewMatrix * vec4(tail, 1.);
           float grain = isNear ? fract(seed.w * 91.) : seed.w;
-          float size = isNear ? .0042 + grain * grain * .004 : .004 + grain * grain * (.008 + uStorm * .006);
+          grain *= grain;
+          float size = isNear ? .0024 + grain * grain * .009 + uStorm * .002 : .004 + grain * (.008 + uStorm * .006);
+          float depth = max(.1, -a.z), width = max(size, depth * ${SMALLEST} / projectionMatrix[1][1]) + ${BLUR} * max(0., 1. - depth / ${FOCUS.toFixed(1)});
           vec2 dir = (b.xy / max(.1, -b.z)) - (a.xy / max(.1, -a.z));
           dir = length(dir) > 1e-5 ? normalize(dir) : vec2(0., 1.);
           vec4 at = mix(a, b, position.y);
-          at.xy += vec2(-dir.y, dir.x) * position.x * size + dir * (position.y * 2. - 1.) * size;
+          at.xy += vec2(-dir.y, dir.x) * position.x * width + dir * (position.y * 2. - 1.) * width;
           gl_Position = projectionMatrix * at;
           vShape = vec2(position.x, position.y * 2. - 1.);
-          vLong = length(b.xy - a.xy) * .5 / size;
-          vLight = snowLight(p, car) + vec3(1., .9, .76) * lowBeam(car) * uBeam * mix(80., 32., uStorm);
-          // 길게 늘어난 만큼 옅어져요.
-          vLight *= size / (size + length(tail - p) * .16) * 1.5;
+          float streak = length(b.xy - a.xy) * .5;
+          vLong = streak / width;
+          vLight = snowLight(p, car) + vec3(1., .9, .76) * lowBeam(car) * uBeam * mix(150., 60., uStorm);
+          vLight *= .3 + 1.6 * fract(seed.w * 53.) * fract(seed.x * 71.) + uStorm * .4;
+          // 등 바로 앞의 눈이 등불처럼 하얗게 타지 않게 눌러요.
+          vLight /= 1. + vLight.r * .2;
+          // 길게 늘어나거나 번진 만큼 옅어져요.
+          vLight *= size / (size + length(tail - p) * .16) * 1.5 * size * (size + streak) / (width * (width + streak));
           float near = length(p - uEye);
           vec3 rim = abs(p - middle) / box;
           float edge = smoothstep(.5, .4, max(rim.x, max(rim.y, rim.z)));
@@ -125,7 +135,7 @@ export class Snowfall {
     u.uDrift.value.addScaledVector(wind, dt);
     u.uEye.value.copy(eye);
     // 눈이 카메라에 대해 어디서 왔는지: 차 속도 빼기 바람
-    if (velocity) u.uFlow.value.copy(velocity).sub(wind); else u.uFlow.value.setScalar(0);
+    if (velocity) u.uFlow.value.copy(velocity).addScaledVector(wind, -SWAY - (1 - SWAY) * storm); else u.uFlow.value.setScalar(0);
     u.uCar.value.copy(carInverse);
     u.uFront.value.set(0, 1.5, -8).applyMatrix4(this.placed.copy(carInverse).invert());
     lamps.forEach((l, i) => {
@@ -134,6 +144,6 @@ export class Snowfall {
     });
     u.uCover.value = cover;
     u.uStorm.value = storm;
-    this.geometry.instanceCount = Math.floor(this.most * (0.16 + storm * 0.84));
+    this.geometry.instanceCount = Math.floor(this.most * (0.55 + storm * 0.45));
   }
 }
