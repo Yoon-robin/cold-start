@@ -87,9 +87,10 @@ function createCarOn(road: Road, s: number): Car {
 
 /**
  * 눈이 차를 붙잡는 세기(1/s). 길 가운데에서 from(m)까지는 still(m/s²)과 1 m/s마다 rush를 받아요.
- * 나무가 가까운 to(m)부터는 속도에 그대로 비례해서(deep) 나무에 닿기 전에 느려져요. 80 km/h에서 중력의 세 배라, 더 안쪽까지 비례하면 눈이 아니라 벽이에요.
+ * 나무가 가까운 to(m)부터는 속도의 deep배로 붙잡되 most(m/s², 중력보다 조금 센 만큼)를 넘지 않아요. 넘으면 눈이 아니라 벽이에요.
+ * 나무에 닿지 않게 하는 일은 앞을 막는 대신 옆으로 밀려나는 것을 aside(m/s²)만큼 더 받아서 해요. 28까지 받으면 벽에 기대어 박으며 가는 쪽이 이기는 길이 두 배가 돼요.
  */
-const PLOUGH = { deep: 1.5, still: 3.5, rush: 0.3, from: 4.8, to: 6.6 } as const;
+const PLOUGH = { deep: 1.5, most: 12, still: 3.5, rush: 0.3, from: 4.8, to: 6.6, aside: 16 } as const;
 
 /**
  * 길가 눈둑: 차 뒤가 길 가운데에서 from(m)을 넘으면 닿기 시작해 to에서 꽉 차요. 밖으로 밀리는 빠르기의 stiff배로, 많아야 most(m/s²)까지 되밀어요.
@@ -103,6 +104,9 @@ const BANK = { from: 3.9, to: 4.9, stiff: 4, most: 5, scrape: 1.6, slip: 0.35, h
  * 철판은 튕기며 닿았다 떨어졌다 해서, 떨어진 뒤에도 fade(초)에 걸쳐 놓아줘요.
  */
 const SCRAPE = { slow: 0.12, fade: 0.1 } as const;
+
+/** 기어갈 때 빙판을 무는 힘. 달릴 때는 0.3이에요. */
+const ICE_CRAWL = 0.4;
 
 /** 길 밖 눈에 파묻혀 이만큼(초) 서 있으면 혼자서는 못 나와요. 재 본 일곱 번 가운데 네 번은 앞뒤로 빼 봐도 25초 안에 못 나왔어요. */
 const SUNK = 4;
@@ -320,11 +324,14 @@ export class Drive {
     const grade = (at: number) => (road.at(at + 3).y - road.at(at - 3).y) / 6;
     const crest = (grade(this.spot.s + 4) - grade(this.spot.s - 4)) / 8;
     // 갓길 비탈에 빠져도 천천히 기어오를 수 있게, 느릴 때는 눈을 파고들어요.
-    const dig = deep * (1 - smoothstep(2, 6, this.speed));
+    const crawl = 1 - smoothstep(2, 6, this.speed), dig = deep * crawl;
+    // 징은 천천히 구를 때 얼음을 더 잘 물어요. 안 그러면 사고 뒤에 오르막 빙판에서 다시 설 때 6초를 헛돌아요.
+    const icy = lerp(0.3, ICE_CRAWL, crawl);
     const edge = Math.min(PLOUGH.deep, PLOUGH.rush + PLOUGH.still / Math.max(1, this.speed));
-    const plough = deep * lerp(edge, PLOUGH.deep, smoothstep(PLOUGH.from, PLOUGH.to, a));
+    const inside = smoothstep(PLOUGH.from, PLOUGH.to, a);
+    const plough = deep * lerp(edge, Math.min(PLOUGH.deep, PLOUGH.most / Math.max(1, this.speed)), inside);
     stepCar(car, input, {
-      mu: lerp(lerp(packed, 0.3, p.ice) * lerp(1, 0.72, deep), 1.1, dig),
+      mu: lerp(lerp(packed, icy, p.ice) * lerp(1, 0.72, deep), 1.1, dig),
       drag: plough - dig * 0.75,
       riseAhead: rise(s * 1.3, -c * 1.3),
       riseRight: rise(c * 0.75, s * 0.75),
@@ -335,7 +342,7 @@ export class Drive {
       const angle = car.psi - p.psi, side = Math.sign(this.spot.lat);
       const ahead = side * Math.sin(angle), right = side * Math.cos(angle);
       const out = car.vx * ahead + car.vy * right;
-      const push = (deep - dig) * clamp(16 * out + Math.min(14, this.speed), 0, 8) * dt;
+      const push = (deep - dig) * (clamp(16 * out + Math.min(14, this.speed), 0, 8) + inside * PLOUGH.aside * clamp(out, 0, 1)) * dt;
       car.vx -= push * ahead;
       car.vy -= push * right;
     }

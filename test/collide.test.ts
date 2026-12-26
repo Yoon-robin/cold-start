@@ -108,8 +108,10 @@ test('터널 입구 옆의 벽은 뚫고 지나갈 수 없다', () => {
       for (let i = 0; i < 240 && !fast.outcome; i++) fast.step(COAST, TICK);
       assert.deepEqual(fast.outcome, { kind: 'crash', cause: 'wall' }, `길 ${seed}, 옆으로 ${lat} m`);
       const medium = placeAt(course, tunnel.s - 5, lat, 9.5);
-      for (let i = 0; i < 240; i++) medium.step(COAST, TICK);
-      assert.ok(!medium.outcome && medium.spot.s < tunnel.s && medium.speed < 7);
+      // 박은 뒤에는 비탈을 도로 미끄러져 내려오며 빨라져서, 박은 바로 그때의 빠르기를 봐요.
+      let after = Infinity;
+      for (let i = 0; i < 240; i++) { medium.step(COAST, TICK); if (medium.impacts.some((h) => h.what === 'wall')) after = Math.min(after, medium.speed); }
+      assert.ok(!medium.outcome && medium.spot.s < tunnel.s && after < 5, `길 ${seed}, 옆으로 ${lat} m, 박은 뒤 ${after}`);
       const slow = placeAt(course, tunnel.s - 5, lat, 7);
       for (let i = 0; i < 480 && !slow.outcome; i++) slow.step({ ...COAST, throttle: 1 }, TICK);
       assert.ok(slow.outcome || slow.spot.s < tunnel.s + 1, `길 ${seed}, 옆으로 ${lat} m, 느리게 들어감 ${slow.spot.s - tunnel.s}`);

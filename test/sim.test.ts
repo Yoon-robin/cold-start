@@ -666,7 +666,7 @@ test('같은 때에 같은 키를 누르면 화면이 느리든 빠르든 드리
   assert.ok(Number(slides[0]) > 5);
 });
 
-test('길가 눈에 걸쳐도 벽에 부딪힌 것처럼 멈추지 않지만, 깊이 빠지면 나무에 닿기 전에 느려진다', () => {
+test('길가 눈에 걸쳐도, 나무 앞까지 깊이 빠져도 벽에 부딪힌 것처럼 멈추지 않는다', () => {
   const slow = (lat: number) => {
     const drive = placeAt(new Course(42), 400, lat, 22);
     for (let i = 0; i < 6; i++) drive.step({ steer: 0, throttle: 0, brake: 0 }, 1 / 60);
@@ -675,13 +675,14 @@ test('길가 눈에 걸쳐도 벽에 부딪힌 것처럼 멈추지 않지만, �
   const road = slow(1), edge = slow(4.4), deep = slow(5.6), wood = slow(7.2);
   // 브레이크를 꽉 밟은 것(약 6 m/s²)보다 약해야 해요.
   assert.ok(edge > road + 1 && edge < 7, `길 ${road}, 가장자리 ${edge}`);
-  // 여기부터 이미 나무 앞만큼 붙잡으면 눈이 아니라 벽이에요.
-  assert.ok(deep > 15 && deep < 25, `깊은 눈 ${deep}`);
-  assert.ok(wood > 30, `나무 앞 ${wood}`);
+  // 깊은 눈은 브레이크보다 세게 붙잡지만, 중력(9.8)을 한참 넘으면 눈이 아니라 벽이에요.
+  assert.ok(deep > 8 && deep < 15, `깊은 눈 ${deep}`);
+  assert.ok(wood > 8 && wood < 15, `나무 앞 ${wood}`);
 });
 
-test('빠르게 비스듬히 눈에 빠져도 거의 서지는 않는다', () => {
+test('빠르게 비스듬히 눈에 빠져도 달리던 속도의 절반은 남고, 나무까지 밀려나지 않는다', () => {
   const course = new Course(1234), slowest: number[] = [];
+  let farthest = 0;
   course.road.extend(3000);
   for (let s = 200; s < 2700; s += 50) for (const side of [1, -1]) {
     const run = [0, 20, 40, 60, 80].map((d) => course.road.at(s + d));
@@ -692,11 +693,14 @@ test('빠르게 비스듬히 눈에 빠져도 거의 서지는 않는다', () =>
       const ahead = drive.road.at(drive.spot.s + 14), aim = Math.atan2(ahead.x - drive.car.x, drive.car.z - ahead.z) - drive.car.psi;
       drive.step({ steer: Math.max(-1, Math.min(1, Math.atan2(Math.sin(aim), Math.cos(aim)) * 3)), throttle: 1, brake: 0 }, 1 / 60);
       low = Math.min(low, drive.speed * 3.6);
+      farthest = Math.max(farthest, Math.abs(drive.spot.lat));
     }
+    assert.equal(drive.outcome, null, `${s} m에서 사고`);
     slowest.push(low);
   }
   slowest.sort((a, b) => a - b);
-  assert.ok(slowest.length > 4 && slowest[slowest.length >> 1] > 22, `${slowest.map(Math.round)}`);
+  assert.ok(slowest.length > 4 && slowest[slowest.length >> 1] > 36, `${slowest.map(Math.round)}`);
+  assert.ok(farthest < 6.6, `가장 멀리 ${farthest}`);
 });
 
 test('드리프트는 부딪히면 사라지고, 나아간 길보다 길게 쳐주지 않는다', () => {
@@ -797,6 +801,18 @@ test('그냥 달리기는 눈보라도 끝도 없고, 사고가 나면 온 거�
     }
     assert.ok(crashes >= 3, `사고 ${crashes}`);
   }
+});
+
+test('사고 뒤에 오르막 빙판에서 다시 서도 헛돌지 않고 6초에 20 m는 간다', () => {
+  const far: number[] = [];
+  for (const [code, s] of [[45, 1126], [5, 730], [66, 1463], [30, 752], [34, 569]]) {
+    const drive = placeAt(new Course(code), s, 0, 10, 'free');
+    assert.ok(drive.road.at(s).ice > 0.7 && drive.road.at(s + 5).y > drive.road.at(s).y);
+    drive.recover();
+    for (let i = 0; i < 360; i++) drive.step(botInput(drive), 1 / 60);
+    far.push(drive.spot.s - s);
+  }
+  assert.ok(far.every((d) => d > 20), `${far.map(Math.round)}`);
 });
 
 test('"정상"에서 사고 뒤에 이어 달리면 시간을 더하고, 브레이크를 안 밟고 박으며 가는 쪽이 빠르지 않다', () => {
