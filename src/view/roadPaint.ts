@@ -153,9 +153,10 @@ export function sheeting() {
     g.fillStyle = '#ecb713'; g.fillRect(0, 0, 256, 256);
     g.beginPath(); g.moveTo(128, 3); g.lineTo(253, 253); g.lineTo(3, 253); g.closePath();
     g.strokeStyle = '#ce1719'; g.lineWidth = 39; g.stroke();
-    g.strokeStyle = '#101213'; g.lineWidth = 21;
-    g.beginPath(); g.moveTo(99, 211); g.lineTo(99, 167); g.quadraticCurveTo(99, 143, 122, 143); g.lineTo(145, 143); g.stroke();
-    g.fillStyle = '#101213'; g.beginPath(); g.moveTo(133, 112); g.lineTo(176, 143); g.lineTo(133, 174); g.fill();
+    // 달리면 옆으로 번져서, 진짜 표지보다 조금 굵어야 읽혀요.
+    g.strokeStyle = '#101213'; g.lineWidth = 30;
+    g.beginPath(); g.moveTo(98, 216); g.lineTo(98, 176); g.quadraticCurveTo(98, 148, 124, 148); g.lineTo(140, 148); g.stroke();
+    g.fillStyle = '#101213'; g.beginPath(); g.moveTo(132, 104); g.lineTo(186, 148); g.lineTo(132, 192); g.fill();
     g.restore();
     const lens = g.createRadialGradient(632, 121, 28, 640, 128, 120);
     lens.addColorStop(0, '#ffffff'); lens.addColorStop(0.82, '#d3d6d9'); lens.addColorStop(0.93, '#7f817d'); lens.addColorStop(1, '#d4d4d4');

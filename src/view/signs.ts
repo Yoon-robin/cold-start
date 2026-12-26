@@ -85,9 +85,10 @@ export function cornerSign(parts: Parts, p: Sample, psi: number, side: Side, war
     soft.vertex(a, steel); soft.vertex(b, steel); soft.vertex(c, steel); soft.triangle(i, i + 1, i + 2);
     for (const [u, v] of [[a, b], [b, c], [c, a]]) soft.rod(u, v, 0.018, steel, 5);
     const k = sign.size;
-    sign.vertex(f(-0.551, -0.472), 0xffffff, 0.375 - side * 0.122, 0.506);
-    sign.vertex(f(0.551, -0.472), 0xffffff, 0.375 + side * 0.122, 0.506);
-    sign.vertex(f(0, 0.501), 0xffffff, 0.375, 0.993);
+    // 전조등을 다 되비추면 노랑과 빨강이 한데 타서 불꽃처럼 보여요.
+    sign.vertex(f(-0.551, -0.472), 0xb4b4b4, 0.375 - side * 0.122, 0.506);
+    sign.vertex(f(0.551, -0.472), 0xb4b4b4, 0.375 + side * 0.122, 0.506);
+    sign.vertex(f(0, 0.501), 0xb4b4b4, 0.375, 0.993);
     sign.triangle(k, k + 1, k + 2);
     mound(soft, f, 0.075, -0.463, 0.012, 0.395, 0.036, 0.048);
   } else {

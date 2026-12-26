@@ -31,7 +31,8 @@ function charm(parent: THREE.Group, m: Finishes) {
 }
 
 export function mirrors(body: THREE.Group, moving: THREE.Group, m: Finishes, rear: THREE.Texture) {
-  const reflection = new THREE.MeshBasicMaterial({ map: rear, color: new THREE.Color(1.29, 1.56, 1.7) });
+  // 거울은 받은 빛을 조금 잃어요. 1을 넘기면 캄캄한 길에서 거울만 대낮처럼 떠요.
+  const reflection = new THREE.MeshBasicMaterial({ map: rear, color: new THREE.Color(0.79, 0.84, 0.86) });
   const mirror = group(body, -30, 1292, -420, 0.102, -0.355);
   part(mirror, m.trim, shell(255, 72, 16, [[17, -36], [10, -34], [5, -30], [1, -21], [0, -14], [0, 0], [1, 3], [3, 5], [6, 5], [8, 3], [8, -3]], 6), 0x29292b);
   part(mirror, m.rubber, pad(238, 63, 23, 12, 5).translate(0, 0, -15), 0x17171a);

@@ -64,7 +64,7 @@ export class World {
   readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.06, 700);
   private readonly rearCamera = new THREE.PerspectiveCamera(17, 4.2, 0.5, 200);
-  private readonly rearTarget = new THREE.WebGLRenderTarget(420, 100, { type: THREE.HalfFloatType });
+  private readonly rearTarget = new THREE.WebGLRenderTarget(420, 100, { type: THREE.HalfFloatType, samples: 4 });
   private readonly post: Post;
   private readonly cabin: Cabin;
   private readonly body = new THREE.Group();
