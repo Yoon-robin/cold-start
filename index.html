@@ -22,6 +22,7 @@
       <div id="far"></div>
       <div class="track"><i id="bar"></i></div>
       <div id="lead" hidden></div>
+      <div id="rank" hidden><b></b><small></small><i aria-hidden="true"></i><span><bdi></bdi><strong></strong></span></div>
       <div id="delta" hidden><b></b><span></span></div>
     </div>
     <div class="notes">
@@ -33,6 +34,7 @@
       <b id="kmh">0</b><div class="unit"><b id="gear">1</b><span>km/h</span></div>
       <span id="slide" hidden><b></b><i></i><small></small></span>
     </div>
+    <p id="count" role="timer" aria-label="출발까지" hidden></p>
     <p id="hint" role="status" hidden></p>
     <p id="recording" hidden>녹화 중</p>
     <button id="pauseButton" aria-label="일시정지"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg></button>
@@ -53,16 +55,17 @@
       <nav id="week" aria-label="지난 7일의 길" hidden></nav>
       <button class="way choice" data-mode="sprint"><span class="to">정상</span><span class="pips" id="pips" hidden></span><span class="km">3 km</span><small id="bestSprint"></small></button>
       <button class="way choice" data-mode="endless"><span class="to">끝까지</span><small id="bestEndless"></small></button>
-      <button class="way slim choice" data-mode="free"><span class="to">그냥 달리기</span><small>시간도 눈보라도 없어요</small></button>
+      <button class="way choice" data-mode="free"><span class="to">그냥 달리기</span><small>시간도 눈보라도 없어요</small></button>
+      <button class="way choice" id="openParty" hidden><span class="to">친구와 달리기</span><small>최대 8명이 같은 길을 달려요</small></button>
       <nav class="under">
         <button id="today">오늘의 길</button><button id="another">다른 길</button><button id="share">길 링크 복사</button><button id="openSettings">설정</button>
       </nav>
       <p class="keys">
-        <span><kbd>W</kbd><kbd>S</kbd> 가속·브레이크</span> <span><kbd>A</kbd><kbd>D</kbd> 핸들</span>
+        <span><kbd>W</kbd><kbd>S</kbd> 가속 / 브레이크</span> <span><kbd>A</kbd><kbd>D</kbd> 핸들</span>
         <span><kbd>C</kbd> 시점</span> <span><kbd>M</kbd> 소리</span> <span><kbd>Esc</kbd> 멈춤</span> <span><kbd>R</kbd> 처음부터</span>
       </p>
       <p class="keys forPad">
-        <span><kbd>RT</kbd><kbd>LT</kbd> 가속·브레이크</span> <span><kbd>왼쪽 스틱</kbd> 핸들</span>
+        <span><kbd>RT</kbd><kbd>LT</kbd> 가속 / 브레이크</span> <span><kbd>왼쪽 스틱</kbd> 핸들</span>
         <span><kbd>Y</kbd> 시점</span> <span><kbd>Start</kbd> 멈춤</span> <span><kbd>X</kbd> 처음부터</span>
       </p>
     </div>
@@ -80,6 +83,32 @@
       <figure id="bends" hidden><small></small><svg viewBox="0 0 460 96" aria-hidden="true"></svg><figcaption></figcaption></figure>
     </div>
     <div class="row"><button id="again" class="go"><span>다시 달리기</span> <kbd class="forKeys">R</kbd><kbd class="forPad">X</kbd></button><button id="carryOn" hidden></button><button id="practise" hidden></button><button id="leave">메뉴로</button><button id="send" hidden>기록 보내기</button></div>
+  </section>
+
+  <section id="party" class="panel" hidden aria-labelledby="partyTitle">
+    <header>
+      <div class="route" hidden><small>지방도</small><b id="partyRoad"></b></div>
+      <h2 id="partyTitle"></h2>
+      <p id="partyWhy" role="status"></p>
+    </header>
+    <form id="enter">
+      <label>이름<input id="name" type="text" maxlength="10" autocomplete="nickname" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="손님"></label>
+      <button class="go"></button>
+    </form>
+    <div id="room" hidden>
+      <svg hidden><symbol id="saloon" viewBox="0 0 96 32">
+          <path fill="currentColor" stroke="#ffffff80" d="M2 24V14L5 12 26 9 42 1H68L80 9 93 10 94 24 87 26H8Z"/>
+          <path fill="#101927" d="M31 10 43 3H54V10ZM57 3H67L75 10H57Z"/>
+          <path stroke="#fff7" d="M4 14 91 12M43 2H68"/>
+          <path stroke="#080f1abb" stroke-width="2" d="M2 21 94 20"/>
+          <path stroke="#ffecc6" stroke-width="4" d="M2 16H9"/><path stroke="#ef4933" stroke-width="4" d="M87 15H94"/>
+          <g fill="#aeb6bc" stroke="#070d17" stroke-width="4"><circle cx="20" cy="24" r="6"/><circle cx="76" cy="24" r="6"/></g>
+      </symbol></svg>
+      <template id="sedan"><svg viewBox="0 0 96 32" aria-hidden="true"><use href="#saloon"/></svg></template>
+      <ol id="members"></ol>
+      <div class="row"><button id="go" class="go"></button><button id="invite">링크 보내기</button><button id="otherRoad">다른 길</button></div>
+    </div>
+    <button id="leaveRoom"></button>
   </section>
 
   <dialog id="pause" aria-labelledby="pauseTitle">

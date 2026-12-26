@@ -87,6 +87,8 @@ export class Input {
       const isControl = e.target instanceof HTMLInputElement;
       // 설정 칸에서도 ↑↓는 칸을 옮겨요. 브라우저에 맡기면 화질 같은 값이 말없이 바뀌어요. 값은 ←→로 바꿔요.
       const isMove = e.code === 'ArrowUp' || e.code === 'ArrowDown';
+      // 이름을 적는 동안에는 글자가 게임의 키로 먹히지 않게 해요.
+      if (isControl && !isMove && (e.target as HTMLInputElement).type === 'text') return;
       if (KEYS[e.code]) {
         if (isControl && !isMove) return;
         if (!e.repeat) this.spent.delete(e.code);

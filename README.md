@@ -11,6 +11,7 @@ npm install
 npm run dev      # http://localhost:5183
 npm run build    # dist/index.html 하나로 묶여요. 더블클릭해도 열려요.
 npm test
+npm run party    # 같이 달리는 방의 서버(5186). 개발 서버의 게임이 여기에 이어져요.
 ```
 
 ## 조작
@@ -53,16 +54,28 @@ npm test
 
 페이스노트 숫자는 1이 가장 급하고 6이 가장 완만해요. 표지판의 속도는 그 굽이의 권장 속도이고, 표지판이 빨개지면 지금 브레이크를 밟아야 해요.
 
+"친구와 달리기"에서 방을 만들고 링크(`#room-ABCDE`)를 보내면 여덟 명까지 모여 같은 길을 달려요. 방장이 길을 고르고 출발시켜요. 차끼리는 부딪히지 않고, 겹치면 옅어져요. 먼저 정상에 닿은 사람이 이겨요. 부딪히면 시간을 더하는 대신 5초 뒤에 그 자리의 길 위에서 이어 가고, 창을 열어 둬도 판은 멈추지 않아요. 한 번도 안 부딪히고 닿으면 내 기록으로도 남아요. 첫 사람이 닿고 90초가 지나면 판이 끝나요.
+
+방에는 적은 이름, 달리는 자리와 시간만 오가고, 서버는 아무것도 저장하지 않아요. 모두 나가면 방도 없어져요.
+
 녹화한 영상과 고른 음악은 이 기기 안에만 있어요. 어디로도 보내지 않아요.
 
 ## 구조
 
 - `src/sim` — 길, 숲, 차, 주행 판정. 화면을 모르는 순수 계산이라 `node`로 시험해요.
 - `src/view` — three.js 화면. 주행 상태를 읽기만 해요.
+- `src/net` — 같이 달리는 방: 주고받는 말(`protocol.ts`, 서버와 함께 써요), 연결(`party.ts`), 늦게 온 자리로 지금 자리를 셈하기(`follow.ts`).
+- `server` — 방을 맡고 게임 파일도 보여 주는 서버. Node만 있으면 되고 npm 꾸러미는 안 써요.
 - `src/audio` — 엔진 합성(AudioWorklet), 효과음, 내 음악, 코드라이버 목소리(운영체제의 한국어 음성, 처음에는 꺼져 있어요).
 - `src/ui` — 메뉴, 주행 표시, 길 지도, 녹화, 입력, 기록과 설정(localStorage). 제목과 숫자의 글자체(`cold-start.ttf`)는 직접 그린 거예요. `tools/font.mjs`를 고치고 `node tools/font.mjs`로 다시 만들어요.
 
 `main`에 올리면 GitHub Actions가 시험하고 묶어서 GitHub Pages에 배포해요(`.github/workflows/deploy.yml`).
+
+같이 달리기는 방 서버의 주소를 알려 주고 묶어야 나와요: `VITE_PARTY=wss://서버/party npm run build`. 서버가 게임도 보여 줄 때는 `VITE_PARTY=./party`로 묶고 `PAGE=dist/index.html ORIGINS=https://게임주소 node server/main.ts`로 켜요. Cloudflare 터널 뒤에서는 `PROXIED=1`을 더해요. `ORIGINS`에 없는 사이트는 방을 못 써요.
+
+`bash tools/ship.sh 서버이름`은 이렇게 묶은 게임과 방 서버를 내 서버에 올려요.
+
+`node tools/party.mjs`는 브라우저 둘을 한 방에 넣어 같이 달려 봐요.
 
 개선 기록과 재는 법은 [docs/IMPROVEMENT_LOG.md](docs/IMPROVEMENT_LOG.md)에 있어요.
 

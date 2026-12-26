@@ -10,6 +10,8 @@ import { BARE_REACH, shadedReach } from './haze.ts';
 import { Own } from './own.ts';
 import { Post } from './post.ts';
 import { knock, settle, sway, type Body, type Lean } from './ride.ts';
+import { Friends, type Crew } from './friends.ts';
+import { buildParts } from './other.ts';
 import { Rival } from './rival.ts';
 import { Flares } from './flares.ts';
 import { Summit } from './summit.ts';
@@ -81,7 +83,9 @@ export class World {
   /** 미끄러질 때 앞바퀴가 던지는 눈. 짧고 많아서, 같이 담으면 오래 떠 있는 눈가루를 밀어내요. */
   private readonly spray: Burst;
   private readonly front: Stormfront;
-  private readonly rival = new Rival();
+  private readonly parts = buildParts();
+  private readonly rival = new Rival(this.parts);
+  private readonly friends = new Friends(this.parts, this.rival.beam);
   private readonly own = new Own();
   private readonly flares = new Flares();
   private readonly summit = new Summit();
@@ -164,7 +168,7 @@ export class World {
     this.terrain = new Terrain(this.preset.land);
     this.roadside = new Roadside(this.preset.ahead);
     this.trees = new Trees(this.preset.trees);
-    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.rival.beam, this.rival.beam.target, this.summit.group, this.flares.group, this.wreck.group, this.sky.mesh);
+    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.flares.group, this.wreck.group, this.sky.mesh);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples);
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
@@ -175,6 +179,7 @@ export class World {
     this.renderer.setRenderTarget(this.rearTarget);
     this.renderer.compile(this.roadside.buildSamples(), this.camera, this.scene);
     this.renderer.compile(this.rival.group, this.camera, this.scene);
+    this.renderer.compile(this.friends.tags, this.camera, this.scene);
     this.renderer.compile(this.own.group, this.camera, this.scene);
     this.renderer.compile(this.flares.group, this.camera, this.scene);
     this.renderer.compile(this.summit.group, this.camera, this.scene);
@@ -186,12 +191,13 @@ export class World {
     this.renderer.setRenderTarget(null);
   }
 
-  /** 새 주행을 보여 줘요. 길이 바뀌었을 때만 풍경을 비우고 다시 채워요. trace는 함께 달릴 차의 자취이고, isGuide면 그 차가 앞에서 길을 보여 줘요. farthest(m)에는 지난번에 묻힌 내 차가 서 있어요. */
-  show(drive: Drive, { trace = [], isGuide = false, farthest = 0 }: { trace?: readonly number[]; isGuide?: boolean; farthest?: number } = {}): void {
+  /** 새 주행을 보여 줘요. 길이 바뀌었을 때만 풍경을 비우고 다시 채워요. trace는 함께 달릴 차의 자취이고, isGuide면 그 차가 앞에서 길을 보여 줘요. farthest(m)에는 지난번에 묻힌 내 차가 서 있어요. crew는 같은 방에서 함께 달리는 친구들이에요. */
+  show(drive: Drive, { trace = [], isGuide = false, farthest = 0, crew = null }: { trace?: readonly number[]; isGuide?: boolean; farthest?: number; crew?: Crew | null } = {}): void {
     this.replay = this.stand = null;
     this.isOutside = false;
     this.wreck.place(drive.road, farthest);
     this.rival.follow(trace, isGuide);
+    this.friends.follow(crew);
     const isSameRoad = this.drive?.course === drive.course;
     if (!isSameRoad || this.drive.mode !== drive.mode) this.roadside.reset(drive.road, drive.mode);
     this.drive = drive;
@@ -213,6 +219,11 @@ export class World {
     this.stand = new Stand(sees(-1) || !sees(1) ? -1 : 1, isStill);
     this.isOutside = true;
   }
+
+  /** 길가에 세운 내 차 앞에 방의 친구들을 세워요. */
+  gather(crew: Crew | null): void { this.friends.follow(crew); }
+  /** 밖에서 본 내 차의 색. null이면 본래 색이에요. */
+  paint(hue: number | null): void { this.own.paint(hue); }
 
   /** 밖에서 보던 차에 타요. 새 주행을 이어서 보여 주고, 카메라가 문을 지나 운전석에 앉아요. */
   board(drive: Drive, company?: Parameters<World['show']>[1]): void {
@@ -349,6 +360,8 @@ export class World {
     if (this.replay) this.film(); else this.moveCamera(dt, speed);
     if (this.stand) this.moveStand(this.stand, dt);
     this.rival.update(dt, drive, this.burst, this.preset.burst / 1200);
+    // 다시 보는 장면은 지난 때라서, 지금 달리는 친구들과 맞지 않아요.
+    this.friends.update(dt, drive, this.burst, this.preset.burst / 1200, this.replay !== null);
 
     this.buried = drive.isBuried ? Math.min(1, this.buried + dt * 1.6) : 0;
     this.blow += ((this.stand && !this.stand.isBoarding ? this.bluster : 0) - this.blow) * Math.min(1, dt * 2.6);
@@ -603,12 +616,12 @@ export class World {
   }
 
   private renderRear(): void {
-    this.cabin.group.visible = this.snowfall.mesh.visible = this.rival.beam.visible = false;
+    this.cabin.group.visible = this.snowfall.mesh.visible = this.rival.beam.visible = this.friends.tags.visible = false;
     this.tail.visible = true;
     this.renderer.setRenderTarget(this.rearTarget);
     this.renderer.render(this.scene, this.rearCamera);
     this.renderer.setRenderTarget(null);
-    this.cabin.group.visible = this.snowfall.mesh.visible = this.rival.beam.visible = true;
+    this.cabin.group.visible = this.snowfall.mesh.visible = this.rival.beam.visible = this.friends.tags.visible = true;
     this.tail.visible = false;
     this.renderer.shadowMap.needsUpdate = false;
   }

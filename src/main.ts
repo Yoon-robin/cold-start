@@ -10,14 +10,17 @@ import { callCorner, Caller, isCornerOf, nameCorner, paceOf, wasTooFast, type Co
 import { Tape } from './sim/tape.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
 import { describeGap, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, nameTarget } from './ui/hud.ts';
+import { PAINTS } from './net/paints.ts';
+import { Lobby } from './ui/lobby.ts';
 import { bindTaps, holdGas, Input, type Action } from './ui/input.ts';
-import { buildLink, parseLink } from './ui/link.ts';
+import { buildLink, parseLink, parseRoomLink } from './ui/link.ts';
 import { drawMap } from './ui/map.ts';
 import { Recorder } from './ui/recorder.ts';
 import { Rumble, STILL } from './ui/rumble.ts';
 import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveResult, saveSettings, saveSlide } from './ui/store.ts';
 import { dayCode, listDays } from './ui/week.ts';
 import type { Room } from './view/shots.ts';
+import type { Crew } from './view/friends.ts';
 import { SHUT } from './view/stand.ts';
 import { World } from './view/world.ts';
 
@@ -27,7 +30,8 @@ const CAUSE: Record<Cause, string> = { tree: '나무를 들이받았어요', lam
 
 const readLink = () => parseLink(location.hash) ?? { code: dayCode(new Date()), time: undefined };
 
-type Screen = 'menu' | 'driving' | 'paused' | 'result';
+/** party는 친구와 모이는 방이에요. */
+type Screen = 'menu' | 'driving' | 'paused' | 'result' | 'party';
 
 const settings = loadSettings();
 const voice = new Voice();
@@ -70,8 +74,8 @@ let isFirst = true;
 function show(next: Screen): void {
   screen = next;
   get('menu').hidden = next !== 'menu';
-  get('result').hidden = next !== 'result';
-  if (next === 'result') resultAt = performance.now();
+  for (const panel of ['result', 'party'] as const) get(panel).hidden = next !== panel;
+  if (next === 'result' || next === 'party') resultAt = performance.now();
   hud.isVisible = next === 'driving' || next === 'paused';
   document.documentElement.classList.toggle('driving', next === 'driving');
   document.querySelector('.flying')?.remove();
@@ -228,7 +232,7 @@ function findRoom(): Room {
     const title = document.querySelector('h1')!.getBoundingClientRect(), list = document.querySelector('.choose')!.getBoundingClientRect(), x = list.right / innerWidth, y = title.bottom / innerHeight;
     return x < 0.75 ? { x, y: 0, w: 1 - x, h: 1 } : { x: 0, y, w: 1, h: Math.max(0.12, list.top / innerHeight - y) };
   }
-  const { left, right, top } = get('result').getBoundingClientRect(), x = right / innerWidth;
+  const { left, right, top } = get(screen === 'party' ? 'party' : 'result').getBoundingClientRect(), x = right / innerWidth;
   return [{ x: 0, y: 0, w: left / innerWidth, h: 1 }, { x, y: 0, w: 1 - x, h: 1 }, { x: 0, y: 0, w: 1, h: top / innerHeight }].reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
 }
 
@@ -305,6 +309,100 @@ function practise(): void {
   start('free', corner);
 }
 
+/** 같이 달리다 부딪히면 이만큼(초) 뒤에 길 위에서 이어 가요. 먼저 닿은 사람이 이기게, 시간을 더하는 대신 정말로 서 있어요. */
+const STUCK = 5;
+/** 시계가 이만큼(초) 어긋나면 맞춰요. 화면이 느리거나 다른 앱을 보고 온 동안에도 판은 흘러가요. */
+const LATE = 0.1;
+
+/** 방에 모여 내 차 앞에 선 친구들 */
+let crowd: Crew | null = null;
+const lobby = new Lobby({
+  onRoad(next) {
+    const isHere = screen === 'party';
+    if (isHere && next === course.code) return;
+    setRoad(next);
+    if (isHere) parkBehind('party');
+  },
+  onGather(crew, you) {
+    crowd = crew;
+    world.paint(PAINTS[you]);
+    if (screen === 'party') world.gather(crew);
+  },
+  onGo: startRace,
+  onOver() { toast('시간이 다 돼서 판이 끝났어요'); showParty(); },
+  onLeave() { setCode(code); },
+  onCut() {
+    if (screen === 'driving' || screen === 'paused') { setAddress(code); toast('방과 연결이 끊겨서 혼자 이어 달려요'); return; }
+    setCode(code);
+    toast('방과 연결이 끊겼어요');
+  },
+  toast: (text) => toast(text),
+});
+
+/** 친구와 모이는 방을 열어요. room은 링크로 받은 방이에요. */
+function openParty(room: string | null): void {
+  parkBehind('party');
+  lobby.open(room, code);
+  world.room = findRoom();
+}
+
+/** 달린 다음 다시 방으로 가요. 뒤에서는 마지막 몇 초를 다시 보여 줘요. */
+function showParty(): void {
+  dissolve();
+  show('party');
+  world.room = findRoom();
+  if (!isStill()) world.play(tape);
+}
+
+function startRace(slot: number, crew: Crew): void {
+  void startAudio();
+  const isBoarding = screen === 'party' && !isStill();
+  if (!isBoarding) dissolve();
+  drive = Drive.lineUp(course, slot);
+  drive.ignite();
+  caller = new Caller();
+  resultDelay = 0;
+  hud.reset();
+  applySettings();
+  target = undefined;
+  tape = new Tape();
+  if (isBoarding) { world.board(drive, { crew }); sound?.board(SHUT); } else world.show(drive, { crew });
+  document.documentElement.classList.toggle('boarding', isBoarding);
+  show('driving');
+}
+
+/** 같이 달리는 한 순간. 창을 열어 둬도 판은 멈추지 않고 내 차만 힘없이 굴러가요. */
+function advanceRace(controls: Controls, dt: number): void {
+  const { clock } = lobby, isOver = drive.outcome?.kind === 'finish';
+  if (clock >= 0) {
+    drive.started = true;
+    if (!drive.outcome && clock - drive.time > LATE) drive.pass(clock - drive.time);
+  }
+  drive.step(clock < 0 ? COAST : settings.hasAutoGas ? holdGas(controls, true) : controls, dt);
+  tape.record(drive, dt);
+  for (const impact of drive.impacts) { world.hit(impact); sound?.hit(impact, drive.car); }
+  lobby.report(drive);
+  if (!drive.outcome) {
+    const line = clock >= 0 ? caller.next(drive.road, drive.spot.s, drive.speed) : null;
+    if (line) voice.say(line);
+    return;
+  }
+  if (resultDelay === 0) {
+    voice.stop();
+    if (drive.outcome.kind === 'finish') { lobby.arrive(drive.time); sound?.notch(); }
+    // 이어 달린 판은 혼자 달릴 때보다 덜 잃어서 기록으로 치지 않아요.
+    if (!drive.rescues) { saveOutcome(); if (isBest) toast('이 길에서 내 새 기록이에요'); } else saveSlide(course.code, drive.longestSlide);
+  }
+  resultDelay += dt;
+  if (isOver) { if (resultDelay > 2.6 && screen !== 'party') showParty(); }
+  else if (resultDelay > STUCK) {
+    dissolve();
+    drive.recover(0);
+    resultDelay = 0;
+    world.settle();
+  }
+}
+
 function restart(): void {
   if (drive.practice) return drive.outcome?.kind === 'finish' ? start(crashed!.mode) : practise();
   if (drive.mode === 'free' && drive.distance > 0) recover();
@@ -316,24 +414,38 @@ function openMenu(): void {
   isFirst = false;
   keepDistance();
   if (recorder.isOn) void stopRecording();
-  best = loadBest(code);
-  if (course.code !== code) {
-    course = new Course(code);
-    goals = buildGoals(course.road);
-  }
+  setRoad(code);
+  if (!lobby.isIn) { crowd = null; world.paint(null); }
   friend = friendTime === undefined ? null : buildMatch(course.road, friendTime);
+  parkBehind('menu');
+  paintMenu();
+  world.room = findRoom();
+}
+
+function setRoad(next: number): void {
+  code = next;
+  best = loadBest(code);
+  if (course.code === code) return;
+  course = new Course(code);
+  goals = buildGoals(course.road);
+}
+
+/** 화면 뒤에 이 길의 길가에 세운 차를 보여 줘요. */
+function parkBehind(next: 'menu' | 'party'): void {
   drive = new Drive(drive.mode, course);
   applySettings();
   world.park(drive, isStill());
-  paintMenu();
-  show('menu');
+  if (next === 'party') world.gather(crowd);
+  show(next);
   world.room = findRoom();
 }
+
+const setAddress = (next: number) => history.replaceState(null, '', next === dayCode(new Date()) ? location.pathname + location.search : `#${next}`);
 
 function setCode(next: number): void {
   code = next;
   friendTime = undefined;
-  history.replaceState(null, '', next === dayCode(new Date()) ? location.pathname + location.search : `#${next}`);
+  setAddress(next);
   openMenu();
 }
 
@@ -341,6 +453,8 @@ function openPause(): void {
   get('pauseTitle').textContent = screen === 'menu' ? '설정' : '잠깐 멈춤';
   get('pauseRow').hidden = screen === 'menu';
   get('restart').textContent = drive.practice ? '다시' : drive.mode === 'free' ? '길로 돌아가기' : '처음부터';
+  get('restart').hidden = lobby.isRacing;
+  get('quit').textContent = lobby.isIn ? '방 나가기' : '메뉴로';
   get('closeSettings').hidden = screen !== 'menu';
   if (screen === 'driving') show('paused');
   get('voiceNote').textContent = voice.isAvailable ? '굽이를 미리 불러 줘요. 기기에 든 기계 목소리라 어색할 수 있어요' : '이 기기에 한국어 목소리가 없어 표지판으로만 알려 줘요';
@@ -414,7 +528,7 @@ async function openSongs(files: Iterable<File>): Promise<void> {
 
 /** 화면이 안 보이거나 키가 듣지 않게 되면 차가 혼자 달리지 않게 멈춰요. */
 function interrupt(): void {
-  if (screen === 'driving' && drive.started) openPause();
+  if (screen === 'driving' && drive.started && !lobby.isRacing) openPause();
 }
 
 /** 결과 창이 뜨기 전에 다시 시작하거나 닫아도 남도록, 끝난 순간 저장해요. */
@@ -602,6 +716,7 @@ function toast(text: string): void {
 /** "끝까지"를 오래 달린 판은 옆 키를 잘못 눌러 잃지 않게 한 번 더 물어요. */
 let askedAt = -Infinity;
 function canRestart(): boolean {
+  if (lobby.isRacing) return false;
   if (screen !== 'driving' || drive.mode !== 'endless' || drive.outcome || drive.distance < 500) return true;
   const now = performance.now();
   if (now - askedAt < 2600) return true;
@@ -612,8 +727,8 @@ function canRestart(): boolean {
 
 /** 지금 화면에서 고를 수 있는 것들 */
 function choices(): (HTMLButtonElement | HTMLInputElement)[] {
-  const box = pauseBox.open ? pauseBox : screen === 'menu' || screen === 'result' ? get(screen) : null;
-  return box ? [...box.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')].filter((c) => !(c.type === 'radio' && !(c as HTMLInputElement).checked) && c.tabIndex >= 0 && c.checkVisibility({ visibilityProperty: true })) : [];
+  const box = pauseBox.open ? pauseBox : screen === 'menu' || screen === 'result' || screen === 'party' ? get(screen) : null;
+  return box ? [...box.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')].filter((c) => !c.disabled && !(c.type === 'radio' && !(c as HTMLInputElement).checked) && c.tabIndex >= 0 && c.checkVisibility({ visibilityProperty: true })) : [];
 }
 
 function moveFocus(step: 1 | -1): boolean {
@@ -661,10 +776,12 @@ function act(action: Action): boolean {
     const chosen = choices().find((c) => c === document.activeElement);
     // 고른 칸에 서 있으니, 누르면 나머지 하나로 바꿔요.
     if (chosen?.type === 'radio') adjust(1);
+    else if (chosen?.type === 'text') chosen.form!.requestSubmit();
     else if (chosen) chosen.click();
     else if (pauseBox.open) closePause();
     else if (screen === 'menu') start('sprint');
     else if (screen === 'result') get('result').querySelector<HTMLElement>('.go')!.click();
+    else if (screen === 'party') choices().find((c) => c.classList.contains('go'))?.click();
     else return false;
   } else if (action === 'view' && screen === 'driving') {
     settings.view = settings.view === 'cabin' ? 'hood' : 'cabin';
@@ -702,7 +819,10 @@ function bind(): void {
   addEventListener('click', (e) => { if ((e.target as Element).closest('button, input:not([type=range])')) sound?.click(); });
   form.addEventListener('input', (e) => { if ((e.target as HTMLInputElement).type === 'range') sound?.notch(0, 0.6); });
   world.glance = input.glance;
-  for (const way of document.querySelectorAll<HTMLElement>('.way')) way.onclick = () => start(way.dataset.mode as Mode);
+  for (const way of document.querySelectorAll<HTMLElement>('.way[data-mode]')) way.onclick = () => start(way.dataset.mode as Mode);
+  get('openParty').hidden = !lobby.canPlay;
+  get('openParty').onclick = () => openParty(null);
+  bindTaps(get('party'), () => resultAt);
   get('today').onclick = () => setCode(dayCode(new Date()));
   get('another').onclick = () => setCode(1000 + Math.floor(Math.random() * 8999));
   if (isFile) get('share').textContent = '길 번호 복사';
@@ -720,7 +840,8 @@ function bind(): void {
   get('restart').onclick = get('again').onclick = restart;
   get('practise').onclick = practise;
   get('carryOn').onclick = carryOn;
-  get('quit').onclick = get('leave').onclick = openMenu;
+  get('quit').onclick = () => { if (lobby.isIn) lobby.leave(); else openMenu(); };
+  get('leave').onclick = openMenu;
 
   get('record').hidden = !Recorder.type;
   get('record').onclick = () => void toggleRecording();
@@ -777,7 +898,7 @@ function bind(): void {
   }
 
   new ResizeObserver(() => { isResized = true; }).observe(get('stage'));
-  addEventListener('hashchange', () => { ({ code, time: friendTime } = readLink()); openMenu(); });
+  addEventListener('hashchange', openLink);
   // 출발하기 전에 떠났다 오면 소리를 깨우지 않아요.
   let hadSound = false;
   document.addEventListener('visibilitychange', () => {
@@ -801,9 +922,29 @@ function bind(): void {
   addEventListener('beforeunload', (e) => { if (recorder.isOn) e.preventDefault(); });
 }
 
+/** 마지막으로 소리 낸 출발까지의 초 */
+let countdown = 0;
+
+/** 주소가 가리키는 길이나 방을 열어요. */
+function openLink(): void {
+  const room = lobby.canPlay ? parseRoomLink(location.hash) : null;
+  ({ code, time: friendTime } = readLink());
+  lobby.quit();
+  openMenu();
+  if (room) openParty(room);
+}
+
+/** 화면이 멈춰 있는지. 같이 달리는 판은 혼자 멈출 수 없어요. */
+const isHeld = () => screen === 'paused' && !lobby.isRacing;
+
 function advance(dt: number): void {
   const controls = input.read();
-  if (screen === 'driving') {
+  if (lobby.isRacing) {
+    const wait = Math.ceil(-lobby.clock);
+    if (wait !== countdown) { countdown = wait; if (wait >= 0 && wait < 4) sound?.notch(0, wait ? 0.6 : 1); }
+    advanceRace(screen === 'driving' ? controls : COAST, dt);
+    hud.update(drive, best, undefined, undefined, dt, lobby.stand(drive));
+  } else if (screen === 'driving') {
     drive.step(settings.hasAutoGas ? holdGas(controls, drive.started) : controls, dt);
     tape.record(drive, dt);
     for (const impact of drive.impacts) { world.hit(impact); sound?.hit(impact, drive.car); }
@@ -820,6 +961,7 @@ function advance(dt: number): void {
       if (resultDelay > (isArrival ? 2.6 : drive.outcome.kind === 'crash' ? 0.9 : 1.3)) {
         if (drive.practice && drive.outcome.kind === 'crash') practise();
         else if (drive.mode === 'free' && !drive.practice) recover();
+        else if (lobby.isIn) showParty();
         else finish();
       }
     }
@@ -830,20 +972,20 @@ function advance(dt: number): void {
 function frame(dt: number): void {
   input.pollPad();
   // 크기를 바꾸면 캔버스가 지워지니 그리기 바로 전에 해요.
-  if (isResized) { isResized = false; isStale = true; world.resize(); if (screen === 'result' || screen === 'menu') world.room = findRoom(); }
-  if (screen !== 'paused') advance(dt);
+  if (isResized) { isResized = false; isStale = true; world.resize(); if (screen === 'result' || screen === 'menu' || screen === 'party') world.room = findRoom(); }
+  if (!isHeld()) advance(dt);
   // "끝까지"에 손을 올리면 쫓아올 눈보라가 메뉴에도 몰아쳐요.
   world.bluster = screen === 'menu' && !isStill() && document.querySelector('.way[data-mode=endless]:is(:hover, :focus-visible)') ? STORM : 0;
   input.rumble(settings.hasShake && screen === 'driving' ? rumble.update(drive, dt) : STILL, performance.now());
   // 장치가 멈춰 있으면 소리의 시계도 멈춰서, 바꾸라는 말이 한때에 쌓이기만 해요.
   if (audio?.state === 'running') {
     sound!.duck(voice.isSpeaking);
-    sound!.update(world.seen, screen === 'paused' ? null : world.ear);
+    sound!.update(world.seen, isHeld() ? null : world.ear);
   }
-  if (screen !== 'paused' || isStale) world.render(screen === 'paused' ? 0.0005 : dt);
+  if (!isHeld() || isStale) world.render(isHeld() ? 0.0005 : dt);
   isStale = false;
-  recorder.hold(screen === 'paused');
-  if (recorder.isOn && screen !== 'paused') recorder.draw(get<HTMLCanvasElement>('stage'), { code: course.code, score: drive.mode === 'sprint' ? formatTime(drive.time) : formatDistance(drive.distance), kmh: world.speed * 3.6 }, world.focus);
+  recorder.hold(isHeld());
+  if (recorder.isOn && !isHeld()) recorder.draw(get<HTMLCanvasElement>('stage'), { code: course.code, score: drive.mode === 'sprint' ? formatTime(drive.time) : formatDistance(drive.distance), kmh: world.speed * 3.6 }, world.focus);
 }
 
 function run(): void {
@@ -851,7 +993,7 @@ function run(): void {
   // 장치가 멈춘 동안 부르면, 다시 켜질 때 쌓인 소리가 한꺼번에 나요.
   world.onWipe = (stroke) => { if (audio?.state === 'running') sound?.wipe(stroke); };
   bind();
-  openMenu();
+  openLink();
   let last = performance.now();
   const loop = (now: number) => {
     frame(Math.min(0.05, Math.max(0.0005, (now - last) / 1000)));
@@ -877,6 +1019,6 @@ try { run(); } catch (error) {
 // 개발 서버에서만 여는 측정 도구
 if (import.meta.env.DEV) {
   const { createProbe } = await import('../test/probe.ts');
-  const game = { get drive() { return drive; }, get world() { return world; }, get sound() { return sound; }, start, frame, clearTape() { tape = new Tape(); } };
+  const game = { get drive() { return drive; }, get world() { return world; }, get sound() { return sound; }, input, start, frame, clearTape() { tape = new Tape(); } };
   Object.assign(window, { rally: Object.defineProperties(createProbe(game), Object.getOwnPropertyDescriptors(game)) });
 }

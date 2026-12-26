@@ -80,9 +80,9 @@ export function gazeAlong(road: Road, car: Car, s: number, half: number): number
 }
 
 /** 길의 s에서 제 차로에 바르게 선 차 */
-function createCarOn(road: Road, s: number): Car {
+function createCarOn(road: Road, s: number, lat = 1.1): Car {
   const p = road.at(s);
-  return createCar(p.x + Math.cos(p.psi) * 1.1, p.z + Math.sin(p.psi) * 1.1, p.psi);
+  return createCar(p.x + Math.cos(p.psi) * lat, p.z + Math.sin(p.psi) * lat, p.psi);
 }
 
 /**
@@ -108,9 +108,13 @@ const SCRAPE = { slow: 0.12, fade: 0.1 } as const;
 /** 기어갈 때 빙판을 무는 힘. 달릴 때는 0.3이에요. */
 const ICE_CRAWL = 0.4;
 
-/** 길 밖 눈에 파묻혀 이만큼(초) 서 있으면 혼자서는 못 나와요. 재 본 일곱 번 가운데 네 번은 앞뒤로 빼 봐도 25초 안에 못 나왔어요. */
 /** 눈길에서 브레이크를 끝까지 밟았을 때 줄어드는 빠르기(m/s²) */
 const HARD = 6;
+
+/** 여럿이 출발할 때 두 줄로 서는 간격(m)과 길 가운데에서 비킨 거리(m), 정상 휴게소에 닿아 줄지어 서는 간격(m) */
+const GRID = { long: 8, lat: 1.7, park: 6 } as const;
+
+/** 길 밖 눈에 파묻혀 이만큼(초) 서 있으면 혼자서는 못 나와요. 재 본 일곱 번 가운데 네 번은 앞뒤로 빼 봐도 25초 안에 못 나왔어요. */
 const SUNK = 4;
 
 /** 굽이를 연습할 때 굽이보다 이만큼(m) 앞에서 출발해, 이만큼(m) 지나서도 길 위에 있으면 돈 거예요. 앞이 짧으면 사고 난 속도까지 못 올려서 연습이 안 돼요. */
@@ -172,17 +176,24 @@ export class Drive {
   /** 이번 step에서 생긴 충돌 */
   readonly impacts: Impact[] = [];
 
-  constructor(mode: Mode, course: Course, from = 0, practice: Corner | null = null) {
+  /** 여럿이 달릴 때 앞에서부터 몇 번째로 서는지. 혼자면 0이에요. */
+  readonly slot: number;
+
+  constructor(mode: Mode, course: Course, from = 0, practice: Corner | null = null, slot = 0, lat?: number) {
     this.mode = mode;
     this.course = course;
     this.practice = practice;
-    this.car = createCarOn(this.road, from);
+    this.slot = slot;
+    this.car = createCarOn(this.road, from, lat);
     this.spot = this.road.locate(this.car.x, this.car.z, (from - START) / STEP);
     this.distance = Math.max(0, this.spot.s);
   }
 
   /** 기록과 상관없이 그 굽이 앞에서 출발해 그 굽이만 돌아요. */
   static practise(course: Course, corner: Corner): Drive { return new Drive('free', course, Math.max(0, corner.s - PRACTICE.runup), corner); }
+
+  /** 여럿이 두 줄로 서서 "정상"을 출발해요. 앞에서부터 slot번째 자리예요. */
+  static lineUp(course: Course, slot: number): Drive { return new Drive('sprint', course, -GRID.long * Math.floor(slot / 2), null, slot, slot % 2 ? -GRID.lat : GRID.lat); }
 
   get road(): Road { return this.course.road; }
   /** 추운 밤에 시동을 걸어요. 그동안에도 밟으면 바로 걸려서, 늦게 출발하지 않아요. */
@@ -251,7 +262,7 @@ export class Drive {
     this.road.extend(this.spot.s + 480, car.z - 300);
     const count = Math.max(1, Math.ceil(elapsed / SUBSTEP)), { yard } = this.road;
     // 정상 휴게소가 옆으로 비스듬히 보이는 자리에 서게 밟아요. 너무 빨리 들어왔으면 힘껏 밟고 조금 지나쳐서 서요.
-    const goal = outcome.kind === 'finish' && !this.practice && yard ? (yard.from + yard.to) / 2 - 9 : Infinity;
+    const goal = outcome.kind === 'finish' && !this.practice && yard ? (yard.from + yard.to) / 2 - 9 + this.slot * GRID.park : Infinity;
     for (let i = 0; i < count; i++) {
       const press = goal === Infinity ? 0.45 : clamp(car.vx ** 2 / (2 * Math.max(1, goal - this.spot.s)) / HARD, 0.15, 0.8);
       // 거의 섰을 때 세게 밟고 있으면 후진 기어가 들어가요.
@@ -262,12 +273,17 @@ export class Drive {
     }
   }
 
-  /** 온 거리는 그대로 두고, 차를 지금 자리의 길 위에 다시 세워요. "정상"에서는 시간을 더하고, 자취에는 그동안 그 자리에 서 있던 것으로 남겨요. */
-  recover(): void {
+  /** 차가 그 자리에 있는 동안 시계만 seconds만큼 보내요. 자취에도 서 있던 것으로 남아요. */
+  pass(seconds: number): void {
+    this.time += seconds;
+    while (this.time >= (this.trace.length / 3) * TRACE_STEP) addMark(this.trace, this.road, this.spot, this.car.psi);
+  }
+
+  /** 온 거리는 그대로 두고, 차를 지금 자리의 길 위에 다시 세워요. "정상"에서는 시간을 penalty(초)만큼 더해요. */
+  recover(penalty = PENALTY): void {
     if (this.mode === 'sprint') {
       this.rescues++;
-      this.time += PENALTY;
-      while (this.time >= (this.trace.length / 3) * TRACE_STEP) addMark(this.trace, this.road, this.spot, this.car.psi);
+      this.pass(penalty);
     }
     Object.assign(this.car, createCarOn(this.road, Math.max(0, this.spot.s)));
     this.spot = this.road.locate(this.car.x, this.car.z, this.spot.index);

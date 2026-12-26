@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
 import type { Drive } from '../sim/drive.ts';
 import { hash, lerp } from '../sim/random.ts';
-import { buildHeadlamps, buildShade, buildOwnShell, buildTails, buildWheel, dent, MOST_ROLL, poseWheel } from './sedan.ts';
+import { buildHeadlamps, buildShade, buildOwnShell, buildTails, buildWheel, dent, MOST_ROLL, poseWheel, repaint } from './sedan.ts';
 
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
 const DUSK = 0.3;
@@ -211,7 +211,8 @@ export class Own {
   private readonly shade = createShade();
   private readonly wheels: readonly THREE.Mesh[];
   /** 부딪히면 찌그러지는 것과 멀쩡할 때의 모양 */
-  private readonly front: { mesh: THREE.Mesh; whole: THREE.BufferGeometry }[];
+  private readonly front: { mesh: THREE.Mesh; whole: THREE.BufferGeometry; readonly bare: THREE.BufferGeometry }[];
+  private hue: number | null = null;
   private roll = 0;
   /** 둘레에서 차에 고르게 닿는 빛 */
   private readonly air = { value: new THREE.Color() };
@@ -232,9 +233,17 @@ export class Own {
     this.wheels = Array.from({ length: 4 }, () => new THREE.Mesh(wheel, shell));
     for (const each of this.wheels) each.matrixAutoUpdate = false;
     this.shade.matrixAutoUpdate = false;
-    this.front = [new THREE.Mesh(body, shell), new THREE.Mesh(cabin, frame), windows, new THREE.Mesh(buildHeadlamps(), this.white)].map((mesh) => ({ mesh, whole: mesh.geometry }));
+    this.front = [new THREE.Mesh(body, shell), new THREE.Mesh(cabin, frame), windows, new THREE.Mesh(buildHeadlamps(), this.white)].map((mesh) => ({ mesh, whole: mesh.geometry, bare: mesh.geometry }));
     this.group.add(...this.front.map(({ mesh }) => mesh), new THREE.Mesh(buildTails(), this.red), this.shade, ...this.wheels);
     this.group.visible = false;
+  }
+
+  /** 차체의 칠을 바꿔요. null이면 본래 색이에요. */
+  paint(hue: number | null): void {
+    if (hue === this.hue) return;
+    this.hue = hue;
+    this.crumple(0, 0);
+    for (const part of this.front.slice(0, 2)) part.mesh.geometry = part.whole = hue === null ? part.bare : repaint(part.bare, hue);
   }
 
   /** 정면으로 박은 자리(at, m)와 세기(0..1)만큼 앞을 찌그러뜨려요. 0이면 멀쩡한 차로 되돌려요. */

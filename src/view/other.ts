@@ -1,0 +1,139 @@
+import * as THREE from 'three';
+import { CAR } from '../sim/car.ts';
+import type { Drive } from '../sim/drive.ts';
+import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
+import { findSteer } from '../sim/trace.ts';
+import type { Burst } from './burst.ts';
+import { SHINE } from './snowfall.ts';
+import { buildHeadlamps, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, poseWheel, repaint } from './sedan.ts';
+import { paintGlow } from './textures.ts';
+
+// 멀리서도 켜진 줄 알아보게, 브레이크를 밟을 때만 빛이 번져요.
+const GLOW = new THREE.Color(1.7, 0.07, 0.04);
+/** 앞차의 전조등: 색, 세기, 닿는 거리(m). 빛의 무늬가 없어서 내 전조등(680)보다 훨씬 작은 값으로도 비슷하게 밝아요. */
+const BEAM = new THREE.Color(1, 0.88, 0.72), POWER = 90, THROW = 70;
+/** 이보다 가까우면(m) 차체가 전조등에 타지 않게 어둡게 해요. */
+export const FULL_BEAM = 40;
+/** 방향을 따라가는 용수철의 세기(1/초) */
+const HEAVE = 16;
+const TAIL = new THREE.Color(1.9, 0.05, 0.03);
+
+/** 여러 대가 함께 쓰는 모양 */
+export const buildParts = () => ({
+  shell: buildShell(), tails: buildTails(), headlamps: buildHeadlamps(), wheel: buildWheel(), shade: buildShade(), glow: paintGlow(),
+  pool: new THREE.PlaneGeometry(5.5, 9).rotateX(-Math.PI / 2).translate(0, 0.15, CAR.rear + 2),
+});
+export type Parts = ReturnType<typeof buildParts>;
+
+/** 앞차가 비추는 앞길. 등의 수가 바뀌면 셰이더를 다시 만드느라 멈칫하니, 한 등을 함께 쓰고 차가 없을 때도 끄지 않고 세기만 0으로 둬요. */
+export const createBeam = () => new THREE.SpotLight(BEAM, 0, THROW, 0.6, 0.85, 1.3);
+
+/** 길을 기준으로 본 차의 움직임. speed는 길을 따라, side는 길 오른쪽으로 가는 빠르기(m/s), pull은 밟거나(+) 줄이는(−) 세기(m/s²)예요. */
+export interface Motion { s: number; lat: number; turn: number; speed: number; side: number; pull: number; isBraking: boolean }
+/** shown은 옅어지지 않은 정도, shade는 내 전조등을 받아 차체가 밝은 정도, lit은 이 차의 전조등이 보이는 정도(모두 0..1)예요. */
+export interface Look { shown: number; shade: number; lit: number }
+
+/** 길에 있는 다른 차 한 대의 모습 */
+export class Other {
+  readonly group = new THREE.Group();
+  /** 바퀴 위의 차체. 용수철 위에서 따로 기울어요. */
+  private readonly body = new THREE.Group();
+  private brake = 0;
+  private psi = 0;
+  private spin = 0;
+  private roll = 0;
+  private nod = 0;
+  private steer = 0;
+  /** 바퀴가 구른 각 */
+  private wheel = 0;
+  // 판판한 뒷면이 전조등을 그대로 되비추면 하얗게 타서, 윤이 없는 재질을 써요.
+  private readonly shell = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
+  private readonly wheels: readonly THREE.Mesh[];
+  private readonly red = new THREE.MeshBasicMaterial({ color: TAIL, vertexColors: true, transparent: true });
+  private readonly white = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.3, 1.7), transparent: true });
+  private readonly glow: THREE.SpriteMaterial;
+  private readonly halos: readonly THREE.Sprite[];
+  /** 앞차의 불빛이 눈안개에 번진 것과, 브레이크등이 뒤쪽 눈길을 물들인 것 */
+  private readonly haze: THREE.Sprite;
+  private readonly pool: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+
+  /** paint가 없으면 내 차와 같은 색이에요. */
+  constructor(parts: Parts, paint?: number) {
+    this.glow = new THREE.SpriteMaterial({ map: parts.glow, ...SHINE, depthWrite: false, fog: true });
+    this.halos = [-1, 1].map((side) => {
+      const halo = new THREE.Sprite(this.glow);
+      halo.position.set(side * (CAR.halfWidth - 0.19), 0.69, 2.4);
+      return halo;
+    });
+    this.haze = new THREE.Sprite(this.glow.clone());
+    this.haze.position.set(0, 1, -6);
+    this.haze.scale.set(9, 5, 1);
+    this.pool = new THREE.Mesh(parts.pool, new THREE.MeshBasicMaterial({ map: parts.glow, ...SHINE, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    this.body.add(new THREE.Mesh(paint === undefined ? parts.shell : repaint(parts.shell, paint), this.shell), new THREE.Mesh(parts.tails, this.red), new THREE.Mesh(parts.headlamps, this.white), ...this.halos);
+    this.wheels = Array.from({ length: 4 }, () => new THREE.Mesh(parts.wheel, this.shell));
+    for (const each of this.wheels) each.matrixAutoUpdate = false;
+    this.group.add(this.body, this.haze, this.pool, ...this.wheels, new THREE.Mesh(parts.shade, this.shell));
+    this.group.rotation.order = 'YXZ';
+    this.group.visible = false;
+  }
+
+  /** 새 판을 위해 흔들림을 재워요. */
+  settle(): void { this.brake = this.roll = this.nod = this.steer = 0; }
+  hide(): void { this.group.visible = false; }
+
+  /** 이 차의 전조등으로 앞길을 비춰요. show한 뒤에 불러요. */
+  shine(beam: THREE.SpotLight, lit: number): void {
+    beam.position.set(0, 0.7, -2.1).applyMatrix4(this.group.matrixWorld);
+    beam.target.position.set(0, 0.5, -20).applyMatrix4(this.group.matrixWorld);
+    beam.intensity = POWER * lit;
+  }
+
+  /** snow는 화질에 따라 날리는 눈의 양(0~1)이에요. */
+  show(dt: number, { s, lat, turn, speed: v, side, pull, isBraking }: Motion, { shown, shade, lit }: Look, { road, spot }: Drive, burst: Burst, snow: number): void {
+    const wasShown = this.group.visible, gap = Math.abs(s - spot.s);
+    this.group.visible = true;
+    const p = road.at(s), aim = p.psi + turn;
+    // 길의 방향은 표본마다 조금씩 꺾여요. 무게가 있는 차처럼 용수철로 따라가야 떨리지 않아요.
+    if (!wasShown || Math.abs(aim - this.psi) > 0.6) { this.psi = aim; this.spin = 0; }
+    this.spin += (HEAVE ** 2 * (aim - this.psi) - 2 * HEAVE * this.spin) * dt;
+    const psi = this.psi += this.spin * dt;
+    const x = p.x + Math.cos(p.psi) * lat, z = p.z + Math.sin(p.psi) * lat;
+    const height = (ahead: number) => road.height(x + Math.sin(psi) * ahead, z - Math.cos(psi) * ahead, { s: s + ahead, lat, index: 0 });
+    const front = height(CAR.front), rear = height(-CAR.rear);
+    this.group.position.set(x, (front + rear) / 2, z);
+    this.group.rotation.set(Math.atan2(front - rear, CAR.front + CAR.rear), -psi, 0);
+    this.group.updateMatrixWorld();
+    this.haze.material.color.copy(BEAM).multiplyScalar(0.16 * lit * (1 - p.tunnel));
+    const settle = Math.min(1, dt * 5);
+    this.roll += (clamp((p.k * v * v) / 9.81, -0.7, 0.7) * 0.11 - this.roll) * settle;
+    this.nod += (clamp(pull / 9.81, -0.5, 0.5) * 0.12 - this.nod) * settle;
+    this.body.rotation.set(this.nod, 0, this.roll);
+    if (v > 1) this.steer += (findSteer(turn, { speed: v, side }, this.spin) - this.steer) * Math.min(1, dt * 12);
+    this.wheel = (this.wheel + Math.min(MOST_ROLL, (v * dt) / CAR.wheelRadius)) % (2 * Math.PI);
+    for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, this.steer, this.wheel);
+    this.body.position.y = noise1(s * 0.35, 5) * 0.018;
+    if (p.tunnel <= 0 && gap < 90) for (const edge of [-1, 1]) {
+      const c = Math.cos(psi), n = Math.sin(psi), back = CAR.rear + 0.3;
+      burst.wake(x + c * edge * 0.75 - n * back, rear, z + n * edge * 0.75 + c * back, n * v, -c * v, shown * smoothstep(4, 18, v) * 90 * snow * dt);
+    }
+    this.brake += (Number(isBraking) - this.brake) * Math.min(1, dt * 14);
+    this.red.color.copy(TAIL).multiplyScalar(lerp(0.3, 3, this.brake));
+    this.glow.color.copy(GLOW).multiplyScalar(this.brake * shown);
+    this.pool.material.color.copy(GLOW).multiplyScalar(2 * this.brake * shown);
+    this.pool.visible = this.brake > 0.02;
+    for (const halo of this.halos) {
+      halo.visible = this.brake > 0.02;
+      halo.scale.setScalar(0.8 + gap * 0.03);
+    }
+    this.shell.color.setScalar(shade);
+    this.shell.opacity = this.red.opacity = this.white.opacity = shown;
+  }
+
+  /** 이 차만의 재질을 버려요. 모양은 여럿이 함께 써서 그대로 둬요. */
+  dispose(): void {
+    for (const material of [this.shell, this.red, this.white, this.glow, this.haze.material, this.pool.material]) material.dispose();
+  }
+}
+
+/** 전조등은 가까울수록 세서(거리의 1.45제곱) 그대로 두면 앞차가 하얗게 타요. */
+export const shadeAt = (gap: number) => Math.min(1, (gap / FULL_BEAM) ** 1.45);

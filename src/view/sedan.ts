@@ -497,6 +497,20 @@ export function buildShell(): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
+/** 칠만 다른 색으로 바꾼 차체. 모양은 함께 쓰고, 칠에 말라붙은 소금기는 그대로 남겨요. */
+export function repaint(shell: THREE.BufferGeometry, hue: number): THREE.BufferGeometry {
+  const from = shell.getAttribute('color'), gloss = shell.getAttribute('gloss'), to = from.clone(), fresh = new THREE.Color(hue);
+  for (let i = 0; i < from.count; i++) {
+    // 윤이 나는 곳만 칠이에요. 유리와 고무와 눈은 윤이 없어요.
+    if (gloss.getX(i) < .7) continue;
+    const crust = clamp((from.getX(i) - paint.r) / (salt.r - paint.r), 0, 1);
+    fresh.clone().lerp(salt, crust).toArray(to.array, i * 3);
+  }
+  const painted = new THREE.BufferGeometry().setIndex(shell.index);
+  for (const [name, attribute] of Object.entries(shell.attributes)) painted.setAttribute(name, name === 'color' ? to : attribute);
+  return painted;
+}
+
 /** 내 차만 창 너머가 보여요. 실내와 창틀은 양면으로, 유리는 먼 쪽부터 따로 그려요. */
 export function buildOwnShell() {
   const frame: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];

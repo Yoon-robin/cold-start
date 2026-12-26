@@ -1,10 +1,11 @@
+import type { Controls } from '../src/sim/car.ts';
 import type { Drive, Mode } from '../src/sim/drive.ts';
 import { START, STEP } from '../src/sim/road.ts';
 import * as THREE from 'three';
 import type { World } from '../src/view/world.ts';
 import { botInput } from './bot.ts';
 
-interface Game { readonly drive: Drive; readonly world: World; start(mode: Mode): void; clearTape(): void }
+interface Game { readonly drive: Drive; readonly world: World; start(mode: Mode): void; clearTape(): void; readonly input: { read(): Controls } }
 
 /** 개발 서버에서 window.rally로 쓰는 측정 도구. 화면 갱신 속도에 기대지 않고 직접 그려서 재요. */
 export function createProbe(game: Game) {
@@ -24,6 +25,8 @@ export function createProbe(game: Game) {
   };
   return {
     place,
+    /** 사람 대신 시험용 운전자가 몰아요. */
+    ride(grip = 0.4) { game.input.read = () => botInput(game.drive, grip); },
     /** 여러 장면을 한 장에 모아 보여 줘요. */
     sheet(shots: { s: number; v?: number; lat?: number; view?: 'cabin' | 'hood' }[], columns = 3) {
       const { world, drive } = game;

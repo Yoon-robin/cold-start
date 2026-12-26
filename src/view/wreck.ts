@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAR } from '../sim/car.ts';
 import { noise1, smoothstep } from '../sim/random.ts';
 import { findRest, type Road } from '../sim/road.ts';
-import { FULL_BEAM } from './rival.ts';
+import { FULL_BEAM } from './other.ts';
 import type { Lamp } from './roadside.ts';
 import { buildShell, buildTails } from './sedan.ts';
 import { SHINE } from './snowfall.ts';
