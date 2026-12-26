@@ -1,5 +1,5 @@
 import { clamp, createRng, hash } from './random.ts';
-import type { Road } from './road.ts';
+import { coverHeight, type Road } from './road.ts';
 
 export const CELL = 32;
 type Species = 'fir' | 'birch' | 'shrub';
@@ -37,17 +37,20 @@ export class Forest {
       const x = x0 + (((i % side) + rng()) / side) * CELL;
       const z = z0 + ((Math.floor(i / side) + rng()) / side) * CELL;
       const roll = rng(), size = rng(), turn = rng() * Math.PI * 2, lean = (rng() - 0.5) * 0.09;
-      let d2 = Infinity, birch = 0, tunnel = 0;
+      let d2 = Infinity, birch = 0, tunnel = 0, s = 0;
       for (const p of near) {
         const d = (p.x - x) ** 2 + (p.z - z) ** 2;
-        if (d < d2) { d2 = d; birch = p.birch; tunnel = p.tunnel; }
+        if (d < d2) { d2 = d; birch = p.birch; tunnel = p.tunnel; s = p.s; }
       }
       const d = Math.sqrt(d2);
-      if (d < 7.6 || (tunnel && d < 14)) continue;
-      const y = road.hill(x, z) - 0.15;
+      // 터널 위를 덮은 산에도 숲이 이어져요. 문 바로 위는 비워요.
+      const cover = tunnel ? coverHeight(road, s, d) : -Infinity, isAbove = d < 14 && cover > -Infinity;
+      if (isAbove ? cover < road.at(s).y + 11 : d < 7.6 || (tunnel && d < 14)) continue;
+      const y = Math.max(road.hill(x, z), cover) - 0.15;
       const species: Species = d < 11 && roll > 0.72 ? 'shrub' : roll < birch * 0.85 ? 'birch' : 'fir';
       const scale = species === 'fir' ? 0.55 + size * 0.75 : species === 'birch' ? 0.75 + size * 0.5 : 0.7 + size * 0.7;
-      const radius = species === 'fir' ? 0.24 * scale : species === 'birch' ? 0.15 * scale : 0;
+      // 부딪힘은 위에서 본 자리로만 따져서, 위의 나무가 터널 안의 차를 막지 않게 해요.
+      const radius = isAbove ? 0 : species === 'fir' ? 0.24 * scale : species === 'birch' ? 0.15 * scale : 0;
       trees.push({ x, y, z, radius, scale: clamp(scale, 0.5, 1.4), turn, lean, species });
     }
     return trees;

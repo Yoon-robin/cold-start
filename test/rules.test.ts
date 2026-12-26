@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive, gazeAlong, steerAlong } from '../src/sim/drive.ts';
 import { Caller, findNext, isCornerOf, paceOf, wasTooFast } from '../src/sim/notes.ts';
-import type { Note, Road } from '../src/sim/road.ts';
+import { CELL } from '../src/sim/forest.ts';
+import { coverHeight, type Note, type Road } from '../src/sim/road.ts';
 import { botInput } from './bot.ts';
 import { placeAt } from './place.ts';
 
@@ -250,4 +251,28 @@ test('뒤로 물러나 이미 되돌아온 굽이에는 사고의 탓을 돌리�
   const corner = new Course(42).road.notes.filter((note) => note.kind === 'corner')[1];
   const entry = { corner, speed: 40 };
   assert.deepEqual([corner.s - 5, corner.s + 5, corner.end + 30, corner.end + 90].map((s) => isCornerOf(entry, s)), [false, true, true, false]);
+});
+
+test('터널은 숲이 덮인 산을 뚫고 지나가고, 위의 나무는 안의 차를 막지 않는다', () => {
+  for (const code of [42, 1234, 7777]) {
+    const { road, forest } = new Course(code);
+    road.extend(3400, -3400);
+    const tunnel = road.notes.find((note) => note.kind === 'tunnel')!;
+    for (const [gate, way] of [[tunnel.s, 1], [tunnel.end, -1]]) {
+      for (const lat of [-6, 0, 6]) {
+        const rise = [1, 30].map((inside) => coverHeight(road, gate + inside * way, lat) - road.at(gate + inside * way).y);
+        assert.ok(rise[0] > 9 && rise[0] < 9.83, `${code}: 문 바로 위 ${rise[0]}`);
+        assert.ok(rise[1] > 16, `${code}: 산마루 ${rise[1]}`);
+      }
+      assert.equal(coverHeight(road, gate - way, 0), -Infinity);
+    }
+    const inside = road.samples.filter((p) => p.s > tunnel.s + 8 && p.s < tunnel.end - 8);
+    const cells = new Set(inside.flatMap((p) => [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => `${Math.floor(p.x / CELL) + i},${Math.floor(p.z / CELL) + j}`))));
+    const above = [...cells].flatMap((key) => forest.cell(...(key.split(',').map(Number) as [number, number]))).filter((tree) => inside.some((p) => Math.hypot(p.x - tree.x, p.z - tree.z) < 7));
+    assert.ok(above.length > 10, `${code}: 위의 나무 ${above.length}그루`);
+    for (const tree of above) {
+      const p = inside.reduce((a, b) => (Math.hypot(a.x - tree.x, a.z - tree.z) < Math.hypot(b.x - tree.x, b.z - tree.z) ? a : b));
+      assert.ok(tree.radius === 0 && tree.y > p.y + 9.83, `${code}: 반지름 ${tree.radius}, 높이 ${tree.y - p.y}`);
+    }
+  }
 });

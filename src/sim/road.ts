@@ -71,6 +71,22 @@ export function railAt(s: number, from: number): { lat: number; lean: number } {
   return { lat: RAIL_LAT + FLARE.wide * open * open, lean: (-2 * FLARE.wide * open) / FLARE.long };
 }
 
+/** 터널을 덮은 산이 문에서 안쪽으로 이어지는 길이(m). 그 뒤는 산마루에 가려 안 보여요. */
+export const COVER = 48;
+/** 덮은 산의 반쪽 너비(m) */
+export const COVER_HALF = 30;
+
+/** 터널 위를 덮은 산의 높이. 땅은 높이가 하나뿐인 격자라 길과 그 위의 산을 같이 못 담아요. lat은 길 가운데에서 떨어진 거리예요. 덮은 산이 없는 곳이면 -Infinity예요. */
+export function coverHeight(road: Road, s: number, lat: number): number {
+  const note = road.notes.find((n) => n.kind === 'tunnel' && n.s <= s && s <= n.end);
+  const inside = note ? Math.min(s - note.s, note.end - s) : Infinity, a = Math.abs(lat);
+  if (inside > COVER || a > COVER_HALF) return -Infinity;
+  const p = road.at(s);
+  // 문 위에서는 갓돌 바로 아래에서 시작하고, 옆은 산비탈 속으로 파묻혀요.
+  const lumps = noise2(s / 13, lat / 11, road.seed + 3) * 2.2 + noise2(s / 4, lat / 4, road.seed + 4) * 0.4;
+  return p.y + 9.4 + smoothstep(0, 30, inside) * (12 + lumps) + smoothstep(0, 5, inside) * lumps * 0.2 - Math.max(0, a - 12) ** 1.35 * 0.55;
+}
+
 /** 가로등은 난간 맞은편에 서요. */
 export const lampSide = (p: Sample): Side => (p.rail ? (-p.rail as Side) : 1);
 

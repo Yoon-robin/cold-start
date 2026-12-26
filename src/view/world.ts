@@ -369,7 +369,7 @@ export class World {
     const eye = this.camera.getWorldPosition(new THREE.Vector3());
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     // 따라잡히면 앞질러 지나가며 앞을 덮어요.
-    this.front.update(dt, road, spot.s - drive.lead + this.buried * 46, drive.mode === 'endless' ? smoothstep(175, 120, drive.lead) : 0);
+    this.front.update(dt, road, spot.s - drive.lead + this.buried * 46, drive.mode === 'endless' ? smoothstep(175, 120, drive.lead) : 0, this.lamps, this.fog.density);
     const velocity = this.replay ? null : new THREE.Vector3(car.vx * s + car.vy * c, 0, -car.vx * c + car.vy * s);
     const carInverse = this.body.matrixWorld.clone().invert();
     this.roadside.setCar(carInverse);

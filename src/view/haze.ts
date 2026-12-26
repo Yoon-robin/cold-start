@@ -23,9 +23,21 @@ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replac
     }
     #endif`);
 
+/** 가로등 빛이 눈안개에 번지는 모습: 눈에서 far(m)까지 가는 동안 안개가 되비추는 빛(점광원의 산란 적분). at은 눈에서 본 등의 자리예요. 안개의 짙기는 따로 곱해요. */
+export const LAMP_HAZE = /* glsl */ `
+  vec3 lampHaze(vec3 at, vec3 ray, float far, vec3 lamp) {
+    float along = dot(at, ray), aside = max(dot(at, at) - along * along, 0.), off = sqrt(aside + .6);
+    float seen = (atan((far - along) / off) + atan(along / off)) / off;
+    // 머리 위의 등까지 다 더하면 하늘이 통째로 누레져요. 앞에 보이는 등 둘레에서만 짙게 번져요.
+    float gap = length(at), core = 1. / (1. + aside * .05);
+    // 안개를 여러 번 거친 빛은 등의 색이 더 짙어요. 눈밭에 떨어진 빛까지 그만큼 짙으면 모래처럼 보여요.
+    vec3 deep = lamp * lamp / max(max(lamp.r, max(lamp.g, lamp.b)), 1e-4);
+    // 멀리서 새로 켜지는 등은 눈에 띄지 않게 서서히 밝아져요.
+    return deep * seen * mix(.045, .4, core) * smoothstep(58., 30., gap) * smoothstep(3., 20., gap) * step(0., along);
+  }`;
+THREE.ShaderChunk.fog_pars_fragment += LAMP_HAZE;
+
 // 나무는 LAMBERT, 나머지는 STANDARD 재질이에요. 한쪽만 안개를 받으면 나무가 까만 종이를 오려 붙인 것처럼 떠요.
-// 가로등 빛이 눈안개에 번지는 모습: 눈에서 물체까지 가는 동안 안개가 되비추는 빛을 더해요(점광원의 산란 적분).
-// 멀리서 새로 켜지는 등은 눈에 띄지 않게 서서히 밝아져요.
 const FOG_END = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
 if (!THREE.ShaderChunk.fog_fragment.includes(FOG_END)) throw new Error('three.js의 안개 셰이더가 바뀌었어요');
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END, /* glsl */ `${FOG_END}
@@ -34,15 +46,7 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
     vec3 hazeRay = -vViewPosition / hazeFar;
     for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
       if (pointLights[i].distance < ${LAMP_REACH.toFixed(1)}) continue;
-      vec3 at = pointLights[i].position;
-      float along = dot(at, hazeRay);
-      float off = sqrt(max(dot(at, at) - along * along, 0.) + .6);
-      float seen = (atan((hazeFar - along) / off) + atan(along / off)) / off;
-      // 머리 위의 등까지 다 더하면 하늘이 통째로 누레져요. 앞에 보이는 등 둘레에서만 짙게 번져요.
-      float gap = length(at), core = 1. / (1. + max(dot(at, at) - along * along, 0.) * .05);
-      // 안개를 여러 번 거친 빛은 등의 색이 더 짙어요. 눈밭에 떨어진 빛까지 그만큼 짙으면 모래처럼 보여요.
-      vec3 lamp = pointLights[i].color, deep = lamp * lamp / max(max(lamp.r, max(lamp.g, lamp.b)), 1e-4);
-      gl_FragColor.rgb += deep * seen * fogDensity * mix(.045, .4, core) * smoothstep(58., 30., gap) * smoothstep(3., 20., gap) * step(0., along);
+      gl_FragColor.rgb += lampHaze(pointLights[i].position, hazeRay, hazeFar, pointLights[i].color) * fogDensity;
     }
   #endif
   #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_SPOT_LIGHTS > 0 && !defined( INDOORS )
