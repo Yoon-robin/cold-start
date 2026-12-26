@@ -21,7 +21,7 @@ export class Stormfront {
       uniforms: this.uniforms,
       vertexShader: /* glsl */ `
         uniform mat4 uCar;
-        varying vec2 vPane; varying vec3 vAt, vCar; varying float vLayer;
+        varying vec2 vPane; varying vec3 vAt, vCar; flat varying float vLayer;
         void main() {
           vLayer = ${(LAYERS.length - 1).toFixed(1)} - float(gl_InstanceID);
           vPane = position.xy;
@@ -31,7 +31,8 @@ export class Stormfront {
         }`,
       fragmentShader: /* glsl */ `
         uniform float uNow, uShow, uTunnel;
-        varying vec2 vPane; varying vec3 vAt, vCar; varying float vLayer;
+        // 층의 번호를 화소마다 이으면 아주 작은 오차가 hash에서 커져 모래알처럼 튀어요.
+        varying vec2 vPane; varying vec3 vAt, vCar; flat varying float vLayer;
         ${SNOW_LIGHT}
         float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + vLayer * 17.) * 4375.85); }
         float cloud(vec2 p) {
@@ -41,7 +42,10 @@ export class Stormfront {
         void main() {
           // 아래는 앞으로 말려들고 위는 솟아요.
           vec2 p = vPane * .11 + vec2(uNow * .22 * (mod(vLayer, 2.) * 2. - 1.), -uNow * .55);
-          float n = cloud(p) * .5 + cloud(p * 2.3 + 4.) * .3 + cloud(p * 5.1 - uNow * .4) * .2;
+          // 겹마다 결을 돌리고 서로 밀어요. 나란히 겹치면 칸이 보여요.
+          mat2 twist = mat2(.8, .6, -.6, .8);
+          vec2 q = twist * p * 2.1 + 4., curl = vec2(cloud(q), cloud(q + 31.)) - .5;
+          float n = cloud(p + curl * .9) * .48 + cloud(twist * q + curl * 1.6) * .3 + cloud(p * 9.3 - uNow * .4 + curl * 2.) * .22;
           float top = 15. + vLayer * 6. + (n - .5) * 26.;
           float body = smoothstep(top, top - 15., vPane.y) * smoothstep(${(WIDE / 2).toFixed(1)}, ${(WIDE / 2 - 30).toFixed(1)}, abs(vPane.x));
           // 터널 벽과 만나는 곳이 칼로 자른 듯 보이지 않게 해요.

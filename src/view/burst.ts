@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import type { Impact } from '../sim/drive.ts';
 import { SNOW_LIGHT, TRAIL, type SnowLight } from './snowfall.ts';
 
-/** 가루: 퍼지며 떠 있는 눈. 덩이: 튀어서 떨어지는 눈. 불티: 쇠가 긁힌 자국. 연기: 가루와 같지만 떠올라요. */
-const SMOKE = -1, POWDER = 0, CHUNK = 1, SPARK = 2;
+/** 가루: 퍼지며 떠 있는 눈. 땅눈: 바람을 따라 길고 옅게 깔리는 가루. 덩이: 튀어서 떨어지는 눈. 불티: 쇠가 긁힌 자국. 연기: 가루와 같지만 떠올라요. */
+const SMOKE = -1, POWDER = 0, DRIFT = 0.25, CHUNK = 1, SPARK = 2;
 const spread = (size: number) => (Math.random() - 0.5) * 2 * size;
 
 /** 부딪히거나 눈둑을 헤칠 때 튀는 것들. 처음 자리와 빠르기만 적어 두면 움직임은 GPU가 풀어요. */
@@ -32,7 +32,7 @@ export class Burst {
     };
     this.start = add('start', 4);
     this.motion = add('motion', 4);
-    this.look = add('look', 2);
+    this.look = add('look', 4);
     g.instanceCount = count;
     const material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -41,14 +41,15 @@ export class Burst {
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       uniforms: { ...light, uNow: this.now, uFlow: this.flow, uTrail: this.trail },
       vertexShader: /* glsl */ `
-        attribute vec4 start, motion; attribute vec2 look;
+        // look: 크기, 종류, 처음 자리의 땅 높이, 날아가는 쪽 땅이 올라가는 빠르기
+        attribute vec4 start, motion, look;
         uniform float uNow, uTrail; uniform vec3 uFlow;
-        varying vec2 vAt; varying vec4 vTint; varying float vKind, vSeed, vLong;
+        varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift; flat varying float vSeed;
         ${SNOW_LIGHT}
         void main() {
           float t = uNow - start.w, life = motion.w, kind = look.y;
           gl_Position = vec4(2., 2., 2., 1.);
-          vAt = position.xy; vLong = 0.; vKind = kind; vSeed = fract(start.x * 7.3 + start.z * 3.1); vTint = vec4(0.);
+          vAt = position.xy; vLong = 0.; vLift = 1.; vKind = kind; vSeed = fract(start.x * 7.3 + start.z * 3.1); vTint = vec4(0.);
           if (life <= 0. || t < 0. || t > life) return;
           float drag = kind < .5 ? 2.6 : kind < 1.5 ? .7 : .9;
           vec3 fall = kind < -.5 ? vec3(.7, 1.1, .4) : kind < .5 ? vec3(.5, -.45, .3) : vec3(0., -9.8 / drag, 0.);
@@ -72,13 +73,32 @@ export class Burst {
               at = mix(tail, at, position.y * .5 + .5);
               at.xy += (vec2(-along.y, along.x) * position.x + along * position.y) * size;
               vLong = streak / size;
-            } else at.xy += mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * size;
-            float a = kind < .5 ? (kind < -.5 ? .14 : .33) * smoothstep(0., .05, t) * (1. - age) * (1. - age) : smoothstep(1., .7, age);
+            } else {
+              vec2 off = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * size;
+              if (kind > .1 && kind < .5) {
+                vec3 blow = (viewMatrix * vec4(motion.xyz, 0.)).xyz / length(motion.xyz);
+                vec2 along = blow.xy - at.xy * blow.z / min(at.z, -.2);
+                float fast = min(length(along), 1.);
+                along = fast > 1e-3 ? along / length(along) : vec2(1., 0.);
+                off = (along * position.x * (1. + 2.6 * fast) + vec2(-along.y, along.x) * position.y) * size;
+              }
+              if (kind < .5) {
+                // 카메라를 보는 판이라 낮은 길가 카메라에서는 아래가 땅에 칼로 자른 듯 잘려요. 땅 위에 얹고, 땅에 닿기 전에 옅어지게 해요.
+                float sunk = look.z + look.w * (1. - exp(-drag * t)) / drag + size * .3 - p.y;
+                vec3 up = (viewMatrix * vec4(0., 1., 0., 0.)).xyz;
+                at.xyz += up * max(sunk, 0.);
+                vLift = (max(-sunk, 0.) + size * .3 + dot(off, up.xy)) / (size * .7);
+              }
+              at.xy += off;
+            }
+            float a = kind < .5 ? (kind < -.5 ? .14 : kind < .1 ? .33 : .17) * smoothstep(0., .05, t) * (1. - age) * (1. - age) : smoothstep(1., .7, age);
             // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
             vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .55 * exp(-.45 * length(car - vec3(0., .7, -2.8)));
             // 떠 있는 눈가루는 땅의 눈만큼 달빛을 받고, 차 뒤에서는 미등에 붉게 물들어요.
             lit += vec3(.03, .04, .058);
             if (kind < .5) lit += vec3(.42, .024, .01) * exp(-1.1 * length(car - vec3(0., .7, 2.6))) * smoothstep(1.8, 2.6, car.z);
+            // 바람에 깔린 눈은 얇아서 등 앞에서도 솜뭉치처럼 하얗게 타지 않아요.
+            if (kind > .1 && kind < .5) lit /= 1. + 1.4 * max(lit.r, lit.b);
             vTint = vec4(lit * vec3(.92, .97, 1.08) * (kind < .5 ? 1. : 1.4), a * (kind < .5 ? smoothstep(.6, 1.6, near) : smoothstep(.35, .7, near) * look.x / (size * (1. + vLong * .2))));
           } else {
             vec3 v = (motion.xyz - fall) * exp(-drag * t) + fall;
@@ -92,7 +112,7 @@ export class Burst {
           gl_Position = projectionMatrix * at;
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vAt; varying vec4 vTint; varying float vKind, vSeed, vLong;
+        varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift; flat varying float vSeed;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + vSeed * 50.) * 4375.85); }
         float cloud(vec2 p) {
           vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f);
@@ -101,7 +121,7 @@ export class Burst {
         void main() {
           if (vKind > 1.5) { gl_FragColor = vec4(vTint.rgb * smoothstep(1., .2, abs(vAt.x)), 0.); return; }
           float r = length(vec2(vAt.x, max(0., abs(vAt.y) * (vLong + 1.) - vLong))), a = vTint.a;
-          if (vKind < .5) a *= smoothstep(1., .1, r + (cloud(vAt * 2.4 + 7.) * .6 + cloud(vAt * 6.) * .4 - .5) * .9);
+          if (vKind < .5) a *= smoothstep(1., .1, r + (cloud(vAt * 2.4 + 7.) * .6 + cloud(vAt * 6.) * .4 - .5) * .9) * smoothstep(0., 1., vLift);
           else a *= vLong > 0. ? smoothstep(1., 0., r) : smoothstep(1., .5, r + (cloud(vAt * 2.) - .5) * .8);
           gl_FragColor = vec4(vTint.rgb * a, a);
         }`,
@@ -126,7 +146,7 @@ export class Burst {
       for (let i = 0; i < count; i++) {
         const v = reach * (0.3 + Math.random());
         this.add(kind, x + spread(0.3), y + 0.35 + Math.random() * 0.5, z + spread(0.3),
-          nx * v + spread(reach * 0.8), lift * (0.2 + Math.random()), nz * v + spread(reach * 0.8), size * (0.5 + Math.random()), life * (0.6 + Math.random() * 0.4));
+          nx * v + spread(reach * 0.8), lift * (0.2 + Math.random()), nz * v + spread(reach * 0.8), size * (0.5 + Math.random()), life * (0.6 + Math.random() * 0.4), y);
       }
     };
     if (what !== 'tree') toss(SPARK, Math.round(3 + power * 45), 0.0024, 0.6, 2 + speed * 0.35, 1 + speed * 0.22);
@@ -138,7 +158,7 @@ export class Burst {
     for (let i = 0; i < this.most * 0.3; i++) {
       const isPowder = i % 5 === 0, far = Math.sqrt(Math.random()) * 2.6, turn = Math.random() * 6.28;
       this.add(isPowder ? POWDER : CHUNK, x + Math.cos(turn) * far, y + 2.5 + Math.random() * 4.5, z + Math.sin(turn) * far,
-        spread(0.5), isPowder ? -2.5 : -Math.random() * 2, spread(0.5), isPowder ? 0.35 : 0.007 + Math.random() * 0.02, isPowder ? 3 : 1.8, Math.random() * 0.45);
+        spread(0.5), isPowder ? -2.5 : -Math.random() * 2, spread(0.5), isPowder ? 0.35 : 0.007 + Math.random() * 0.02, isPowder ? 3 : 1.8, y, 0, Math.random() * 0.45);
     }
   }
 
@@ -149,7 +169,7 @@ export class Burst {
       const isPowder = Math.random() < 0.3;
       const carry = isPowder ? 1.1 + Math.random() * 0.5 : 0.8 + Math.random() * 0.5;
       this.add(isPowder ? POWDER : CHUNK, x + spread(0.5), y + 0.1 + Math.random() * 0.3, z + spread(0.5),
-        vx * carry + spread(1.6), 1.2 + Math.random() * (isPowder ? 1.4 : 4), vz * carry + spread(1.6), isPowder ? 0.2 + Math.random() * 0.2 : 0.007 + Math.random() * 0.016, isPowder ? 0.8 : 1.1);
+        vx * carry + spread(1.6), 1.2 + Math.random() * (isPowder ? 1.4 : 4), vz * carry + spread(1.6), isPowder ? 0.2 + Math.random() * 0.2 : 0.007 + Math.random() * 0.016, isPowder ? 0.8 : 1.1, y);
     }
   }
 
@@ -159,7 +179,7 @@ export class Burst {
     for (let i = 0; i < count; i++) {
       const isPowder = Math.random() < 0.12, carry = 0.6 + Math.random() * 0.6;
       this.add(isPowder ? POWDER : SPARK, x + spread(0.04), y + spread(0.12), z + spread(0.04),
-        vx * carry + spread(0.4), Math.random() * 4.2 - 0.6, vz * carry + spread(0.4), isPowder ? 0.14 : 0.002 + Math.random() * 0.002, isPowder ? 0.7 : 0.2 + Math.random() * 0.4);
+        vx * carry + spread(0.4), Math.random() * 4.2 - 0.6, vz * carry + spread(0.4), isPowder ? 0.14 : 0.002 + Math.random() * 0.002, isPowder ? 0.7 : 0.2 + Math.random() * 0.4, y - 0.7);
     }
   }
 
@@ -169,9 +189,9 @@ export class Burst {
     for (let i = 0; i < count; i++) {
       const carry = 0.25 + Math.random() * 0.35;
       this.add(POWDER, x + spread(0.25), y + 0.05 + Math.random() * 0.1, z + spread(0.25),
-        vx * carry + spread(0.7 + kick), 0.1 + Math.random() * (0.6 + kick * 2.6), vz * carry + spread(0.7 + kick), (0.12 + Math.random() * 0.12) * (1 + kick * 1.2), 0.8 + Math.random() * (0.6 + kick));
+        vx * carry + spread(0.7 + kick), 0.1 + Math.random() * (0.6 + kick * 2.6), vz * carry + spread(0.7 + kick), (0.12 + Math.random() * 0.12) * (1 + kick * 1.2), 0.8 + Math.random() * (0.6 + kick), y);
       if (Math.random() < kick * 0.5) this.add(CHUNK, x + spread(0.2), y + 0.1, z + spread(0.2),
-        vx * carry + spread(1.6), 1 + Math.random() * 2.6, vz * carry + spread(1.6), 0.006 + Math.random() * 0.012, 0.9);
+        vx * carry + spread(1.6), 1 + Math.random() * 2.6, vz * carry + spread(1.6), 0.006 + Math.random() * 0.012, 0.9, y);
     }
   }
 
@@ -181,25 +201,25 @@ export class Burst {
     for (let i = 0; i < count; i++) {
       const isPowder = Math.random() < 0.12, carry = 0.6 + Math.random() * 0.35, out = 0.4 + Math.random() * (0.8 + push * 0.25);
       this.add(isPowder ? POWDER : CHUNK, x + spread(0.3), y + 0.1 + Math.random() * 0.2, z + spread(0.3),
-        vx * carry + ox * out, 2.6 + Math.random() * 4.4, vz * carry + oz * out, isPowder ? 0.12 + Math.random() * 0.2 : 0.003 + Math.random() ** 2 * 0.014, 0.55);
+        vx * carry + ox * out, 2.6 + Math.random() * 4.4, vz * carry + oz * out, isPowder ? 0.12 + Math.random() * 0.2 : 0.003 + Math.random() ** 2 * 0.014, 0.55, y);
     }
   }
 
-  /** 차를 앞지르는 눈보라. (sx, sz)는 부는 쪽, speed는 차의 빠르기예요. */
-  gust(x: number, y: number, z: number, sx: number, sz: number, speed: number, amount: number): void {
+  /** 차를 앞지르는 눈보라. (sx, sz)는 부는 쪽, slope는 그쪽으로 1 m마다 땅이 올라가는 높이(m), speed는 차의 빠르기예요. */
+  gust(x: number, y: number, z: number, sx: number, sz: number, slope: number, speed: number, amount: number): void {
     const count = Math.floor(amount + Math.random());
     for (let i = 0; i < count; i++) {
       const ahead = Math.random() * 9 - 3, right = spread(5), blow = speed + 12 + Math.random() * 16;
-      const isPowder = Math.random() < 0.3;
-      this.add(isPowder ? POWDER : CHUNK, x + sx * ahead - sz * right, y + 0.05 + Math.random() ** 2 * (isPowder ? 0.7 : 2.6), z + sz * ahead + sx * right,
-        sx * blow + spread(1.5), isPowder ? 0.2 : 0.6 + Math.random() * 1.6, sz * blow + spread(1.5), isPowder ? 0.16 + Math.random() * 0.2 : 0.005 + Math.random() * 0.012, 0.9);
+      const isPowder = Math.random() < 0.3, ground = y + slope * ahead, climb = slope * blow;
+      this.add(isPowder ? DRIFT : CHUNK, x + sx * ahead - sz * right, ground + 0.05 + Math.random() ** 2 * (isPowder ? 0.7 : 2.6), z + sz * ahead + sx * right,
+        sx * blow + spread(1.5), climb + (isPowder ? 0.2 : 0.6 + Math.random() * 1.6), sz * blow + spread(1.5), isPowder ? 0.2 + Math.random() * 0.26 : 0.005 + Math.random() * 0.012, 0.9, ground, climb);
     }
   }
 
   /** 불꽃 신호가 타며 내는 연기와 불티 */
   burn(at: THREE.Vector3, dt: number): void {
-    if (Math.random() < 14 * dt) this.add(SMOKE, at.x, at.y + 0.08, at.z, spread(0.4), 1.2 + Math.random(), spread(0.4), 0.1 + Math.random() * 0.14, 2.4);
-    if (Math.random() < 40 * dt) this.add(SPARK, at.x, at.y, at.z, spread(1.3), 1 + Math.random() * 2, spread(1.3), 0.003, 0.35 + Math.random() * 0.25);
+    if (Math.random() < 14 * dt) this.add(SMOKE, at.x, at.y + 0.08, at.z, spread(0.4), 1.2 + Math.random(), spread(0.4), 0.1 + Math.random() * 0.14, 2.4, at.y);
+    if (Math.random() < 40 * dt) this.add(SPARK, at.x, at.y, at.z, spread(1.3), 1 + Math.random() * 2, spread(1.3), 0.003, 0.35 + Math.random() * 0.25, at.y);
   }
 
   /** velocity는 카메라의 빠르기. null이면 덩이를 둥글게 그려요(snowfall.ts와 같아요). */
@@ -211,12 +231,12 @@ export class Burst {
     this.mesh.visible = this.quiet < 4;
   }
 
-  private add(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, wait = 0): void {
+  private add(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, ground: number, climb = 0, wait = 0): void {
     const i = this.next;
     this.next = (i + 1) % this.most;
     this.start.setXYZW(i, x, y, z, this.now.value + wait);
     this.motion.setXYZW(i, vx, vy, vz, life);
-    this.look.setXY(i, size, kind);
+    this.look.setXYZW(i, size, kind, ground, climb);
     for (const attribute of [this.start, this.motion, this.look]) attribute.needsUpdate = true;
     this.quiet = 0;
   }

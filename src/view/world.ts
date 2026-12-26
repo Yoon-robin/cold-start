@@ -338,7 +338,8 @@ export class World {
     this.fling(dt, tunnel);
     if (this.drive.gust > 0 && tunnel < 1) {
       const p = road.at(spot.s), rate = this.drive.gust ** 2 * (1 - tunnel) * this.preset.burst * 0.35;
-      this.burst.gust(car.x, drive.height(car.x, car.z), car.z, Math.sin(p.psi), -Math.cos(p.psi), speed, rate * dt);
+      const sx = Math.sin(p.psi), sz = -Math.cos(p.psi), y = drive.height(car.x, car.z);
+      this.burst.gust(car.x, y, car.z, sx, sz, (road.at(spot.s + 12).y - p.y) / 12, speed, rate * dt);
     }
     this.moveBody(dt, speed);
     if (this.replay) this.film(); else this.moveCamera(dt, speed);
@@ -385,7 +386,7 @@ export class World {
 
     const light = new THREE.Color(0.006, 0.0075, 0.0095);
     for (const { at, color } of spots) light.add(color.clone().multiplyScalar(2.6 / (10 + at.distanceToSquared(eye))));
-    // 가로등이 먼 곳에서는 전조등까지 덜어 새까매져요. 길가의 카메라는 차에 닿는 빛이 적으면 조리개를 열어요. 눈보라는 이미 환해서 덜 열어요.
+    // 가로등이 먼 곳에서는 전조등까지 덜어 새까매져요. 길가의 카메라는 차에 닿는 빛이 적으면 조리개를 열어요. 눈보라는 이미 환해서 덜 열어요. 뒤에 다가온 벽까지 밝히면 하늘이 잿빛 얼룩이 돼요.
     // 불꽃이 켜지거나 등이 바뀌는 순간 밝기가 튀지 않게 천천히 따라가요.
     const lit = smoothstep(0.001, 0.0095, spots.reduce((sum, { at }) => sum + 1 / (10 + at.distanceToSquared(this.body.position)), 0));
     const ease = this.post.isCut ? 1 : Math.min(1, dt * 3), tint = MOONLIT.clone();
@@ -394,7 +395,7 @@ export class World {
     tint.lerp(tint.clone().multiply(tint).multiplyScalar(1 / tint.r), tunnel);
     this.tint.lerp(tint.multiplyScalar(1 / (0.3 * tint.r + 0.59 * tint.g + 0.11 * tint.b)), ease);
     this.lit += (lit - this.lit) * ease;
-    this.post.gain = this.replay ? lerp(OPEN, 1, Math.max(this.lit, storm)) : 1;
+    this.post.gain = this.replay ? lerp(OPEN, 1, Math.max(this.lit, storm, drive.chase)) : 1;
     if (this.isOutside) this.own.update(drive, beam, this.lit, this.tint, dt);
     if (!this.replay) {
       this.cabin.isInside = this.view === 'cabin';
