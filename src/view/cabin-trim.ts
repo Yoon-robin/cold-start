@@ -21,10 +21,15 @@ function door(body: THREE.Group, m: Finishes, side: number) {
   }
   part(panel, m.metal, tube(range(15).map(u => edge(u, 37, 816)), 1.5), 0x938b7d);
   part(panel, m.cloth, pad(924, 224, 28, 68, 9, 4).translate(0, 678, 33), 0x494340);
+  const pin = group(panel, -side * 46, 884, -17, -Math.PI / 2);
+  part(pin, m.rubber, dial([[15,-4],[14,1],[10,3],[6,3],[6,0]], 16), 0x1a191b);
+  part(pin, m.metal, dial([[10,3],[9,4],[7,4],[6,2]], 16), 0x827d74);
+  part(pin, m.trim, dial([[5,0],[5,23],[6,24],[6,30],[5,32],[0,32]], 16), 0x373538);
+  part(pin, m.metal, dial([[5,21],[5.4,22],[5.4,24]], 16), 0x898783);
   const lock = group(panel, -side * 208, 765, 49);
   part(lock, m.trim, pad(186, 70, 25, 22, 6), 0x262528);
   part(lock, m.rubber, pad(163, 51, 12, 16, 4).translate(0, 0, 10), 0x0c0d0f);
-  part(lock, m.metal, bend(pad(118, 19, 18, 9, 4), (x, y, z) => [x, y + 0.0009 * x * x, z + 10 - 0.0024 * x * x]).translate(side * 8, 0, 22), 0x999691);
+  part(lock, m.metal, bend(pad(118, 19, 18, 9, 4), (x, y, z) => [x, y + 0.0009 * x * x, z + 10 - 0.0024 * x * x]).translate(side * 8, 0, 22), 0x726e69);
   part(lock, m.trim, pad(22, 26, 17, 5).translate(side * 64, 0, 20), 0x474447);
   part(lock, m.trim, pad(6, 17, 2, 1).translate(side * 57, 0, 29), 0x9b3221);
   const rest = group(panel, side * 74, 618, 68);
@@ -46,7 +51,11 @@ function roof(body: THREE.Group, m: Finishes) {
   part(body, m.cloth, skin(range(32).map(t => {
     const x = t * 1320 - 660, d = (x / 660) ** 2;
     return [[-365, 1442], [-344, 1426], [-303, 1415], [-275, 1414], [-221, 1418], [-80, 1430], [100, 1438], [282, 1435], [720, 1430], [1200, 1415]].map(([z, y]): Point => [x, y - 39 * d, z + 14 * d]);
-  })), 0x716f6b);
+  })), 0x605d59);
+  part(body, m.rubber, tube(range(30).map(t => {
+    const x = t * 1260 - 630;
+    return [x, 1424 - 38 * (x / 660) ** 2, -348 + 12 * (x / 660) ** 2];
+  }), 8, 8), 0x29282a);
   const label = paint(512, 176, g => {
     g.fillStyle = '#8e8980'; g.fillRect(0, 0, 512, 176);
     g.fillStyle = '#d3a84a'; g.fillRect(0, 0, 512, 45);
@@ -58,20 +67,31 @@ function roof(body: THREE.Group, m: Finishes) {
     g.fillRect(22, 143, 454, 2);
   });
   for (const s of [-1, 1]) {
-    const visor = group(body, s * 355, 1407, -144, 1.514);
-    visor.rotation.y = s * 0.034;
+    const visor = group(body, s * 355, 1394, -144, 1.514);
+    visor.rotation.y = -s * 0.066;
     part(visor, m.rubber, pad(452, 201, 23, 27, 8, 5), 0x373738);
-    part(visor, m.cloth, pad(449, 197, 24, 26, 9, 5).translate(0, 0, 2), 0x77736d);
+    part(visor, m.cloth, pad(449, 197, 24, 26, 9, 5).translate(0, 0, 2), 0x827d75);
     part(visor, m.vinyl, shell(431, 180, 20, [[0, 13.8], [1, 14.7], [2, 13.8]]), 0x595751);
     if (s > 0) part(visor, new THREE.MeshBasicMaterial({ map: label, color: 0x555863 }), face(194, 66, 3).translate(0, 0, 14.4));
     else {
-      part(visor, m.cloth, pad(31, 193, 12, 5).translate(-113, 0, 11), 0x555351);
-      part(visor, m.trim, pad(126, 58, 5, 8).translate(-65, -5, 15), 0x393838);
-      part(visor, m.vinyl, pad(121, 55, 5, 7).translate(-65, -5, 16), 0x797771);
+      part(visor, m.cloth, pad(29, 193, 10, 5).translate(-113, 0, 14), 0x4a4846);
+      const paper = m.trim.clone();
+      paper.onBeforeCompile = m.trim.onBeforeCompile;
+      paper.map = paint(256, 112, g => {
+        g.fillStyle = '#bbb398'; g.fillRect(0, 0, 256, 112);
+        g.fillStyle = '#407376'; g.fillRect(0, 10, 256, 5);
+        g.fillRect(0, 90, 256, 13);
+        g.font = 'bold 32px "Malgun Gothic", sans-serif'; g.fillText('통 행 권', 23, 54);
+        g.font = '20px monospace'; g.fillText('03  047218', 22, 80);
+      });
+      const stub = group(visor, -150, -5, 16);
+      stub.rotation.z = -0.094;
+      part(stub, m.trim, pad(121, 54, 2, 3).translate(0, 0, -1), 0x3a3430);
+      part(stub, paper, face(120, 53, 2).translate(0, 0, .2));
     }
     for (const x of [166, -166]) {
-      part(visor, m.trim, tube([[x, -78, 1], [x, -105, 1], [x + 18, -110, 0], [x + 20, -110, -17]], 5, 8, 7), 0x585657);
-      part(visor, m.vinyl, pad(38, 24, 20, 9).translate(x + 17, -105, -9), 0x666564);
+      part(visor, m.trim, tube([[x, 78, 1], [x, 105, 1], [x + 18, 110, 0], [x + 20, 110, -22]], 5, 8, 7), 0x585657);
+      part(visor, m.vinyl, pad(38, 24, 20, 9).translate(x + 17, 105, -16), 0x666564);
     }
   }
   const light = group(body, 0, 1411, -127, 1.5);
@@ -92,15 +112,32 @@ function posts(body: THREE.Group, m: Finishes, s: number) {
   const profile = [[-32, -24], [-33, -16], [-30, -7], [-21, 14], [-12, 28], [-2, 37], [12, 40], [21, 36],
     [24, 31], [25, 24], [28, 23], [30, 28], [38, 29], [42, 20], [44, -16], [35, -26], [6, -36], [-28, -32], [-32, -24]];
   for (const [i, j] of [[0, 8], [8, 18]]) {
-    part(body, i ? m.rubber : m.cloth, skin(range(15).map(t => profile.slice(i, j + 1).map(([x, z]) => path(t, x, z)))), i ? 0x1b1b1e : 0x73716d);
+    const post = skin(range(15).map(t => profile.slice(i, j + 1).map(([x, z]) => path(t, x, z))));
+    // 기둥이 기본 투영 방향과 거의 나란해서 천의 올이 길게 늘어나요.
+    const uv = post.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, (k % (j - i + 1)) * .09, Math.floor(k / (j - i + 1)) * .48);
+    part(body, i ? m.rubber : m.cloth, post, i ? 0x1b1b1e : 0x79746b);
+    if (!i) {
+      // 고무에 눌린 가장자리와 지붕 밑에는 빛이 덜 닿아요.
+      const c = post.attributes.color, fold = [.18, .45, .96, .74, .56, .65, .81, .46, .16];
+      for (let k = 0; k < c.count; k++) {
+        const t = Math.floor(k / fold.length) / 15;
+        const a = fold[k % fold.length] * Math.min(1, t * 5, (1 - t) * 5);
+        c.setXYZ(k, c.getX(k) * a, c.getY(k) * a, c.getZ(k) * a);
+      }
+    }
   }
+  part(body, m.vinyl, tube(range(15).map(t => path(t, -21, 14)), 1.55, 6), 0x423f3d);
   part(body, m.trim, skin(range(15).map(t => [
     path(t, -31, -19), [s * (796 - 200 * t), 900 + 540 * t, -996 + 678 * t],
   ])), 0x131417);
   part(body, m.trim, tube(range(12).map(t => path(t, -30, -24)), 6, 8), 0x18181a);
   part(body, m.rubber, tube(range(12).map(t => path(t, 30, 29)), 5, 8), 0x28282c);
-  part(body, m.cloth, tube([[s * 612, 1415, -313], [s * 632, 1410, -181], [s * 642, 1406, 300], [s * 652, 1392, 900]], 42, 12, 14), 0x66635f);
-  part(body, m.trim, tube([[s * 634, 1407, -305], [s * 655, 1380, -190], [s * 670, 1392, 314], [s * 660, 1376, 905]], 31, 10, 10), 0x18181b);
+  const roll = tube([path(.91, 6, 10), [s * 631, 1407, -264], [s * 641, 1411, -181], [s * 642, 1406, 300], [s * 652, 1392, 900]], 32, 12, 22);
+  const uv = roll.attributes.uv;
+  for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 12, uv.getY(k) * 2);
+  part(body, m.cloth, roll, 0x605d58);
+  part(body, m.trim, tube([path(.89, 22, 22), [s * 655, 1390, -230], [s * 670, 1392, 314], [s * 660, 1376, 905]], 22, 10, 16), 0x202125);
   part(body, m.vinyl, pad(98, 600, 128, 36, 19).rotateZ(s * 0.2).translate(s * 696, 1121, 474), 0x514e4c);
   part(body, m.trim, skin([[-896, 953], [-802, 976], [-713, 928], [-627, 876], [-590, 814]].map(([z, h]) =>
     [[s * 843, 790, z], [s * 833, h - 13, z], [s * 814, h, z], [s * 783, h - 5, z], [s * 749, 797, z]])), 0x27272b);

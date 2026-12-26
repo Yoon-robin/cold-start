@@ -11,15 +11,23 @@ function rim(wheel: THREE.Group, m: Finishes, radius: number) {
     const r = radius + width * Math.cos(t) - 1.8 * Math.max(0, -Math.sin(a)) ** 22;
     return [r * Math.cos(a), r * Math.sin(a), (17.2 + lift) * Math.sin(t) + 0.8 * Math.cos(t * 3) * Math.cos(a * 28)];
   };
-  const leather = skin(range(112).map(u => range(15).map(v => point(u * TAU, v * TAU * 15 / 16))), true);
-  const uv = leather.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, Math.floor(i / 16) / 112 * 10, (i % 16) / 16);
-  part(wheel, m.hide, leather, 0x302c2a);
+  // 펼친 가죽의 양 끝은 안쪽 봉제선에 숨겨요. 손바닥이 닿는 어깨는 염료가 조금 닳았어요.
+  const count = 144;
+  const leather = skin(range(count).map(u => range(15).map(v => point(u * TAU, (6 + v * 15) * TAU / 16))), true);
+  part(wheel, m.hide, leather, 0x39322e);
+  const { uv, color } = leather.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    const u = Math.floor(i / 16) / count, v = (i % 16) / 16;
+    uv.setXY(i, u * 9, v);
+    const hand = Math.exp(-(((Math.sin(u * TAU) - .5) * 4) ** 2));
+    const wear = hand * (1 - Math.cos(v * TAU)) * (.28 + .12 * Math.sin(u * TAU * 19));
+    color.setXYZ(i, color.getX(i) + wear * .034, color.getY(i) + wear * .023, color.getZ(i) + wear * .016);
+  }
   for (const t of [2.36, 2.66]) part(wheel, m.hide, tube(range(100).map(u => point(u * TAU, t, 0.18)), 0.56, 4), 0x140f0e);
   for (let i = 0; i < 176; i++) {
     const a = i * TAU / 176;
     const stitch = (offset: number) => [point(a + offset, 2.36, 0.56), point(a + offset + 0.019, 2.66, 0.6)];
-    part(wheel, m.hide, skin([stitch(0), stitch(0.006)]), 0xb09779);
+    part(wheel, m.hide, skin([stitch(0), stitch(0.006)]), 0xb59e86);
   }
   for (const a of [0.78, Math.PI - 0.78, 3.68, TAU - 0.54]) {
     part(wheel, m.hide, tube(range(18).map(t => point(a, t * TAU, 0.1)), 0.87), 0x120f0c);

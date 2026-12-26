@@ -118,7 +118,7 @@ export function createSurface(): THREE.MeshStandardMaterial {
         vec2 press = vec2(0.);
         vec4 crumb = texture2D(uClumps, vGround.xz * .8), chunk = texture2D(uClumps, vGround.xz * .33);
         if (abs(lat) < 4.4 || indoor > 0.) {
-          float path = max(exp(-pow((abs(lat) - .85) / .3, 2.)), exp(-pow((abs(lat) - 2.28) / .28, 2.)));
+          float path = max(exp(-pow2((abs(lat) - .85) / .3)), exp(-pow2((abs(lat) - 2.28) / .28)));
           // 터널 어귀에는 바퀴가 끌고 온 눈이 얼룩져 있고, 더 들어가면 녹은 물만 남아요.
           float drag = soft(vec2(lat * 1.9, along * .24)) * .6 + soft(vec2(lat * 5., along * 1.1) + 9.) * .25 + path * .16;
           float strewn = smoothstep(-.03, .13, drag + .5 * exp(-deep / 2.) - .4 - deep * .018);

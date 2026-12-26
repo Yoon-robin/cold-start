@@ -105,10 +105,11 @@ export class Cabin {
 
   set isInside(value: boolean) { this.inside.visible = value; }
 
-  /** 새 주행을 시작할 때: 손을 핸들에 두고 기어봉을 그 단에 놓아요. */
+  /** 새 주행을 시작할 때: 손을 핸들에 두고 기어봉을 그 단에 놓아요. 앞유리에 쌓인 눈도 지워요. */
   settle(gear: number): void {
     Object.assign(this.shift, { gear, reach: 0, since: Infinity });
     this.spin.rotation.z = 0;
+    this.cycle = 0;
     this.turnLever(1);
   }
 

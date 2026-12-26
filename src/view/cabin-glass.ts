@@ -272,6 +272,9 @@ export function windscreen(parent: THREE.Group, light: THREE.Color) {
         // 진짜 유리 끝의 까만 점무늬는 길을 볼 때 초점이 안 맞아 뿌옇게 옅어져요. 점을 그리면 톱니처럼 보여요.
         float mask = 1.-smoothstep(.008,.05,edge);
         vec3 color = mix(uLight, vec3(.002,.003,.005), mask);
+        // 기존 반사막에서 계기 덮개 바로 위만 물들여요. 시야의 투과율은 그대로예요.
+        vec2 panel = (vPane - vec2(-.37,.064)) * vec2(3.8,16.);
+        color += vec3(.034,.11,.074) * film.b * (1. - .76 * mask) * (1. - smoothstep(.1,1.,dot(panel,panel)));
         gl_FragColor = vec4(color, max(mask,clamp(a,0.,.85)));
       }`,
   });

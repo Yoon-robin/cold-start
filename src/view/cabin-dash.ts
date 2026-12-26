@@ -18,8 +18,16 @@ export function dashboard(dash: THREE.Group, m: Finishes, display: THREE.Materia
     ].map(([z, y]): Point => [x, y - drop, z]);
   }));
   part(dash, m.vinyl, top, 0x39393c);
+  // 덮개에 가려지는 뿌리와 유리 밑 홈에 닿는 빛은 정점에 미리 줄여 둬요.
+  const pos = top.attributes.position, color = top.attributes.color;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const gap = Math.max(Math.abs(x + 370) - 198, -z - 665);
+    const shade = Math.min(1, Math.max(.28, (gap + 25) / 109), Math.max(.19, (z + 983 - bow(x)) / 210));
+    color.setXYZ(i, color.getX(i) * shade, color.getY(i) * shade, color.getZ(i) * shade);
+  }
   for (const s of [-1, 1]) {
-    const defrost = group(dash, s * 322, 898, -841, -0.074, -s * 0.075);
+    const defrost = group(dash, s * 322, 900, -841, -0.074, -s * 0.075);
     part(defrost, m.rubber, pad(482, 8, 54, 4, 2), 0x131316);
     for (const z of [-15, -6, 3, 12]) part(defrost, m.trim, new THREE.BoxGeometry(460, 4, 3).translate(0, 5, z), 0x363638);
     for (let i=-3; i<=3; i++) part(defrost, m.trim, new THREE.BoxGeometry(3, 4, 44).translate(i * 61, 5, 0), 0x28282b);
@@ -45,14 +53,24 @@ export function dashboard(dash: THREE.Group, m: Finishes, display: THREE.Materia
   part(recess, m.rubber, pad(468, 199, 29, 78, 8, 7), 0x151617);
   part(dash, m.vinyl, pad(464, 80, 102, 32, 12, 5).translate(-370, 728, -472), 0x313133);
   for (const s of [-1, 1]) {
+    const demist = group(dash, s * 684, 896, -652, -0.026, -s * 0.17);
+    demist.rotation.z = -s * 0.073;
+    part(demist, m.rubber, pad(48, 116, 10, 14, 2).rotateX(-Math.PI / 2), 0x19191b);
+    for (let j = -2; j <= 2; j++) {
+      part(demist, m.trim, new THREE.BoxGeometry(2.8, 3, 101 - 4 * j * j).translate(j * 7, 5, 0), 0x37373a);
+    }
     const inlet = group(dash, s * 657, 817, -477, -0.21, -s * 0.22);
     part(inlet, m.vinyl, pad(117, 105, 68, 24, 9, 5).translate(0, 0, -32), 0x343435);
     vent(inlet, m, 98, 72, s);
   }
+  const cover = group(dash, 391, 836, -534 + bow(391) * .6, 0, -0.062);
+  part(cover, m.rubber, pad(380, 79, 12, 16, 3, 4), 0x101114);
+  part(cover, m.vinyl, pad(375, 74, 15, 14, 4, 4), 0x39393b);
   const box = group(dash, 393, 626, -474, -0.07, -0.1);
   part(box, m.rubber, pad(440, 205, 37, 25, 6), 0x171718);
   part(box, m.vinyl, pad(433, 198, 40, 23, 5).translate(0, 0, 1), 0x55524f);
   part(box, m.rubber, pad(120, 41, 9, 11).translate(0, 55, 21), 0x151518);
   part(box, m.trim, pad(107, 21, 11, 7, 3).translate(0, 61, 24), 0x474441);
+  part(box, m.metal, tube([[-47, 68, 29], [0, 68, 30], [47, 68, 29]], 1.15), 0x888680);
   consolePanel(dash, m, display);
 }

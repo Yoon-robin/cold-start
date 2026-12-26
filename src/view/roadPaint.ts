@@ -158,11 +158,16 @@ export function sheeting() {
     g.beginPath(); g.moveTo(98, 216); g.lineTo(98, 176); g.quadraticCurveTo(98, 148, 124, 148); g.lineTo(140, 148); g.stroke();
     g.fillStyle = '#101213'; g.beginPath(); g.moveTo(132, 104); g.lineTo(186, 148); g.lineTo(132, 192); g.fill();
     g.restore();
-    const lens = g.createRadialGradient(632, 121, 28, 640, 128, 120);
-    lens.addColorStop(0, '#ffffff'); lens.addColorStop(0.82, '#d3d6d9'); lens.addColorStop(0.93, '#7f817d'); lens.addColorStop(1, '#d4d4d4');
-    g.fillStyle = lens; g.fillRect(512, 0, 256, 256);
-    g.fillStyle = '#10111224';
-    for (let y = 0; y < 253; y += 6) for (let x = 514; x < 766; x += 6) g.fillRect(x + (y % 12) / 2, y, 2, 3);
+    // 반사판의 렌즈. 프리즘마다 되돌리는 빛이 달라야 하얀 동그라미로 뭉개지지 않아요. 붙일 때 위아래로 두 배 늘어나요.
+    const prism = createRng(64);
+    g.fillStyle = '#3a3d40'; g.fillRect(512, 0, 256, 256);
+    for (let row = 0; row < 10; row++) for (let i = 0; i < 7; i++) {
+      const x = 531 + (i + (row % 2) / 2) * 31, y = 67 + row * 13.5, light = 115 + 140 * prism() ** 0.7;
+      g.fillStyle = `rgb(${light}, ${light}, ${light})`;
+      g.beginPath();
+      for (let j = 0; j < 6; j++) g.lineTo(x + 16 * Math.sin(j * Math.PI / 3), y + 8 * Math.cos(j * Math.PI / 3));
+      g.fill();
+    }
     g.textBaseline = 'middle'; g.textAlign = 'center';
     for (const [x, label, bg] of [[0, '비상전화', '#006342'], [256, '비상구', '#007948'], [512, '제설함', '#f7bc19']] as const) {
       g.fillStyle = bg; g.fillRect(x, 256, 256, 256);

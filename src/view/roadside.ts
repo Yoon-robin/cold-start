@@ -63,20 +63,24 @@ function yieldTo<M extends THREE.Material>(material: M, uCar: { value: THREE.Mat
 }
 
 /**
- * 역반사 표지: 전조등이 닿는 앞쪽에서 빛나고, 코앞에서는 눈부시지 않게 줄여요.
+ * 역반사 표지: 우리 전조등의 빛을 온 쪽으로만 되돌려요. 그래서 운전석에서는 빛나고, 길가 카메라와 거울에서는 어두워요.
  * 빛을 받는 재질이어야 가로등이 번진 안개도 받아요(haze.ts). 아니면 멀리서 판만 까맣게 떠 보여요.
  */
-function retro(options: THREE.MeshLambertMaterialParameters, gain: number): THREE.MeshLambertMaterial {
+function retro(options: THREE.MeshLambertMaterialParameters, gain: number, uCar: { value: THREE.Matrix4 }): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial(options);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGain = { value: gain };
+    shader.uniforms.uCar = uCar;
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uGain;')
+      .replace('#include <common>', '#include <common>\nuniform float uGain;\nuniform mat4 uCar;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float reach = length(vViewPosition);
-        float beam = smoothstep(.70, .97, vViewPosition.z / reach);
-        totalEmissiveRadiance += diffuseColor.rgb * beam * uGain * min(1., reach / 14.) / (1. + reach * reach * .0011);
-        diffuseColor.rgb *= .25;`)
+        vec3 eye = (uCar * vec4(cameraPosition, 1.)).xyz, lamp = vec3(0., .62, -2.1);
+        vec3 spot = (uCar * vec4(cameraPosition - vViewPosition * mat3(viewMatrix), 1.)).xyz;
+        vec3 ray = normalize(spot - lamp), miss = ray - normalize(spot - eye);
+        float beam = smoothstep(.42, .9, -ray.z) / (1. + dot(miss, miss) * 25.);
+        totalEmissiveRadiance += diffuseColor.rgb * beam * uGain / (1. + reach * reach * .0011);
+        diffuseColor.rgb *= .42;`)
       // 안개를 코앞까지 다 받으면 터널등 옆의 초록 표지판이 허옇게 떠서 글이 안 읽혀요.
       .replace('#include <fog_fragment>', `vec3 clear = gl_FragColor.rgb;
         #include <fog_fragment>
@@ -118,7 +122,7 @@ export class Roadside {
       tunnel: lining(),
       lamp: new THREE.MeshBasicMaterial({ ...shared, color: new THREE.Color(13, 8, 3) }),
       led: new THREE.MeshBasicMaterial({ ...shared, color: new THREE.Color(8, 10.5, 13) }),
-      sign: yieldTo(retro({ map: sheeting(), vertexColors: true }, 2.38), this.uCar),
+      sign: yieldTo(retro({ map: sheeting(), vertexColors: true }, 2.38, this.uCar), this.uCar),
       glass: yieldTo(mirrorGlass(), this.uCar),
     };
     const glow = { map: paintGlow(true), ...SHINE, depthWrite: false, fog: true };
@@ -163,7 +167,7 @@ export class Roadside {
     }
     for (const [i, piece] of this.pieces) {
       piece.visible = i >= from - 1 && i <= to + 1;
-      if (piece.userData.bank) piece.userData.bank.visible = Math.abs(START + (i + 0.5) * LENGTH - s) < 122;
+      if (piece.userData.bank) piece.userData.bank.visible = Math.abs(START + (i + 0.5) * LENGTH - s) < 110 + LENGTH / 2;
       if (!piece.visible && !this.isHome(i)) this.remove(i);
     }
   }
@@ -247,7 +251,7 @@ export class Roadside {
           if (s < from || s >= to) continue;
           const p = road.at(s), exit = s === note.end;
           const f = portal(parts, p, exit);
-          const material = retro({ map: nameplate(note.end - note.s) }, 1.25);
+          const material = retro({ map: nameplate(note.end - note.s) }, 1.25, this.uCar);
           const plaque = new THREE.Mesh(new THREE.PlaneGeometry(6.218, 1.014), material);
           plaque.userData.owned = true;
           plaque.position.copy(f(0, 7.655, 0.314));
@@ -297,7 +301,7 @@ export class Roadside {
       g.font = font(68); g.fillText('km', 296, 156);
       patina(g);
     });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1), yieldTo(retro({ map: board }, 1.7), this.uCar));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1), yieldTo(retro({ map: board }, 1.7, this.uCar), this.uCar));
     sign.userData.owned = true;
     sign.position.set(0, 2.3, 0.003);
     stand.add(sign);
@@ -321,7 +325,7 @@ export class Roadside {
       g.textAlign = 'right'; g.fillText(word, 1456, 136);
       patina(g);
     });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.6), yieldTo(retro({ map: board }, 1.7), this.uCar));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.6), yieldTo(retro({ map: board }, 1.7, this.uCar), this.uCar));
     sign.userData.owned = true;
     sign.position.copy(panel(0, 0, 0.002));
     sign.rotation.y = -p.psi;

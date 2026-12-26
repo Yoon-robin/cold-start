@@ -102,12 +102,14 @@ export class Burst {
             vTint = vec4(lit * vec3(.92, .97, 1.08) * (kind < .5 ? 1. : 1.4), a * (kind < .5 ? smoothstep(.6, 1.6, near) : smoothstep(.35, .7, near) * look.x / (size * (1. + vLong * .2))));
           } else {
             vec3 v = (motion.xyz - fall) * exp(-drag * t) + fall;
-            vec4 tail = viewMatrix * vec4(p - v * .02, 1.);
+            vec4 tail = viewMatrix * vec4(p - v * .028, 1.);
             vec2 along = at.xy / -at.z - tail.xy / -tail.z;
             along = length(along) > 1e-5 ? normalize(along) : vec2(0., 1.);
+            vLong = length(at.xy - tail.xy) * .5 / look.x;
             at = mix(tail, at, position.y * .5 + .5);
-            at.xy += vec2(-along.y, along.x) * position.x * look.x;
-            vTint = vec4(vec3(12., 4.4, .9) * (1. - age) * (1. - age) * smoothstep(.5, 1.5, near), 0.);
+            at.xy += (vec2(-along.y, along.x) * position.x + along * position.y) * look.x;
+            // 쇳가루는 식으면서 노란빛에서 붉은빛으로 바뀌고, 알갱이마다 밝기가 달라요.
+            vTint = vec4(mix(vec3(17., 8., 2.6), vec3(6., .9, .08), min(1., age * 1.6)) * (1. - age) * (.7 + 2. * vSeed * vSeed) * smoothstep(.5, 1.5, near), 0.);
           }
           gl_Position = projectionMatrix * at;
         }`,
@@ -119,8 +121,9 @@ export class Burst {
           return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + 1.), f.x), f.y);
         }
         void main() {
-          if (vKind > 1.5) { gl_FragColor = vec4(vTint.rgb * smoothstep(1., .2, abs(vAt.x)), 0.); return; }
           float r = length(vec2(vAt.x, max(0., abs(vAt.y) * (vLong + 1.) - vLong))), a = vTint.a;
+          // 불티는 머리가 가장 밝고 꼬리로 갈수록 가늘고 어두워요.
+          if (vKind > 1.5) { float head = vAt.y * .5 + .5; gl_FragColor = vec4(vTint.rgb * head * head * smoothstep(.2 + .8 * head, 0., r), 0.); return; }
           if (vKind < .5) a *= smoothstep(1., .1, r + (cloud(vAt * 2.4 + 7.) * .6 + cloud(vAt * 6.) * .4 - .5) * .9) * smoothstep(0., 1., vLift);
           else a *= vLong > 0. ? smoothstep(1., 0., r) : smoothstep(1., .5, r + (cloud(vAt * 2.) - .5) * .8);
           gl_FragColor = vec4(vTint.rgb * a, a);
