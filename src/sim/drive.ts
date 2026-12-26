@@ -2,7 +2,7 @@ import { CAR, clutchSlip, createCar, hit, stepCar, type Car, type Controls } fro
 import { CELL, Forest } from './forest.ts';
 import type { Corner, Entry } from './notes.ts';
 import { clamp, lerp, smoothstep } from './random.ts';
-import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, RAIL_LAT, railAt, Road, START, STEP, TUNNEL_WALL, type Sample, type Spot } from './road.ts';
+import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, RAIL_LAT, railAt, Road, START, STEP, TUNNEL_WALL, YARD, type Sample, type Spot } from './road.ts';
 import { addMark, TRACE_STEP } from './trace.ts';
 
 export const SPRINT = 3000;
@@ -109,6 +109,8 @@ const SCRAPE = { slow: 0.12, fade: 0.1 } as const;
 const ICE_CRAWL = 0.4;
 
 /** 길 밖 눈에 파묻혀 이만큼(초) 서 있으면 혼자서는 못 나와요. 재 본 일곱 번 가운데 네 번은 앞뒤로 빼 봐도 25초 안에 못 나왔어요. */
+/** 눈길에서 브레이크를 끝까지 밟았을 때 줄어드는 빠르기(m/s²) */
+const HARD = 6;
 const SUNK = 4;
 
 /** 굽이를 연습할 때 굽이보다 이만큼(m) 앞에서 출발해, 이만큼(m) 지나서도 길 위에 있으면 돈 거예요. 앞이 짧으면 사고 난 속도까지 못 올려서 연습이 안 돼요. */
@@ -247,10 +249,13 @@ export class Drive {
       return;
     }
     this.road.extend(this.spot.s + 480, car.z - 300);
-    const count = Math.max(1, Math.ceil(elapsed / SUBSTEP));
+    const count = Math.max(1, Math.ceil(elapsed / SUBSTEP)), { yard } = this.road;
+    // 정상 휴게소가 옆으로 비스듬히 보이는 자리에 서게 밟아요. 너무 빨리 들어왔으면 힘껏 밟고 조금 지나쳐서 서요.
+    const goal = outcome.kind === 'finish' && !this.practice && yard ? (yard.from + yard.to) / 2 - 9 : Infinity;
     for (let i = 0; i < count; i++) {
+      const press = goal === Infinity ? 0.45 : clamp(car.vx ** 2 / (2 * Math.max(1, goal - this.spot.s)) / HARD, 0.15, 0.8);
       // 거의 섰을 때 세게 밟고 있으면 후진 기어가 들어가요.
-      const brake = car.vx > 0.6 ? 0.45 : car.vx > 0.3 ? 0.1 : 0;
+      const brake = car.vx > 0.6 ? press : car.vx > 0.3 ? 0.1 : 0;
       this.move({ steer: steerAlong(this.road, car, this.spot.s, 1.1), throttle: 0, brake }, elapsed / count);
       this.collide(elapsed / count);
       this.grind(elapsed / count);
@@ -507,7 +512,8 @@ export class Drive {
 
   private judge(): void {
     if (this.outcome) return;
-    if (Math.abs(this.spot.lat) > 26 || this.spot.s < START + 15) {
+    const { s, lat } = this.spot;
+    if (Math.abs(lat) > 26 || (Math.abs(lat) > YARD.wall && this.road.inYard(s, lat) > 0.5) || s < START + 15) {
       this.outcome = { kind: 'crash', cause: 'lost' };
       return;
     }

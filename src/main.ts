@@ -813,10 +813,11 @@ function advance(dt: number): void {
       const warning = drive.mode === 'endless' ? caller.warn(drive.lead) : null;
       if (warning) voice.say(warning);
     } else {
-      // 부딪힌 순간을 잠깐 보여 주고 결과를 띄워요.
-      if (resultDelay === 0) { voice.stop(); saveOutcome(); }
+      // 부딪힌 순간이나 정상 휴게소에 닿은 것을 잠깐 보여 주고 결과를 띄워요.
+      const isArrival = drive.outcome.kind === 'finish' && !drive.practice;
+      if (resultDelay === 0) { voice.stop(); saveOutcome(); if (isArrival) sound?.notch(); }
       resultDelay += dt;
-      if (resultDelay > (drive.outcome.kind === 'crash' ? 0.9 : 1.3)) {
+      if (resultDelay > (isArrival ? 2.6 : drive.outcome.kind === 'crash' ? 0.9 : 1.3)) {
         if (drive.practice && drive.outcome.kind === 'crash') practise();
         else if (drive.mode === 'free' && !drive.practice) recover();
         else finish();

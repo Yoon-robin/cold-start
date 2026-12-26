@@ -12,6 +12,7 @@ import { Post } from './post.ts';
 import { knock, settle, sway, type Body, type Lean } from './ride.ts';
 import { Rival } from './rival.ts';
 import { Flares } from './flares.ts';
+import { Summit } from './summit.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
 import { Sharpness } from './sharpness.ts';
 import { canSee, fitLens, planShots, type Room, type Shot } from './shots.ts';
@@ -83,6 +84,7 @@ export class World {
   private readonly rival = new Rival();
   private readonly own = new Own();
   private readonly flares = new Flares();
+  private readonly summit = new Summit();
   private readonly wreck = new Wreck();
   private readonly sky = new Sky();
   private drive!: Drive;
@@ -162,7 +164,7 @@ export class World {
     this.terrain = new Terrain(this.preset.land);
     this.roadside = new Roadside(this.preset.ahead);
     this.trees = new Trees(this.preset.trees);
-    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.rival.beam, this.rival.beam.target, this.flares.group, this.wreck.group, this.sky.mesh);
+    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.rival.beam, this.rival.beam.target, this.summit.group, this.flares.group, this.wreck.group, this.sky.mesh);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples);
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
@@ -175,6 +177,7 @@ export class World {
     this.renderer.compile(this.rival.group, this.camera, this.scene);
     this.renderer.compile(this.own.group, this.camera, this.scene);
     this.renderer.compile(this.flares.group, this.camera, this.scene);
+    this.renderer.compile(this.summit.group, this.camera, this.scene);
     this.renderer.compile(this.wreck.group, this.camera, this.scene);
     this.renderer.compile(this.front.mesh, this.camera, this.scene);
     this.renderer.compile(this.burst.mesh, this.camera, this.scene);
@@ -196,6 +199,7 @@ export class World {
       this.terrain.reset(drive.road);
       this.trees.reset(drive.course.forest);
       this.flares.place(drive.road);
+      this.summit.place(drive.road);
     }
     if (this.sharpness.raise()) this.resize();
     this.settle();
@@ -356,6 +360,7 @@ export class World {
     this.hemi.intensity = lerp(0.075, 0.02, tunnel);
     this.moon.intensity = 0.2 * (1 - tunnel) * (1 - storm * 0.6);
     const spots = findLamps(road, spot.s, LAMPS, [
+      ...this.summit.update(this.now, spot.s, this.replay ? FLARE_FAR : 1),
       ...this.flares.burn(dt, this.now, drive.mode === 'sprint' ? spot.s : Infinity, this.burst, this.shake, this.replay ? FLARE_FAR : 1),
       ...this.wreck.update(this.now, this.camera.getWorldPosition(new THREE.Vector3()), spot.s, this.shake),
     ]);
@@ -540,7 +545,11 @@ export class World {
   private moveCamera(dt: number, speed: number): void {
     const { car, road, spot } = this.drive;
     const isCabin = this.view === 'cabin';
-    this.look += (gazeAlong(road, car, spot.s, Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect)) - this.look) * Math.min(1, 5 * dt);
+    const half = Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect);
+    // 정상에 닿으면 길이 아니라 불 켜진 휴게소를 봐요. 급히 돌리면 어지러워서 천천히 돌려요.
+    const isArrived = this.drive.outcome?.kind === 'finish' && !this.drive.practice;
+    const gaze = (isArrived ? this.summit.findBearing(car) : undefined) ?? gazeAlong(road, car, spot.s, half);
+    this.look += (gaze - this.look) * Math.min(1, (isArrived ? 2 : 5) * dt);
     this.jolt *= Math.exp(-5 * dt);
     const { lean } = this;
     sway(lean, car.ax, car.ay, dt);

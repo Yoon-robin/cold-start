@@ -177,6 +177,7 @@ export class Hud {
     this.waited = REST;
     this.coach.restart();
     this.hasPassedBest = this.isDone = false;
+    this.root.classList.remove('arrived');
     this.delta.hidden = true;
     this.hint.hidden = true;
     this.isNew = isNewcomer();
@@ -221,11 +222,9 @@ export class Hud {
     // "그냥 달리기"에서는 재촉하는 것 없이 온 거리만 보여요.
     const isFree = mode === 'free';
     write(this.time, drive.practice ? '' : isFree ? formatDistance(drive.distance) : formatTime(drive.time));
-    // 문을 지나는 순간 시계가 멈춘 것을 알아채게 해요.
-    if (drive.outcome?.kind === 'finish' && !this.isDone) { this.isDone = true; move(this.time, { transform: 'scale(1.25)' }, 520); }
     const whole = mode === 'sprint' ? SPRINT : best.endless || 5000, left = Math.max(0, whole - drive.distance);
     const isClosing = best.endless > 0 && left > 0 && left < CLOSING;
-    write(this.far, drive.practice ? '굽이 연습' : isFree ? '' : mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));
+    write(this.far, drive.practice ? '굽이 연습' : isFree ? '' : drive.outcome?.kind === 'finish' ? '정상' : mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));
     this.bar.parentElement!.hidden = isFree;
     this.bar.style.transform = `scaleX(${Math.min(1, drive.distance / whole)})`;
     this.lead.hidden = mode !== 'endless';
@@ -274,6 +273,13 @@ export class Hud {
       if (mode === 'endless' && !this.hasPassedBest && best.endless && drive.distance > best.endless) { this.hasPassedBest = true; this.pop('최고 기록이에요', true, drive.time); }
     }
     if (drive.time > this.deltaUntil) this.delta.hidden = true;
+    // 문을 지나는 순간 멈춘 시계가 앞유리 한가운데로 커지며 나와요. 결과 창은 여기서 숫자를 받아 가요.
+    if (drive.outcome?.kind === 'finish' && !drive.practice && !this.isDone) {
+      this.isDone = true;
+      const from = boxOf(this.time);
+      this.root.classList.add('arrived');
+      move(this.time, { transform: toPlace(from, boxOf(this.time)) }, 460);
+    }
 
     this.stuck = drive.started && v < 0.8 ? this.stuck + passed : 0;
     const { classList } = document.documentElement;

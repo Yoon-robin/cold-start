@@ -143,10 +143,10 @@ export function* banks(b: Batch, road: Road, from: number) {
       const side = (Math.sign(p.slope) || 1) * (grass() < 0.74 ? 1 : -1);
       const lat = side * (7.94 + grass() ** 2 * 1.6), root = frame(p, lat)(0, 0);
       const site = road.survey(root.x, root.z);
-      if (site.gap > Math.abs(lat) - 0.08 && !site.tunnel) brush(b, frame(p, lat, site.y - p.y + 0.11), grass);
+      if (site.gap > Math.abs(lat) - 0.08 && !site.tunnel && !road.inYard(s, lat)) brush(b, frame(p, lat, site.y - p.y + 0.11), grass);
     }
     if (Math.abs(p.slope) < 0.34) continue;
-    if (loose() < 0.15) slump(b, road, p, loose);
+    if (loose() < 0.15 && !road.inYard(s, Math.sign(p.slope) * 7)) slump(b, road, p, loose);
     if (rng() > 0.125) continue;
     const side = Math.sign(p.slope), tilt = rng() * 0.85 - 0.42;
     const count = 2 + rng() * 4;
@@ -154,7 +154,7 @@ export function* banks(b: Batch, road: Road, from: number) {
       const q = road.at(s + (rng() - 0.5) * 3.8), w = 0.22 + rng() ** 1.5 * 0.74;
       const lat = side * (7.4 + w * 1.28 + rng() ** 2 * 2.5);
       const at = frame(q, lat)(0, 0), site = road.survey(at.x, at.z);
-      if (site.gap < Math.abs(lat) - 0.1 || site.tunnel) continue;
+      if (site.gap < Math.abs(lat) - 0.1 || site.tunnel || road.inYard(q.s, lat)) continue;
       outcrop(b, frame(q, lat, site.y - q.y - w * 0.32), w, w * (0.45 + rng() * 1.13), w * (0.81 + rng() * 1.34), tilt, side, rng);
     }
   }

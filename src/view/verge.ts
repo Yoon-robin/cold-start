@@ -5,7 +5,7 @@ import { V, frame, frost, iron, mound, rubber, sides, steel, type Frame, type Pa
 function ground(road: Road, p: Sample, lat: number) {
   const at = frame(p, lat)(0, 0);
   const site = road.survey(at.x, at.z);
-  if (site.gap < Math.max(9.5, Math.abs(lat) - 0.1) || site.tunnel || p.tunnel) return;
+  if (site.gap < Math.max(9.5, Math.abs(lat) - 0.1) || site.tunnel || p.tunnel || road.inYard(p.s, lat)) return;
   return site.y - p.y;
 }
 

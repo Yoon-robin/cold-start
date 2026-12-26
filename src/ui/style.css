@@ -104,6 +104,11 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 #delta { display: inline-block; width: max-content; margin-top: .625rem; font-size: 1rem; font-weight: 700; white-space: nowrap; }
 #delta b { display: block; font-size: clamp(1.75rem, 2.6vw, 2.375rem); font-weight: 400; line-height: 1; margin-bottom: .1875rem; } #delta b:empty { display: none; }
 #delta.ahead { --face: #14609c; }
+/* 정상에 닿으면 멈춘 시계가 앞유리 한가운데로 나와요. */
+.arrived .trip { left: 0; right: 0; width: auto; top: max(var(--pad), env(safe-area-inset-top), 9vh); display: grid; justify-items: center; }
+.arrived #far { order: -1; margin: 0; font-size: clamp(1.5rem, 3vw, 2.25rem); font-weight: 800; letter-spacing: -.02em; } .arrived .track { display: none; }
+.arrived #time { margin: .125rem 0 0; font-size: clamp(3.25rem, min(9vw, 17vh), 7.5rem); transform-origin: 50% 50%; }
+.arrived #delta { position: relative; left: 0; margin: .625rem 0 0; font-size: 1rem; max-width: none; white-space: nowrap; }
 .notes { position: absolute; top: max(var(--pad), env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); }
 .note { --face: var(--glass); display: flex; align-items: center; gap: .625rem; color: var(--snow); padding: .375rem 1.25rem .375rem .875rem; text-shadow: none; white-space: nowrap; }
 .note svg { width: 3rem; height: 3rem; stroke-width: 7; }

@@ -87,6 +87,10 @@ export function coverHeight(road: Road, s: number, lat: number): number {
   return p.y + 9.4 + smoothstep(0, 30, inside) * (12 + lumps) + smoothstep(0, 5, inside) * lumps * 0.2 - Math.max(0, a - 12) ** 1.35 * 0.55;
 }
 
+/** 정상 휴게소의 빈터: 산비탈을 깎아 길 높이로 고른 곳. 길 가운데에서 wall(m)부터는 건물이 서 있어요. 결승선(3000 m) 앞의 땅은 기록과 자취가 달라지지 않게 건드리지 않아요. */
+export const YARD = { from: 3012, to: 3090, long: 34, blend: 8, near: 6, deep: 23, back: 34, wall: 13 } as const;
+export interface Yard { from: number; to: number; side: Side }
+
 /** 가로등은 난간 맞은편에 서요. */
 export const lampSide = (p: Sample): Side => (p.rail ? (-p.rail as Side) : 1);
 
@@ -106,6 +110,7 @@ export class Road {
   private untilTunnel: number;
   private tunnelFrom = Infinity;
   private tunnelTo = -Infinity;
+  private found: Yard | null | undefined;
 
   constructor(seed: number) {
     this.seed = seed;
@@ -132,6 +137,32 @@ export class Road {
       ice: lerp(a.ice, b.ice, t), tunnel: lerp(a.tunnel, b.tunnel, t),
       isLit: a.isLit, rail: a.rail, railFrom: a.railFrom, birch: a.birch,
     };
+  }
+
+  /** 정상 휴게소의 빈터. 터널이나 급한 굽이뿐이라 자리가 없는 길이면 null이에요. */
+  get yard(): Yard | null {
+    if (this.found !== undefined) return this.found;
+    this.extend(YARD.to + 80);
+    // 굽은 길이 빈터를 가로지르면, 빈터 안쪽에서 가장 가까운 길이 옆의 길이 아니에요.
+    const isClear = (p: Sample, side: Side) => {
+      const x = p.x + Math.cos(p.psi) * YARD.deep * side, z = p.z + Math.sin(p.psi) * YARD.deep * side;
+      return this.samples.every((q) => Math.abs(q.s - p.s) > 120 || Math.hypot(q.x - x, q.z - z) > YARD.deep - 1.5);
+    };
+    for (let from: number = YARD.from; from + YARD.long <= YARD.to; from += STEP) {
+      const to = from + YARD.long, near = this.samples.filter((p) => p.s >= from - YARD.blend && p.s <= to + YARD.blend);
+      // 되도록 산 쪽을 깎아요.
+      const up: Side = near[near.length >> 1].slope < 0 ? -1 : 1;
+      const side = ([up, -up] as Side[]).find((side) => near.every((p) => !p.tunnel && p.rail !== side && isClear(p, side)));
+      if (side) return this.found = { from, to, side };
+    }
+    return this.found = null;
+  }
+
+  /** 길을 따라 s, 길 가운데에서 lat만큼 떨어진 곳이 빈터인 정도 0..1 */
+  inYard(s: number, lat: number): number {
+    if (s < YARD.from - YARD.blend || s > YARD.to + YARD.blend || !this.yard) return 0;
+    const { from, to, side } = this.yard, out = lat * side;
+    return smoothstep(from - YARD.blend, from, s) * smoothstep(to + YARD.blend, to, s) * smoothstep(YARD.near - 1, YARD.near, out) * smoothstep(YARD.back, YARD.deep, out);
   }
 
   /** hint 표본 근처에서 (x, z)에 가장 가까운 길 위의 자리 */
@@ -170,7 +201,7 @@ export class Road {
   survey(x: number, z: number): { y: number; gap: number; tunnel: number } {
     const reach = 36;
     const list = this.samples;
-    let sum = 0, total = 0, nearest = Infinity, tunnel = 0;
+    let sum = 0, total = 0, nearest = Infinity, tunnel = 0, by = 0, lean = 0;
     for (let i = this.firstBelow(z + reach); i < list.length && list[i].z > z - reach; i += 2) {
       const p = list[i];
       const dx = x - p.x, dz = z - p.z;
@@ -181,13 +212,14 @@ export class Road {
       const mound = p.tunnel > 0 ? p.tunnel * 13 * smoothstep(8.5, 12.5, Math.abs(lat)) : 0;
       sum += w * (p.y + lateralRise(lat, p.slope) + mound);
       total += w;
-      if (d2 < nearest) { nearest = d2; tunnel = p.tunnel; }
+      if (d2 < nearest) { nearest = d2; tunnel = p.tunnel; by = i; lean = lat; }
     }
     if (total === 0) return { y: list[z > list[0].z ? 0 : list.length - 1].y, gap: Infinity, tunnel: 0 };
     const gap = Math.sqrt(nearest);
     const rough = clamp((gap - 5) / 12, 0, 1);
     const y = sum / total + rough * (noise2(x / 13, z / 13, this.seed) * 1.5 + noise2(x / 4, z / 4, this.seed + 1) * 0.35);
-    return { y, gap, tunnel };
+    const near = list[by], along = near.s + (x - near.x) * this.sin[by] - (z - near.z) * this.cos[by], flat = this.inYard(along, lean);
+    return { y: flat ? lerp(y, this.at(along).y - 0.08, flat) : y, gap, tunnel };
   }
 
   /** 차가 밟는 높이. 화면의 길 메시도 같은 함수를 써요. */
