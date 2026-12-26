@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { noise2, smoothstep } from '../sim/random.ts';
-import type { Road } from '../sim/road.ts';
+import { noise1, noise2, smoothstep } from '../sim/random.ts';
+import { crossSection, type Road } from '../sim/road.ts';
 import { ROAD_SPAN } from './textures.ts';
 
 /** 한 번에 까는 길의 길이(m) */
 export const LENGTH = 64;
 /** 눈덩이와 바큇자국이 보이게 1 m를 몇 줄로 나눌지 */
 const FINE = 3;
-const HALF_ROW = [0, 0.45, 0.85, 1.3, 2, 2.8, 3.4, 3.7, 3.9, 4.1, 4.28, 4.45, 4.62, 4.78, 4.94, 5.1, 5.26, 5.42, 5.6, 5.8, 6.05, 6.35, 6.7, 7.1, 7.6, 8.4];
+const HALF_ROW = [0, 0.45, 0.85, 1.3, 2, 2.8, 3.4, 3.7, 3.9, 4.1, 4.28, 4.45, 4.62, 4.78, 4.94, 5.1, 5.26, 5.49, 5.8, 6.05, 6.35, 6.6, 6.85, 7.1, 7.36, 7.64, 7.96, 8.52, 9.42, 10.4];
 const ROW = [...HALF_ROW.slice(1).reverse().map((v) => -v), ...HALF_ROW];
 const COLS = ROW.length, ROWS = LENGTH * FINE + 1;
 
@@ -16,6 +16,10 @@ for (let r = 0, k = 0; r < ROWS - 1; r++) for (let i = 0; i < COLS - 1; i++) {
   const a = r * COLS + i, b = a + 1, c = a + COLS, d = c + 1;
   INDEX.set([a, b, c, b, d, c], k);
   k += 6;
+}
+
+export function brokenSnow(s: number, lat: number) {
+  return smoothstep(-0.72, 0.43, noise1(s / 6, lat > 0 ? 319 : -319));
 }
 
 /** 터널의 가까운 어귀에서 안으로 들어온 거리(m). 밖이면 0 */
@@ -31,26 +35,46 @@ export function* layRoad(road: Road, from: number): Generator<void, THREE.Buffer
   for (let m = 0; m <= LENGTH; m++) {
     const p = road.at(from + m), c = Math.cos(p.psi), s = Math.sin(p.psi);
     ROW.forEach((lat, i) => {
-      const sink = p.tunnel > 0.5 ? 0 : 0.25 * smoothstep(7.5, 8.4, Math.abs(lat));
+      const sink = p.tunnel > 0.5 ? 0 : 0.55 * smoothstep(9.1, 10.4, Math.abs(lat));
       ground[m * COLS + i] = road.height(p.x + c * lat, p.z + s * lat, { s: p.s, lat, index: 0 }) - sink;
     });
-    if (m % 16 === 15) yield;
+    if (m % 8 === 7) yield;
   }
 
   const position = new Float32Array(ROWS * COLS * 3), uv = new Float32Array(ROWS * COLS * 2), surface = new Float32Array(ROWS * COLS * 3);
   for (let r = 0, v = 0; r < ROWS; r++) {
     const p = road.at(from + r / FINE), c = Math.cos(p.psi), s = Math.sin(p.psi);
+    // 터널 벽에서 높이가 끊겨요. 벽 안쪽 첫 줄을 경계에 붙여 수직 단면을 만들어요.
+    const wall = p.tunnel > 0.5 && p.tunnel < 0.75 ? road.at(Math.round(p.s)) : undefined;
     const m = Math.min(LENGTH - 1, Math.floor(r / FINE)), t = r / FINE - m, inside = depth(road, p.s);
     for (let i = 0; i < COLS; i++, v++) {
       const lat = ROW[i], a = Math.abs(lat), low = ground[m * COLS + i];
       // 제설차가 밀어 둔 눈덩이. 바퀴가 다니는 곳에는 없어요.
-      const pile = smoothstep(3.9, 4.7, a) * smoothstep(6.9, 5.5, a) * (1 - p.tunnel);
-      const lump = pile && pile * (0.13 * noise2(p.s * 0.9, lat * 1.6, 61) + 0.075 * Math.abs(noise2(p.s * 2.6, lat * 3.4, 62)) - 0.02);
-      position.set([p.x + c * lat, low + (ground[(m + 1) * COLS + i] - low) * t + lump, p.z + s * lat], v * 3);
+      let lump = 0;
+      const broken = a > 3.9 && a < 6.05 ? brokenSnow(p.s, lat) : 0;
+      if (a > 3.9 && a < 6.05 && !p.tunnel) {
+        const blade = 4.56 + noise1(p.s / 3, lat > 0 ? 75 : 74) * 0.13;
+        const cut = smoothstep(blade - 0.1, blade + 0.12, a) - smoothstep(4.03, 5.08, a);
+        lump = (0.29 + broken * 0.71) * smoothstep(3.9, 4.4, a) * smoothstep(6.05, 5.2, a) *
+          (0.093 * cut + 0.034 * noise2(p.s, lat, 61) + 0.039 * noise2(p.s * 3, lat * 4, 62));
+      }
+      if (a > 5.8 && a < 10.4 && !p.tunnel) {
+        const drift = noise2(p.s * 0.32, lat * 0.65, 89);
+        const lip = noise2(p.s * 0.85 + drift, lat * 2.1 + drift, 94);
+        const scale = 0.09 * smoothstep(5.8, 6.35, a) + 0.15 * smoothstep(6.6, 7.1, a) + 0.65 * smoothstep(7.3, 7.96, a);
+        lump = scale * smoothstep(10.4, 9, a) * (0.18 + 0.36 * drift + 0.36 * lip + 0.18 * noise2(p.s * 2.6, lat * 3.7, 95));
+      }
+      const at = wall && a > 5.4 ? wall : p;
+      const x = at.x + c * lat, z = at.z + s * lat;
+      let y = low + (ground[(m + 1) * COLS + i] - low) * t;
+      if (p.tunnel > 0 && p.tunnel < 1 && a > 5.4) {
+        y = wall ? at.y + crossSection(lat, at) : road.height(x, z, { s: at.s, lat, index: 0 });
+      }
+      position.set([x, y + lump, z], v * 3);
       uv.set([lat / ROAD_SPAN + 0.5, p.s / ROAD_SPAN], v * 2);
-      surface.set([p.ice, inside, p.s], v * 3);
+      surface.set([a >= 4.62 ? broken : p.ice, inside, at.s], v * 3);
     }
-    if (r % 48 === 47) yield;
+    if (r % 32 === 31) yield;
   }
 
   const normal = new Float32Array(ROWS * COLS * 3);
@@ -60,9 +84,14 @@ export function* layRoad(road: Road, from: number): Generator<void, THREE.Buffer
       const ax = position[e] - position[l], ay = position[e + 1] - position[l + 1], az = position[e + 2] - position[l + 2];
       const bx = position[f] - position[b], by = position[f + 1] - position[b + 1], bz = position[f + 2] - position[b + 2];
       const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, size = Math.hypot(x, y, z) * (Math.sign(y) || 1);
+      // 움푹 팬 곳과 깨진 턱 아래는 하늘빛이 덜 닿아요. 터널 밖에서만 빈 거리 값을 써요.
+      if (Math.abs(ROW[i]) > 3.8 && i && i < COLS - 1 && !surface[v * 3 + 1]) {
+        const hollow = position[l + 1] + position[e + 1] + position[b + 1] + position[f + 1] - 4 * position[v * 3 + 1];
+        surface[v * 3 + 1] = -Math.min(0.49, Math.max(0, hollow * (Math.abs(ROW[i]) < 6 ? 2.4 : 0.72)));
+      }
       normal[v * 3] = x / size; normal[v * 3 + 1] = y / size; normal[v * 3 + 2] = z / size;
     }
-    if (r === ROWS >> 1) yield;
+    if (r % 64 === 63) yield;
   }
 
   const geometry = new THREE.BufferGeometry();

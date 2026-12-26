@@ -4,7 +4,7 @@ import { CAR } from '../sim/car.ts';
 import { clamp, lerp, noise1, noise2, smoothstep } from '../sim/random.ts';
 
 // 뒤따르는 차의 전조등을 똑바로 받는 면이라 실제 색보다 어둡게 둬야 꼬리등이 묻히지 않아요.
-const PAINT = 0x35404b, GLASS = 0x0c0f13, SKY = 0x1d242c, PLASTIC = 0x16181b, RUBBER = 0x0e0f11, STEEL = 0x6d747b, SNOW = 0xb8c3cc, SALT = 0x6c747c, PLATE = 0x3f5a48, CHALK = 0x9aa39c;
+const PAINT = 0x1c364d, GLASS = 0x0c0f13, SKY = 0x1d242c, PLASTIC = 0x16181b, RUBBER = 0x0e0f11, STEEL = 0x6d747b, SNOW = 0xb8c3cc, SALT = 0x6c747c, PLATE = 0x3f5a48, CHALK = 0x9aa39c;
 /** 뒤 판과 범퍼 끝의 자리(m). 앞이 -z예요. */
 const BACK = 2.12, BUMPER = 2.2;
 type Point = readonly [number, number, number];
@@ -12,21 +12,41 @@ type Hue = number | ((x: number, y: number, z: number) => THREE.Color);
 
 // 같은 면의 이웃끼리만 법선을 나눠야 모서리에서 반사광이 꺾여요.
 function grid(cols: number, rows: number, point: (u: number, v: number) => Point, flip = false): THREE.BufferGeometry {
-  const xyz = new Float32Array((cols + 1) * (rows + 1) * 3), uv = new Float32Array((cols + 1) * (rows + 1) * 2), indices: number[] = [];
+  const count = (cols + 1) * (rows + 1), xyz = new Float32Array(count * 3), uv = new Float32Array(count * 2);
+  const indices = new Uint16Array(cols * rows * 6);
+  let next = 0;
   for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
     const k = j * (cols + 1) + i;
     xyz.set(point(i / cols, j / rows), k * 3);
-    uv.set([i / cols, j / rows], k * 2);
+    uv[k * 2] = i / cols;
+    uv[k * 2 + 1] = j / rows;
     if (i && j) {
       const a = k - cols - 2, b = a + 1, d = k - 1;
-      if (flip) indices.push(a, d, b, b, d, k);
-      else indices.push(a, b, d, b, k, d);
+      indices[next++] = a;
+      indices[next++] = flip ? d : b;
+      indices[next++] = flip ? b : d;
+      indices[next++] = b;
+      indices[next++] = flip ? d : k;
+      indices[next++] = flip ? k : d;
     }
   }
-  const g = new THREE.BufferGeometry().setIndex(indices).setAttribute('position', new THREE.BufferAttribute(xyz, 3));
+  const g = new THREE.BufferGeometry().setIndex(new THREE.BufferAttribute(indices, 1)).setAttribute('position', new THREE.BufferAttribute(xyz, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.computeVertexNormals();
-  return g;
+  // 격자의 대각선 방향이 차체에 사선으로 비치지 않도록 두 축의 접선으로 법선을 구해요.
+  const normals = new Float32Array(xyz.length), across = new THREE.Vector3(), up = new THREE.Vector3(), p = new THREE.Vector3();
+  for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
+    const k = j * (cols + 1) + i, left = k - Number(i > 0), right = k + Number(i < cols);
+    const below = j ? k - cols - 1 : k, above = j < rows ? k + cols + 1 : k;
+    across.fromArray(xyz, 3 * right).sub(p.fromArray(xyz, 3 * left));
+    up.fromArray(xyz, 3 * above).sub(p.fromArray(xyz, 3 * below));
+    // 회전체의 꼭짓점에서는 한 줄 안쪽의 접선을 써요.
+    if (!across.lengthSq()) {
+      const step = j ? -cols - 1 : cols + 1;
+      across.fromArray(xyz, 3 * (right + step)).sub(p.fromArray(xyz, 3 * (left + step)));
+    }
+    (flip ? up.cross(across) : across.cross(up)).normalize().toArray(normals, 3 * k);
+  }
+  return g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
 }
 
 /** 색을 입히고, 한 덩어리로 합칠 수 있게 속성을 맞춰요. */
@@ -45,8 +65,12 @@ function tint(g: THREE.BufferGeometry, hue: Hue, gloss = hue === PAINT ? 1 : hue
 
 const mix = (from: number, to: number, t: number) => new THREE.Color(from).lerp(new THREE.Color(to), t);
 /** 바퀴가 튀긴 눈과 염화칼슘이 아래쪽과 뒤쪽부터 말라붙어요. */
-const grimy = (hex: number) => (x: number, y: number, z: number) =>
-  mix(hex, SALT, smoothstep(.71, .28, y) * lerp(.12, .26, smoothstep(.5, 2.1, z)) * (.55 + .45 * noise2(x * 3.1 + z * 2.3, y * 6, 21)));
+const paint = new THREE.Color(PAINT), salt = new THREE.Color(SALT);
+function grimy(x: number, y: number, z: number) {
+  if (y >= .54) return paint;
+  const spray = smoothstep(.54, .21, y) * lerp(.05, .12, smoothstep(.5, 2.1, z));
+  return paint.clone().lerp(salt, spray * (.55 + .45 * noise2(x * 3.1 + z * 2.3, y * 6, 21)));
+}
 
 const box = (w: number, h: number, l: number, x: number, y: number, z: number, hue: Hue) => tint(new THREE.BoxGeometry(w, h, l).translate(x, y, z), hue);
 const pair = (build: (side: number) => THREE.BufferGeometry[]) => [-1, 1].flatMap(build);
@@ -54,12 +78,12 @@ const pair = (build: (side: number) => THREE.BufferGeometry[]) => [-1, 1].flatMa
 function drift(w: number, from: number, to: number, h: number, roof: boolean): THREE.BufferGeometry {
   const seed = roof ? 3 : 7;
   // 끝으로 갈수록 점을 촘촘히 둬야 얇게 녹은 자락도 둥글게 말려요.
-  const g = grid(28, 16, (u, v) => {
+  const g = grid(26, 14, (u, v) => {
     const a = -Math.cos(Math.PI * u), b = -Math.cos(Math.PI * v), edge = Math.max(Math.abs(a), Math.abs(b));
     const x = a * (w + .036 * noise1(b * 6 + a, seed) - .065 * b ** 6 + .012 * noise1(b * 27, seed));
     const z = lerp(from, to, .5 + .5 * b) + .034 * noise1(a * 7 + b, seed) + .012 * noise1(a * 31, seed);
-    const base = roof ? belt(1, z) + (.044 + .012 * (1 - b * b)) * (1 - (x / post(1, z)) ** 2) : crown(x, z);
-    const lump = .84 + .24 * noise2(a * 3, b * 3, seed) + .085 * noise2(a * 11, b * 9, seed);
+    const base = roof ? belt(1, z) + (.043 + .023 * (1 - b * b)) * (1 - (x / post(1, z)) ** 2) : crown(x, z);
+    const lump = .73 + .36 * noise2(a * 3, b * 3, seed) + .18 * noise2(a * 11, b * 9, seed);
     return [x, base - .005 + h * lump * (1 - edge ** 6) ** .76, z];
   }, true);
   return tint(g, (x, y, z) => mix(0x788594, SNOW, .65 + .28 * noise2(x * 9 + y, z * 7, seed)), -.1);
@@ -98,81 +122,90 @@ function plate(front: boolean): THREE.BufferGeometry {
 
 const AXLES = [-CAR.front, CAR.rear];
 const FLOOR = .205, GAP = .37;
-const height = (z: number) => .911 + .016 * z - .13 * Math.max(0, -z - .95) ** 2 - .042 * smoothstep(1.72, BACK, z);
+const height = (z: number) => .911 + .016 * z - .13 * Math.max(0, -z - .95) ** 2 - .025 * smoothstep(1.72, BACK, z) - .025 * smoothstep(2.07, BACK, z);
 const width = (z: number) => CAR.halfWidth - .012 * (z / 2) ** 2 - .058 * smoothstep(1.78, BACK, Math.abs(z));
-const flank = (y: number, z: number) => width(z) - .048 * ((y - .61) / .43) ** 2;
+const flank = (y: number, z: number) => {
+  const arch = Math.hypot(z - (z < 0 ? -CAR.front : CAR.rear), Math.max(0, y - .332) * 1.065);
+  return width(z) - .056 * ((y - .57) / .43) ** 2 + .023 * smoothstep(.49, .35, arch);
+};
 const crown = (x: number, z: number) => {
   const t = Math.abs(x) / (width(z) - .085);
-  return height(z) + .036 * (1 - t * t) + .012 * Math.exp(-(((t - .69) * 10) ** 2)) * smoothstep(-.92, -1.25, z);
+  const rib = (t - .61 + .12 * (z + 1)) * 9;
+  return height(z) + .045 * (1 - t * t) + .017 * Math.exp(-rib * rib) * smoothstep(-.92, -1.25, z);
 };
 
 /** 바퀴집 둘레를 나눈 수. 적으면 다시 보기에서 둘레가 각져 보여요. */
-const ARCH = 28;
+const ARCH = 24;
 
 // 개구부를 따라 단면의 시작 높이를 바꿔요. 바퀴 뒤까지 판이 남으면 조향할 때 타이어를 잘라요.
 function buildBody(): THREE.BufferGeometry[] {
   const sections: Point[][] = [], parts: THREE.BufferGeometry[] = [];
-  const section = (z: number, bottom = FLOOR, lip = 0) => {
+  const section = (z: number, bottom = FLOOR) => {
     const w = width(z), h = height(z), crease = h - .105;
     const row: Point[] = [0, .07, .25, .54, .78, 1].map(t => {
       const y = lerp(bottom, crease, t);
-      return [flank(y, z) + lip * (1 - t) ** 3, y, z];
+      return [t === 1 ? w - .012 : flank(y, z), y, z];
     });
-    row.push([w - .002, h - .089, z], [w - .005, h - .078, z], [w - .031, h - .024, z], [w - .058, h - .006, z], [w - .085, h, z]);
+    row.push([w - .006, h - .089, z], [w - .007, h - .078, z], [w - .031, h - .024, z], [w - .058, h - .006, z], [w - .085, h, z]);
     sections.push(row);
   };
   section(-BACK, .31);
   section(-2.065, .27);
   section(-1.93, .24);
   section(-1.72, .22);
+  section(-1.649, .209);
   for (const axle of AXLES) {
-    if (axle > 0) for (const z of [-.71, -.45, -.15, .17, .48, .76, .86]) section(z);
+    if (axle > 0) for (const z of [-.794, -.705, -.4, .12, .46, .82, .934]) section(z);
     const start = sections.length;
-    section(axle - GAP, FLOOR, .025);
+    section(axle - GAP);
     for (let i = 0; i <= ARCH; i++) {
       const angle = Math.PI * i / ARCH;
-      section(axle - .362 * Math.cos(angle), .337 + .34 * Math.sin(angle), .021);
+      section(axle - .362 * Math.cos(angle), .337 + .34 * Math.sin(angle));
     }
-    section(axle + GAP, FLOOR, .025);
+    section(axle + GAP);
     for (const side of [-1, 1]) {
       const arch = (u: number, v: number): Point => {
         const [x, y, z] = sections[start + Math.round(u * (ARCH + 2))][0];
-        return [side * (x + v * .005), y + v * (y - .33) * .036, z + v * (z - axle) * .034];
+        const h = y + v * (y - .33) * .071, at = z + v * (z - axle) * .068;
+        const bulge = v === .5 ? .006 : 0;
+        return [side * (v ? flank(h, at) + bulge : x), h, at];
       };
-      parts.push(tint(grid(ARCH + 2, 1, arch, side > 0), PAINT));
+      parts.push(tint(grid(ARCH + 2, 2, arch, side > 0), PAINT, 1.23));
       parts.push(tint(grid(ARCH + 2, 2, (u, v) => {
         const [x, y, z] = arch(u, 0);
         const t = 1 - .051 * v;
-        return [x - side * .018 * v * v, .33 + (y - .33) * t, axle + (z - axle) * t];
-      }, side < 0), 0x111318, .055));
+        return [x - side * .032 * v * v, .33 + (y - .33) * t, axle + (z - axle) * t];
+      }, side < 0), 0x101219, .135));
       parts.push(tint(grid(ARCH + 2, 1, (u, v) => {
         const [x, y, z] = arch(u, 0);
-        return [lerp(side * .56, x - side * .018, v), .33 + (y - .33) * .949, axle + (z - axle) * .949];
+        return [lerp(side * .56, x - side * .032, v), .33 + (y - .33) * .949, axle + (z - axle) * .949];
       }, side > 0), 0x0a0b0e));
     }
   }
-  section(1.83, .235);
+  section(1.788, .22);
+  section(1.86, .235);
   section(1.98, .26);
   section(2.07, .29);
+  section(2.099, .301);
   section(BACK, .31);
   const count = sections.length - 1;
   for (const side of [-1, 1]) {
     parts.push(tint(grid(count, 10, (u, v) => {
       const [x, y, z] = sections[Math.round(u * count)][Math.round(v * 10)];
       return [side * x, y, z];
-    }, side > 0), grimy(PAINT), 1.15));
+    }, side > 0), grimy, 1.15));
     const end = side < 0 ? sections[0] : sections[count];
     parts.push(tint(grid(1, 10, (u, v) => {
       const [x, y, z] = end[Math.round(v * 10)];
       return [(2 * u - 1) * x, y, z];
-    }, side < 0), grimy(PAINT), .8));
+    }, side < 0), grimy, .8));
     const z = side * BACK;
     parts.push(tint(grid(16, 1, (u, v) => {
       const x = (u * 2 - 1) * (width(z) - .085);
-      return [x, lerp(height(z), crown(x, z), v), z];
+      return [x, lerp(height(z) - .001, crown(x, z), v), z];
     }, side < 0), PAINT));
   }
-  const deck = [-BACK, -2.065, -1.93, -1.73, -1.46, -1.22, -1, -.82, 0, .85, 1.29, 1.52, 1.73, 1.88, 1.98, 2.07, BACK];
+  const deck = [-BACK, -2.065, -1.93, -1.73, -1.46, -1.22, -1, -.82, 0, .85, 1.29, 1.52, 1.73, 1.88, 1.98, 2.07, 2.099, BACK];
   parts.push(tint(grid(16, deck.length - 1, (u, v) => {
     const z = deck[Math.round(v * (deck.length - 1))], x = (2 * u - 1) * (width(z) - .085);
     return [x, crown(x, z), z];
@@ -186,53 +219,86 @@ const roofEnd = (end: number, v: number) => end < 0 ? lerp(-1.075, -.29, v) - .0
 const post = (v: number, z: number) => .785 - .153 * v + .024 * Math.sin(v * Math.PI) - .014 * (z - .2) ** 2;
 const belt = (v: number, z: number) => lerp(.875 + .016 * z, 1.355 - .068 * (z - .31) ** 2, v);
 
-function buildCabin(): THREE.BufferGeometry[] {
-  const parts: THREE.BufferGeometry[] = [];
+type Surface = (u: number, v: number) => Point;
+
+function buildCabin(parts: THREE.BufferGeometry[], panes: THREE.BufferGeometry[]) {
+  // 창틀과 유리는 같은 경계점을 써요. 앞차는 유리까지 닫힌 한 덩어리로 그려요.
+  function pane(n: number, flip: boolean, outside: Surface, seal: Surface, glass: Surface) {
+    const band = (a: Surface, b: Surface, hue: number) => {
+      for (const edge of [0, 1]) {
+        for (const across of [true, false]) {
+          parts.push(tint(grid(across ? n : 6, 1, (u, v) =>
+            (v ? b : a)(across ? u : edge, across ? edge : u), flip !== (across ? edge === 1 : edge === 0)), hue));
+        }
+      }
+    };
+    band(outside, seal, PAINT);
+    band(seal, glass, RUBBER);
+    panes.push(tint(grid(n, 6, glass, flip), GLASS, 1.33));
+  }
   for (const side of [-1, 1]) {
     const window = (v: number, z: number, lift: number): Point => [side * (post(v, z) + lift), belt(v, z), z];
-    parts.push(tint(grid(5, 7, (u, v) => window(v, lerp(roofEnd(-1, v), roofEnd(1, v), u), 0), side > 0), PAINT));
-    // 가운데 기둥은 앞뒤 창이 함께 써서 높이에 따라 폭이 달라지지 않아요.
     for (const front of [true, false]) {
-      for (const seal of [true, false]) {
-        const pad = seal ? 0 : .019;
-        const glass = grid(4, 7, (u, t) => {
-          const v = lerp(.095 + pad * 1.9, .945 - pad * 2, t);
-          const corner = .042 * (t ** 14 + (1 - t) ** 14);
-          const left = front ? roofEnd(-1, v) + .087 + corner : .182 + .079 * v;
-          const right = front ? .109 + .079 * v : roofEnd(1, v) - .21 - corner;
-          return window(v, lerp(left + pad, right - pad, u), seal ? .007 : .012);
-        }, side > 0);
-        parts.push(tint(glass, seal ? RUBBER : GLASS, seal ? .08 : 1.33));
-      }
+      const face = (inset: number, pad: number, lift: number): Surface => (u, t) => {
+        const v = lerp(inset, 1 - inset * .57, t), mid = .147 + .075 * v;
+        const corner = pad * (.63 * t ** 12 + .23 * (1 - t) ** 12);
+        const left = front ? roofEnd(-1, v) + pad + corner : mid + pad * .43;
+        const right = front ? mid - pad * .43 : roofEnd(1, v) - 2.25 * pad - corner;
+        return window(v, lerp(left, right, u), lift + .017 * Math.sin(Math.PI * u) * Math.sin(Math.PI * t));
+      };
+      pane(5, side > 0, face(0, 0, 0), face(.084, .069, .004), face(.111, .087, -.005));
     }
-    parts.push(tint(grid(12, 1, (u, v) => window(.101 + v * .015, lerp(-.909, 1.31, u), .014), side > 0), STEEL));
-    parts.push(tint(grid(1, 6, (u, v) => window(.112 + .766 * v, 1.012 - .296 * v + .019 * u, .019), side > 0), PLASTIC));
+    parts.push(tint(grid(12, 2, (u, v) => {
+      const z = lerp(roofEnd(-1, 1), roofEnd(1, 1), u);
+      return [side * (post(1, z) + .01 - .024 * v * v), belt(1, z) - .012 + .017 * Math.sin(v * 1.72), z];
+    }, side > 0), PAINT, 1.23));
+    parts.push(tint(grid(12, 1, (u, v) => window(.082 + v * .014, lerp(-.925, 1.326, u), .009), side > 0), STEEL));
+    parts.push(tint(grid(1, 6, (u, v) => window(.106 + .831 * v, 1.025 - .296 * v + .016 * u, .006 + .014 * Math.sin(Math.PI * v)), side > 0), PLASTIC));
 
     const screen = (u: number, v: number, lift: number): Point => {
       const z = roofEnd(side, v), bow = 1 - u * u;
       return [post(v, z) * u, belt(v, z) + bow * (.043 + .019 * (1 - v)) + lift,
         z + side * (bow * (.022 + .083 * (1 - v)) + lift)];
     };
-    parts.push(tint(grid(8, 5, (u, v) => screen(u * 2 - 1, v, 0), side < 0), PAINT));
-    for (const seal of [true, false]) {
-      const pad = seal ? 0 : .03;
-      parts.push(tint(grid(10, 5, (u, v) => screen((2 * u - 1) * (.95 - pad - .04 * (2 * v - 1) ** 10),
-        lerp(.076 + pad, .992 - pad, v), seal ? .007 : .013), side < 0), seal ? RUBBER : GLASS, seal ? .06 : 1.33));
-    }
+    const face = (pad: number, lift: number): Surface => (u, v) =>
+      screen((2 * u - 1) * (1 - pad * (1 + .64 * (2 * v - 1) ** 10)), lerp(pad * 1.18, 1 - pad * .48, v), lift);
+    pane(10, side < 0, face(0, 0), face(.045, .004), face(.069, 0));
     if (side < 0) {
       for (const offset of [-.43, .38]) {
-        parts.push(tint(grid(8, 1, (u, v) => screen(offset + (u - .5) * .76, .144 + .035 * u + .018 * v, .021), true), PLASTIC));
+        parts.push(tint(grid(8, 1, (u, v) => screen(offset + (u - .5) * .76, .133 + .043 * u + .016 * v, .005), true), PLASTIC));
+        parts.push(tint(grid(5, 1, (u, v) => screen(offset - .33 * (1 - u), .059 + .095 * u + .013 * v, .009), true), RUBBER));
       }
-    } else {
-      parts.push(tint(grid(16, 2, (u, v) => screen((2 * u - 1) * .87, .056 + v * (.118 + .043 * noise1(u * 12, 17)), .019), false), SNOW));
     }
   }
-  parts.push(tint(grid(8, 5, (u, v) => {
+  parts.push(tint(grid(10, 5, (u, v) => {
     const t = u * 2 - 1, bow = 1 - t * t;
     const z = lerp(-.29 - .022 * bow, .905 + .022 * bow, v);
-    // 가장자리는 옆판의 윗선과 똑같은 점을 지나야 틈이 없어요.
-    return [t * post(1, z), belt(1, z) + bow * (.044 + .012 * Math.sin(Math.PI * v)), z];
+    return [t * post(1, z), belt(1, z) + bow * (.043 + .023 * Math.sin(Math.PI * v)), z];
   }, true), PAINT));
+}
+
+function buildInterior() {
+  const cloth = 0x35363a;
+  const parts = [
+    box(1.34, .07, 2.06, 0, .936, .15, 0x101215),
+    box(1.28, .085, .31, 0, .967, -.73, PLASTIC),
+    box(.219, .051, .026, 0, 1.243, -.405, PLASTIC),
+    box(.019, .071, .021, 0, 1.272, -.397, RUBBER),
+    tint(new THREE.TorusGeometry(.169, .017, 5, 24).rotateX(-.43).translate(-.347, .972, -.404), 0x262627, .16),
+    box(.289, .07, .056, -.347, .987, -.414, PLASTIC),
+  ];
+  for (const side of [-1, 1]) for (const rear of [true, false]) {
+    const x = side * .353, z = rear ? .923 : .075, y = rear ? 1.112 : 1.157;
+    const cushion = (w: number, h: number, d: number, at: number, offset: number) =>
+      tint(grid(12, 6, (u, v) => {
+        const a = u * Math.PI * 2, b = [-1, -.94, -.68, 0, .68, .94, 1][v * 6];
+        const r = [0, .79, .96, 1, .96, .79, 0][v * 6];
+        const round = (k: number) => Math.sign(k) * Math.sqrt(Math.abs(k));
+        return [x + w * r * round(Math.cos(a)), at + b * h, z + offset + b * h * .22 + d * r * round(Math.sin(a))];
+      }, true), cloth);
+    parts.push(cushion(.235, .162, .098, y - .25, -.047), cushion(.131, .073, .067, y, 0));
+    for (const dx of [-.066, .066]) parts.push(box(.009, .053, .009, x + dx, y - .09, z - .015, 0x4c4f52));
+  }
   return parts;
 }
 
@@ -245,22 +311,23 @@ function buildDoors(side: number): THREE.BufferGeometry[] {
     }, side > 0), hue);
   parts.push(strip(-.855, .986, .49, .058, .011, 0x1e2125), strip(-.855, .986, .541, .007, .013, 0x595b5e));
   parts.push(strip(-.85, .988, .236, .041, .009, PLASTIC), strip(-.85, .988, .28, .009, .009, STEEL));
-  parts.push(tint(grid(52, 3, (u, v) => {
+  parts.push(tint(grid(36, 2, (u, v) => {
     const z = lerp(-.84, .98, u), chunk = noise1(28 * u, 4) + .53 * noise1(9 * u, 11);
-    const y = .211 + .012 * z + v * (.036 + .019 * chunk + .027 * (2 * u - 1) ** 6);
-    return [side * (flank(y, z) + .009 + (.019 + .009 * chunk) * Math.sin(Math.PI * v)), y, z];
+    const y = .211 + .012 * z + v * (.017 + .011 * chunk + .018 * (2 * u - 1) ** 6);
+    return [side * (flank(y, z) + .009 + (.009 + .008 * chunk) * Math.sin(Math.PI * v)), y, z];
   }, side > 0), (_x, y, z) => mix(0x343840, 0xabb4bc, .43 + .36 * noise2(y * 38, z * 14, 7))));
   for (const door of [-1, 0, 1]) {
-    const seam = grid(3, 26, (u, v) => {
+    const seam = grid(3, 20, (u, t) => {
+      const v = 1 - (1 - t) ** 1.42;
       const z = (door < 0 ? -.743 + .027 * (v - .46) ** 2 * 5 : door === 0 ? .132 + .022 * v :
         .911 + .29 * smoothstep(.47, .94, v)) + (u - .5) * .008;
       const h = height(z), y = lerp(.274 + .012 * z, h, v);
-      const x = Math.min(flank(y, z) + .017 * smoothstep(h - .116, h - .089, y),
-        width(z) - Math.max(.002, .043 + .5 * (y - h), .071 + 2 * (y - h)));
-      return [side * (x + .004 + .003 * u), y, z];
+      const inset = Math.max(.006, .042 + .45 * (y - h), .067 + 1.5 * (y - h), .085 + 4.5 * (y - h));
+      const x = lerp(flank(y, z), width(z) - inset, smoothstep(h - .145, h - .088, y));
+      return [side * (x + .004 + .001 * u), y, z];
     }, side > 0);
-    const line = tint(seam, 0x050608);
-    for (let i = 3; i < line.attributes.color.count; i += 4) line.attributes.color.setXYZ(i, .12, .14, .16);
+    const line = tint(seam, 0x030405);
+    for (let i = 3; i < line.attributes.color.count; i += 4) line.attributes.color.setXYZ(i, .027, .033, .04);
     parts.push(line);
   }
   for (const z of [.002, .959]) {
@@ -301,9 +368,9 @@ function buildDoors(side: number): THREE.BufferGeometry[] {
   parts.push(tint(grid(6, 2, (u, v) => mirror(u, v, true), side < 0), RUBBER));
   parts.push(tint(grid(6, 2, (u, v) => {
     const [x, y, z] = mirror(.06 + .88 * u, .085 + .83 * v, true);
-    return [x, y, z + .004];
+    return [x, y, z + .004 + .009 * v * (1 - v) + .008 * u * (1 - u)];
   }, side < 0), SKY, 1.5));
-  parts.push(box(.183, .178, .016, side * .777, .184, CAR.rear + .384, RUBBER));
+  parts.push(box(.176, .209, .032, side * .759, .225, CAR.rear + .403, RUBBER));
   return parts;
 }
 
@@ -316,7 +383,7 @@ function buildBumper(end: number): THREE.BufferGeometry[] {
     return [x * (1 - inset * 1.18), y + (end > 0 ? .037 : 0), end * (z - inset * .91)];
   }, end < 0), color, gloss);
   return [
-    strip([[.195, .084], [.213, .04], [.241, .025], [.254, .023], [.265, .028], [.286, .021], [.354, .007], [.397, .004], [.439, .004], [.493, .009], [.516, .018], [.537, .044], [.537, .125]], grimy(PAINT), .75),
+    strip([[.195, .084], [.213, .04], [.241, .025], [.254, .023], [.265, .028], [.286, .021], [.354, .007], [.397, .004], [.439, .004], [.493, .009], [.516, .018], [.537, .044], [.537, .125]], grimy, .75),
     strip([[.395, .005], [.399, -.003], [.446, -.003], [.453, .006]], PLASTIC, .17),
     strip([[.446, -.003], [.452, 0]], STEEL, .46),
     strip([[.178, .062], [.2, .039], [.216, .034]], PLASTIC, .1),
@@ -349,7 +416,15 @@ function buildNose(): THREE.BufferGeometry[] {
     parts.push(tint(grid(6, 2, (u, v) => lampPoint(side, 1.08 * u - .035, 1.14 * v - .07, 0), side > 0), RUBBER));
     parts.push(tint(grid(6, 2, (u, v) => lampPoint(side, 1.03 * u - .015, 1.06 * v - .03, .003), side > 0), STEEL));
     for (const x of [.082, .193, .305]) parts.push(box(.007, .137, .004, side * x, .614, -2.15, 0x2e3339));
+    parts.push(box(.096, .123, .043, side * .753, .62, -2.108, RUBBER));
     const corner = [[.731, -2.129], [.787, -2.122], [.815, -2.09], [.841, -2.02], [.851, -1.952]];
+    parts.push(tint(grid(4, 1, (u, v) => {
+      const [x, z] = corner[Math.round(4 * u)];
+      return [side * (x - .016 * v), .556 + .022 * u, z + .027 * v];
+    }, side < 0), RUBBER));
+    parts.push(tint(grid(1, 1, (u, v) => [
+      side * (.851 - .01 * v - .058 * u), .643 + (v - .5) * .13, -1.952 + .019 * u,
+    ], side > 0), RUBBER));
     for (const seal of [true, false]) {
       const indicator = grid(12, 4, (u, v) => {
         const i = Math.min(3, Math.floor(4 * u)), t = 4 * u - i;
@@ -367,29 +442,66 @@ function buildNose(): THREE.BufferGeometry[] {
   return parts;
 }
 
-/** 바퀴와 켜지는 등은 따로 움직여요. */
 /** 앞유리 아래. 여기서 앞쪽(m)만 찌그러져요. */
 const DENT_FROM = 0.8;
 
-export function buildShell(): THREE.BufferGeometry {
-  return mergeGeometries([
-    ...buildBody(), ...buildNose(), ...buildCabin(), ...pair(buildBumper), ...pair(buildDoors),
-    // 뒤 판: 등 사이의 검은 띠, 번호판, 짐칸 덮개의 틈, 손잡이
-    box(1.62, 0.17, 0.012, 0, 0.69, BACK, PLASTIC),
-    box(0.36, 0.155, 0.012, 0, 0.685, BACK + 0.008, PLATE),
-    box(1.5, 0.014, 0.012, 0, 0.8, BACK - 0.002, RUBBER),
-    box(1.46, .006, .009, 0, .812, BACK, 0x555c61),
-    box(0.4, 0.025, 0.02, 0, 0.785, BACK + 0.004, STEEL),
+function buildRear() {
+  const parts = [
+    box(1.61, .171, .012, 0, .69, BACK, RUBBER),
+    box(.398, .17, .012, 0, .684, BACK + .004, 0x060709),
+    box(.36, .155, .012, 0, .685, BACK + .008, PLATE),
     plate(false),
-    tint(new THREE.CylinderGeometry(.029, .029, .19, 12, 1, true).rotateX(Math.PI / 2).translate(.48, .22, BUMPER - .084), STEEL),
-    drift(.591, -.29, .923, .072, true), drift(.694, 1.452, 2.078, .057, false),
-    ...pair(side => [
-      ...[.4, .485].map(x => tint(grid(10, 6, (u, v) => [
-        side * (x + (u - .5) * (x === .4 ? .075 : .09)), .69 + .12 * (v - .5), BACK + .011 - .004 * (2 * v - 1) ** 2,
-      ], side < 0), (a, y) => mix(0x19191b, x === .4 ? 0xabb6bf : 0xbf5618,
-        (.54 + .24 * Math.cos((Math.abs(a) - x) * 350) + .16 * Math.cos((y - .69) * 157)) * smoothstep(.065, .039, Math.abs(y - .69))), .22)),
-    ]),
-  ]);
+    box(1.54, .012, .014, 0, .794, BACK - .002, RUBBER),
+    box(1.51, .005, .014, 0, .806, BACK, STEEL),
+    box(.414, .027, .043, 0, .782, BACK + .014, PLASTIC),
+    box(.393, .007, .006, 0, .791, BACK + .037, STEEL),
+    box(1.56, .018, .015, 0, .589, BACK, 0x060607),
+    box(1.43, .007, .024, 0, .571, BACK + .008, STEEL),
+    box(.158, .104, .29, .461, .218, 1.955, 0x15191b),
+    tint(new THREE.CylinderGeometry(.036, .034, .22, 16, 1, true).rotateX(Math.PI / 2).translate(.461, .207, 2.101), STEEL),
+    tint(new THREE.RingGeometry(.03, .036, 16).translate(.461, .207, 2.211), 0x929599, .64),
+    tint(new THREE.CircleGeometry(.03, 16).translate(.461, .207, 2.21), 0x030305),
+  ];
+  for (const side of [-1, 1]) {
+    parts.push(
+      box(.071, .006, .01, side * .11, .767, BACK + .027, CHALK),
+      tint(new THREE.CircleGeometry(.006, 8).translate(side * .145, .73, BACK + .018), STEEL),
+      tint(grid(1, 6, (u, v) => {
+        const x = side * (.6 + .009 * u - .019 * (1 - v));
+        return [x, lerp(.796, crown(x, BACK), v), BACK + .002];
+      }, side < 0), RUBBER),
+      tint(grid(8, 2, (u, v) => [
+        side * (.203 + .147 * u), .69 + .126 * (v - .5), BACK + .012 - .005 * (2 * v - 1) ** 2,
+      ], side < 0), (x, y) => mix(0x170809, 0x692021, .48 + .22 * Math.cos(x * 150) + .22 * Math.cos(y * 175)), .49),
+    );
+    for (const x of [.397, .484]) {
+      parts.push(tint(grid(8, 6, (u, v) => [
+        side * (x + (u - .5) * (x === .397 ? .079 : .089)), .69 + .123 * (v - .5), BACK + .018 - .008 * (2 * v - 1) ** 2,
+      ], side < 0), (a, y) => mix(0x171416, x === .397 ? 0xc0d1da : 0xe56610,
+        (.46 + .17 * Math.cos((Math.abs(a) - x) * 295) + .24 * Math.cos((y - .69) * 143)) * smoothstep(.066, .042, Math.abs(y - .69))), .39));
+    }
+  }
+  return parts;
+}
+
+function buildPanels() {
+  return [
+    ...buildBody(), ...buildNose(), ...buildRear(), ...pair(buildBumper), ...pair(buildDoors),
+    drift(.568, -.226, .856, .033, true), drift(.65, 1.638, 2.051, .026, false),
+  ];
+}
+
+export function buildShell(): THREE.BufferGeometry {
+  const parts = buildPanels();
+  buildCabin(parts, parts);
+  return mergeGeometries(parts);
+}
+
+/** 내 차만 창 너머가 보여요. 실내와 창틀은 양면으로, 유리는 먼 쪽부터 따로 그려요. */
+export function buildOwnShell() {
+  const frame: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
+  buildCabin(frame, glass);
+  return { body: mergeGeometries(buildPanels()), cabin: mergeGeometries([...frame, ...buildInterior()]), glass: mergeGeometries(glass) };
 }
 
 /** 차 밑 그늘. 바퀴가 땅에 닿는 곳은 더 짙고 좁아요. */
@@ -406,7 +518,7 @@ export function buildShade(): THREE.BufferGeometry {
 }
 
 /** 휠 덮개의 홈 수. 홈이 있어야 구르는 것이 보여요. */
-const SLOTS = 5;
+export const SLOTS = 5;
 /** 한 장에 이보다 많이 구르면(rad) 홈이 다음 홈 자리를 지나쳐서 거꾸로 도는 것처럼 보여요. */
 export const MOST_ROLL = (0.35 * 2 * Math.PI) / SLOTS;
 
@@ -415,40 +527,39 @@ export function buildWheel(): THREE.BufferGeometry {
   const r = CAR.wheelRadius;
   // 단면을 안에서 바깥으로 돌려요. 타이어와 림이 만나는 턱은 따로 꺾어요.
   const turn = (profile: number[][], color: Hue, gloss: number) => {
-    const g = grid(40, profile.length - 1, (u, v) => {
+    const g = grid(32, profile.length - 1, (u, v) => {
       const [x, radius] = profile[Math.round(v * (profile.length - 1))], a = u * Math.PI * 2;
       return [x, radius * Math.cos(a), radius * Math.sin(a)];
     });
     return tint(g, color, gloss);
   };
   const parts = [
-    turn([[-.09, .001], [-.09, .276], [-.081, .301], [-.063, r], [.064, r], [.084, .301], [.096, .281], [.099, .271], [.097, .267], [.101, .247], [.095, .212], [.089, .194]],
-      (_x, y, z) => mix(0x151619, 0x83868a, smoothstep(.272, .31, Math.hypot(y, z)) * (.27 + .24 * noise2(y * 31, z * 31, 4))), .065),
-    turn([[.092, .203], [.105, .197], [.105, .19], [.086, .175]], 0x96989a, .77),
-    turn([[.091, .078], [.111, .062], [.115, 0]], 0x747779, .73),
+    turn([[-.09, .001], [-.087, .283], [-.063, r], [.064, r], [.09, .292], [.103, .259], [.102, .24], [.099, .215], [.093, .202]],
+      (_x, y, z) => mix(0x26282d, 0x86878a, smoothstep(.29, .31, Math.hypot(y, z)) * (.27 + .24 * noise2(y * 31, z * 31, 4))), .065),
+    turn([[.092, .203], [.105, .197], [.105, .19], [.086, .175]], 0x929aa4, .83),
+    turn([[.088, .075], [.105, .06], [.105, 0]], 0x67717c, .44),
   ];
   // 휠 덮개를 한 장으로 눌러 찍어요. 홈 안쪽은 빛이 거의 닿지 않아요.
-  const cover = grid(8 * SLOTS, 5, (u, v) => {
-    const k = Math.round(5 * v), d = Math.abs(Math.round(8 * SLOTS * u) % 8 - 4);
-    const rim = [.059, .096, .115, .152, .17, .184][k];
-    const radius = rim + (d === 2 ? [0, 0, .009, -.004, -.002, 0][k] : 0);
-    const angle = u * 2 * Math.PI;
-    const pocket = [0, .003, .036, .038, .006, 0][k] * [1, 1, .8, 0, 0][d];
-    const x = [.106, .111, .11, .106, .101, .091][k] - pocket;
+  const cover = grid(8 * SLOTS, 6, (u, v) => {
+    const k = Math.round(6 * v), step = Math.round(8 * SLOTS * u), i = step % 8 - 4, d = Math.abs(i);
+    const angle = (step - i + Math.sign(i) * [0, 1.14, 1.34, 1.62, 4][d]) * Math.PI / (4 * SLOTS);
+    const radius = [.061, .092, .105, .115, .153, .164, .183][k] + (d === 1 || d === 2 ? [0, 0, .004, .006, -.005, -.004, 0][k] : 0);
+    const pocket = [0, 0, .002, .037, .04, .003, 0][k] * [1, 1, .13, 0, 0][d];
+    const x = [.101, .112, .114, .112, .105, .101, .087][k] - pocket;
     return [x, radius * Math.cos(angle), radius * Math.sin(angle)];
   }, true);
-  parts.push(tint(cover, x => mix(0x0b0c0f, 0x828589, smoothstep(.081, .108, x)), .52));
+  parts.push(tint(cover, x => mix(0x060709, 0x919aa1, smoothstep(.084, .106, x)), .55));
   // 홈에 낀 눈은 바퀴와 함께 돌아요.
-  parts.push(tint(grid(80, 3, (u, v) => {
+  parts.push(tint(grid(40, 2, (u, v) => {
     // 고르게 두르면 병뚜껑처럼 보여요. 두껍게 뭉친 데와 거의 떨어져 나간 데가 섞여요.
     const a = u * 2 * Math.PI, x = Math.cos(a), y = Math.sin(a);
     const clump = smoothstep(.12, .62, noise2(x * 1.7 + 4, y * 1.7, 5)) * (.75 + .25 * noise2(x * 5, y * 5, 9));
-    const radius = .198 - (.005 + .036 * clump) * v;
-    return [.101 + (.003 + .013 * clump) * Math.sin(v * Math.PI) + .006 * clump - .012 * v, radius * Math.cos(a), radius * Math.sin(a)];
+    const radius = .195 - (.002 + .019 * clump) * v;
+    return [.096 + (.002 + .017 * clump) * Math.sin(v * Math.PI) + .006 * clump - .012 * v, radius * Math.cos(a), radius * Math.sin(a)];
   }), (_x, y, z) => mix(0x505357, SNOW, .52 + .46 * noise2(y * 44, z * 44, 2))));
   for (let i = 0; i < SLOTS; i++) {
     const angle = (i * Math.PI * 2) / SLOTS;
-    parts.push(tint(new THREE.CylinderGeometry(.012, .016, .007, 6).rotateZ(-Math.PI / 2).translate(.112, .048, 0), 0x222529, .65).rotateX(angle));
+    parts.push(tint(new THREE.CylinderGeometry(.009, .016, .009, 6).rotateZ(-Math.PI / 2).translate(.109, .045, 0), x => mix(0x0a0b0d, 0x77797e, smoothstep(.112, .114, x)), .43).rotateX(angle));
   }
   return mergeGeometries(parts);
 }
@@ -462,22 +573,29 @@ export function poseWheel(pose: THREE.Matrix4, i: number, steer: number, roll: n
     .setPosition(side * 0.78, CAR.wheelRadius, isFront ? -CAR.front : CAR.rear);
 }
 
-/** 등갓. 전구가 있는 가운데가 밝고, 세로 결이 있고, 가장자리로 갈수록 어두워요. */
+// 전구를 둘러싼 반사경 두 개와 그 위에 눌러 찍은 가로 결이 따로 보여야 해요.
 const lens = (side: number) => (x: number, y: number) => {
-  const u = (x * side - .67) / .135, v = (y - .69) / .0625;
-  const bulb = Math.exp(-18 * (u - .125) ** 2 - 5 * v * v);
-  const rim = smoothstep(1, .71, Math.abs(u)) * smoothstep(1, .57, Math.abs(v));
-  const rib = (.76 + .24 * Math.cos(u * 16 * Math.PI)) * (.82 + .18 * Math.cos(v * 5 * Math.PI));
-  const cup = .48 + .34 * Math.cos(8 * u - 1) ** 2 + .42 * Math.cos(5 * v) ** 2;
-  return new THREE.Color(1, .58 + 2.8 * bulb, .7 + .65 * bulb).multiplyScalar(.073 + rim * rib * (cup + 4.4 * bulb));
+  const u = (x * side - .67) / .135, v = (y - .69) / .064;
+  const d = Math.hypot((u - .315) * 2.2, v), inner = Math.hypot((u + .59) * 2.8, v);
+  const bulb = Math.exp(-10 * d * d);
+  const rim = smoothstep(1, .78, Math.abs(u)) * smoothstep(1, .73, Math.abs(v));
+  const rib = (.78 + .22 * Math.cos(u * 13 * Math.PI)) * (.72 + .28 * Math.cos(v * 6 * Math.PI));
+  const cup = .345 + .97 * Math.exp(-42 * (d - .64) ** 2) + .66 * Math.exp(-23 * (inner - .56) ** 2);
+  const shine = .14 * smoothstep(.56, .79, v) * rim;
+  const red = .044 + rim * rib * (cup + 4.7 * bulb + .29 / (1 + inner * inner));
+  return new THREE.Color(red, red * (.31 + bulb * 4.6) + shine * 6, .39 * red + shine * 8);
 };
 /** 뒤쪽의 켜지는 등 한 쌍. 한쪽에서만 보이는 판이라, 차체가 옅어져도 앞 등이 뒤로 비치지 않아요. */
 export const buildTails = () => mergeGeometries(pair(side => [
-  tint(new THREE.PlaneGeometry(.27, .125, 32, 10).translate(side * .67, .69, BACK + .012), lens(side)),
-  tint(grid(3, 10, (u, v) => {
-    const [x, z] = [[.805, BACK + .012], [.822, 2.097], [.842, 2.02], [.852, 1.945]][3 * u];
-    return [side * x, .69 + (v - .5) * (.125 - .025 * u), z];
-  }, side < 0), (_x, y, z) => new THREE.Color().setScalar((.46 + .18 * Math.cos((y - .69) * 251)) * smoothstep(.063, .042, Math.abs(y - .69)) * smoothstep(1.91, 2.13, z))),
+  tint(grid(32, 12, (u, v) => {
+    const t = 2 * v - 1;
+    return [side * (.534 + .271 * u - .005 * u * t ** 6), .69 + t * (.066 - .005 * u), BACK + .026 - .01 * t * t - .008 * u ** 4];
+  }, side < 0), lens(side)),
+  tint(grid(5, 10, (u, v) => {
+    const [x, z] = [[.805, BACK + .018], [.819, 2.122], [.832, 2.087], [.842, 2.034], [.849, 1.98], [.852, 1.929]][Math.round(5 * u)];
+    const t = 2 * v - 1;
+    return [side * (x - .005 * t ** 6), .69 + t * (.061 - .011 * u), z - .01 * t * t];
+  }, side < 0), (_x, y, z) => new THREE.Color().setScalar((.23 + .085 * Math.cos((y - .69) * 251)) * smoothstep(.062, .041, Math.abs(y - .69)) * smoothstep(1.91, 2.13, z))),
 ]));
 
 // 반사경 둘의 밝기와 색온도가 달라야 등갓의 세로 결이 빛 옆에 남아요.

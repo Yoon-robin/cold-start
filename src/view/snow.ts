@@ -6,6 +6,8 @@ import { bakeClumps, bakeRoad, bakeSnow, ROAD_SPAN } from './textures.ts';
 const NORMAL_READ = 'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;';
 if (!THREE.ShaderChunk.normal_fragment_maps.includes(NORMAL_READ)) throw new Error('three.js의 법선 셰이더가 바뀌었어요');
 
+let crustTexture: THREE.Texture | undefined;
+const crustMap = () => crustTexture ??= bakeSnow(512);
 let clumps: { value: THREE.Texture } | undefined;
 
 // 눈 한 톨의 결정은 저마다 다른 쪽을 봐요. 빛과 눈이 맞는 결정만 반짝여요.
@@ -46,46 +48,50 @@ function addSnow(material: THREE.MeshStandardMaterial, change: (shader: THREE.We
   clumps ??= { value: bakeClumps(512) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uClumps = clumps!;
+    shader.uniforms.uCrust = { value: crustMap() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGround;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.)).xyz;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${COMMON}`).replace('#include <opaque_fragment>', GLINT);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${COMMON}\n${CRUST}\n${BUMP}`).replace('#include <opaque_fragment>', GLINT);
     change(shader);
   };
   return material;
 }
 
-/** 산비탈의 눈. 같은 무늬가 되풀이돼 보이지 않게 크기를 달리해 겹쳐요. */
+/** 비탈과 길 끝에서 같은 좌표로 눈과 바위를 이어야 이음매가 안 보여요. */
+const CRUST = /* glsl */ `
+  uniform sampler2D uCrust;
+  vec3 crust(vec3 p, float up, vec2 mask, out float relief, out float snowy) {
+    vec2 q = p.xz;
+    vec4 drift = texture2D(uCrust, q * .058);
+    vec4 packedSnow = texture2D(uCrust, mat2(.8,.6,-.6,.8) * q * .21 + drift.rg * .08);
+    vec2 bed = vec2(dot(q, vec2(.77,.63)), p.y + dot(q, vec2(.12,-.18)));
+    vec4 seam = texture2D(uCrust, bed * vec2(.16,.47) + packedSnow.rg * .052);
+    vec4 grit = texture2D(uCrust, (q + p.y * vec2(.41,-.59)) * .76);
+    float bare = .38 - up + (drift.r-.5)*.82 + (packedSnow.r-.5)*.53 + (seam.r-.5)*.4 + (seam.g-.5)*.42 + (grit.g-.5)*.46;
+    float rock = mask.x * smoothstep(-.03,.09,bare + mask.y);
+    snowy = 1. - rock;
+    float ledge = seam.b * .64 + grit.b * .36;
+    float cut = (packedSnow.r-.5)*.156 + (packedSnow.g-.5)*.043 + (grit.g-.5)*.013;
+    relief = cut + rock * (.018 * (ledge-.65) + .033 * (seam.g-.5)) + (grit.a-.26) * .005 + (packedSnow.a-.26)*.021;
+    float shade = .73 + .25*(packedSnow.r-.5) + .2*(grit.g-.5) + .27*(packedSnow.a-.26) - .08*(1.-seam.b)*mask.x;
+    vec3 snow = vec3(.97,1.,1.055) * shade * (1. - .37 * mask.x * smoothstep(-.1,.05,bare));
+    vec3 soil = vec3(.144,.122,.103) * (.37 + 1.24*seam.r) * (.17 + ledge) * (.44 + grit.g + grit.a*.26);
+    return mix(snow, soil, rock);
+  }`;
+
 export function createSlope(): THREE.MeshStandardMaterial {
-  const { map, normalMap } = bakeSnow(512);
-  return addSnow(new THREE.MeshPhysicalMaterial({ ...ROUGH, map, normalMap, vertexColors: true, roughness: 0.92 }), (shader) => {
+  return addSnow(new THREE.MeshPhysicalMaterial({ ...ROUGH, map: crustMap(), vertexColors: true, roughness: 0.92, side: THREE.DoubleSide }), (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_fragment>', `
-        vec2 wide = mat2(.8, .6, -.6, .8) * vMapUv * .31;
-        diffuseColor.rgb *= mix(texture2D(map, vMapUv).rgb, texture2D(map, wide).rgb, .5);`)
-      .replace('#include <color_fragment>', `
-        // 가파른 곳은 눈이 못 붙어 흙과 바위가 드러나요. 눈은 턱마다 남아요.
-        float steep = 1. - vColor.r;
-        vec2 face = vec2(vGround.x + vGround.z, vGround.y * 1.5);
-        float crack = abs(soft(face * vec2(.9, 1.4)) - .5) + abs(soft(face * vec2(2.3, 4.1) + 7.) - .5) * .5 + (soft(face * vec2(9., 17.)) - .5) * .22;
-        float rock = smoothstep(.44, .54, steep * 1.1 + soft(vGround.xz * .17) * .5 - .2 + (crack - .3) * .75);
-        float snowy = 1. - rock;
-        vec3 stone = mix(vec3(.03, .027, .025), vec3(.17, .155, .138), smoothstep(.05, .55, crack) * (.55 + .45 * soft(face * 14.)));
-        // 바람에 다져진 눈은 덩이 사이가 패여 그늘져요. 바로 위에서 비추는 등 아래에서도 결이 보여요.
-        vec4 clod = texture2D(uClumps, vGround.xz * .55);
-        float hollow = clod.a * .5 + texture2D(uClumps, mat2(.6, .8, -.8, .6) * vGround.xz * .12).a * .5;
-        diffuseColor.rgb *= mix(vec3(.5, .54, .62), vec3(1.), smoothstep(.3, .62, hollow));
-        diffuseColor.rgb = mix(diffuseColor.rgb, stone, rock);`)
-      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(NORMAL_READ, `vec3 mapN = vec3(0., 0., 1.);
-        vec2 big = texture2D(normalMap, wide).xy * 2. - 1., mid = texture2D(normalMap, vNormalMapUv).xy * 2. - 1., fine = clod.xy * 2. - 1.;
-        float drift = soft(vGround.xz * .23);
-        mapN.xy = big * .9 + mid * .55 + fine * mix(.14, .5, drift * drift) * snowy;`)
-        + '\n        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(crack), dFdy(crack)) * .22 * rock, 1.);');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>\n${BUMP}`);
+        float snowy, relief;
+        diffuseColor.rgb *= crust(vGround, dot(normalize(vNormal), viewMatrix[1].xyz), vMapUv, relief, snowy);`)
+      .replace('#include <normal_fragment_maps>', `
+        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(relief), dFdy(relief)), 1.);`);
   });
 }
 
-/** 다져진 눈길. surface 속성은 (얼음, 터널 어귀에서 들어온 거리, 길이 방향 거리)예요. */
+/** 다져진 눈길. surface.xy는 차도에서 빙판과 터널 깊이, 눈둑에서 부서진 정도와 그늘이에요. z는 길이 방향 거리예요. */
 export function createSurface(): THREE.MeshStandardMaterial {
   const { map, normalMap } = bakeRoad(1024);
   return addSnow(new THREE.MeshPhysicalMaterial({ ...ROUGH, map, normalMap, roughness: 1 }), (shader) => {
@@ -105,59 +111,90 @@ export function createSurface(): THREE.MeshStandardMaterial {
         }`)
       .replace('#include <map_fragment>', `
         float lat = (vMapUv.x - .5) * ${ROAD_SPAN.toFixed(1)};
-        float along = vSurface.z, deep = vSurface.y, indoor = smoothstep(0., .3, deep);
-        float path = max(exp(-pow((abs(lat) - .85) / .3, 2.)), exp(-pow((abs(lat) - 2.28) / .28, 2.)));
-        // 터널 어귀에는 바퀴가 끌고 온 눈이 얼룩져 있고, 더 들어가면 녹은 물만 남아요.
-        float drag = soft(vec2(lat * 1.9, along * .24)) * .6 + soft(vec2(lat * 5., along * 1.1) + 9.) * .25 + path * .16;
-        float strewn = smoothstep(-.03, .13, drag + .5 * exp(-deep / 2.) - .4 - deep * .018);
-        float damp = soft(vec2(lat * .8 + 30., along * .13)) * .7 + path * .5;
-        float wet = indoor * (1. - strewn) * smoothstep(-.1, .16, damp - .42 - deep * .0012);
-        float open = 1. - indoor * (1. - strewn * .55);
-        vec4 worn = mix(texture2D(map, vMapUv), texture2D(map, vec2(vMapUv.x, vMapUv.y * .37 + .4)), .45);
-        diffuseColor.rgb *= worn.rgb;
-        float packed_ = worn.r;
+        float along = vSurface.z, deep = max(vSurface.y,0.), indoor = smoothstep(0., .3, deep);
+        float wet = 0., open = 1., bare = 0., iceEdge = 0., gloss = 0.;
+        vec4 worn = vec4(1.);
         float shoulder = smoothstep(3.3, 4.3, abs(lat));
         vec2 press = vec2(0.);
-        for (float k = 0.; k < 4.; k++) {
-          float centre = k < 2. ? 1.55 : -1.55, seed = k * 2.7;
-          vec2 a = track(lat, along, centre - .72, seed), b = track(lat, along, centre + .72, seed);
-          press = vec2(max(press.x, max(a.x, b.x)), min(press.y, min(a.y, b.y)));
-        }
-        press *= open * (1. - shoulder);
         vec4 crumb = texture2D(uClumps, vGround.xz * .8), chunk = texture2D(uClumps, vGround.xz * .33);
-        // 바퀴가 자주 지난 자리는 눈이 닳아 젖은 아스팔트가 드러나요.
-        float bare = smoothstep(.62, .8, path * .62 + soft(vec2(lat * 1.7, along * .16)) * .5 + (crumb.a - .5) * .5) * open;
-        diffuseColor.rgb *= 1. - press.x * .13;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.105, .1, .096) * (.6 + crumb.a * .9), bare * .72);
-        // 빙판은 바퀴가 다져 녹인 자리부터 혀처럼 길게 얼고, 사이사이에 다져진 눈이 섬처럼 남아요.
-        float melt = path * .34 + soft(vec2(lat * .85 + 9., along * .2)) * .62 + (soft(vec2(lat * 2.8, along * .75)) - .5) * .3 + (crumb.a - .5) * .22;
-        float iceEdge = smoothstep(-.05, .05, vSurface.x * 1.42 - 1.16 + melt * min(1., vSurface.x * 6.)) * smoothstep(-.04, .04, 3.75 - abs(lat) + (soft(vec2(along * .5, sign(lat) * 5.)) - .5) * 1.3);
-        // 밤의 얼음은 까매요. 전조등 빛이 앞으로 튕겨 나가서, 뿌옇게 언 곳과 금, 바람에 쓸린 눈가루만 희게 보여요.
-        float milk = smoothstep(.42, .8, soft(vec2(lat * .7, along * .33) + 50.) * .7 + soft(vec2(lat * 3.1, along * 1.7)) * .3) * .6;
-        float split = smoothstep(.022, .0, abs(soft(vec2(lat, along) * .8 + soft(vec2(lat, along) * 2.4) * .5) - .5)) * smoothstep(26., 8., length(vViewPosition));
-        float dust = smoothstep(.6, .85, soft(vec2(along * .55 + lat * .35, lat * 2.2 - along * .5)) * .75 + crumb.a * .28) * .75;
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.013, .017, .019), vec3(.15, .18, .195), max(milk, split * .8)), vec3(.62, .66, .7), dust), iceEdge);
-        float gloss = max(iceEdge * (1. - dust) * (1. - milk * .55), wet * .95);
-        // 터널 안은 눈이 없는 아스팔트: 노란 중앙선 두 줄과 흰 길가선
-        vec3 tar = vec3(.07, .068, .066) * (.55 + .8 * texture2D(uClumps, vec2(lat, along) * 1.9).a) * (1. - .28 * path);
-        float chipped = smoothstep(.2, .45, crumb.a);
-        float mid = smoothstep(.075, .055, abs(abs(lat) - .13)) * chipped;
-        float edge = smoothstep(.09, .065, abs(abs(lat) - 3.45)) * chipped;
-        tar = mix(tar, vec3(.6, .35, .03), mid * .8);
-        tar = mix(tar, vec3(.5), edge * .75);
-        tar *= 1. - .75 * wet;
-        diffuseColor.rgb = mix(diffuseColor.rgb, tar, 1. - open);
-        float snowy = open * (1. - iceEdge) * (1. - bare);`)
+        if (abs(lat) < 4.4 || indoor > 0.) {
+          float path = max(exp(-pow((abs(lat) - .85) / .3, 2.)), exp(-pow((abs(lat) - 2.28) / .28, 2.)));
+          // 터널 어귀에는 바퀴가 끌고 온 눈이 얼룩져 있고, 더 들어가면 녹은 물만 남아요.
+          float drag = soft(vec2(lat * 1.9, along * .24)) * .6 + soft(vec2(lat * 5., along * 1.1) + 9.) * .25 + path * .16;
+          float strewn = smoothstep(-.03, .13, drag + .5 * exp(-deep / 2.) - .4 - deep * .018);
+          float damp = soft(vec2(lat * .8 + 30., along * .13)) * .7 + path * .5;
+          wet = indoor * (1. - strewn) * smoothstep(-.1, .16, damp - .42 - deep * .0012);
+          open = 1. - indoor * (1. - strewn * .55);
+          worn = mix(texture2D(map, vMapUv), texture2D(map, vec2(vMapUv.x, vMapUv.y * .37 + .4)), .45);
+          diffuseColor.rgb *= worn.rgb;
+          for (float k = 0.; k < 4.; k++) {
+            float centre = k < 2. ? 1.55 : -1.55, seed = k * 2.7;
+            vec2 a = track(lat, along, centre - .72, seed), b = track(lat, along, centre + .72, seed);
+            press = vec2(max(press.x, max(a.x, b.x)), min(press.y, min(a.y, b.y)));
+          }
+          press *= open * (1. - shoulder);
+          // 바퀴가 자주 지난 자리는 눈이 닳아 젖은 아스팔트가 드러나요.
+          bare = smoothstep(.62, .8, path * .62 + soft(vec2(lat * 1.7, along * .16)) * .5 + (crumb.a - .5) * .5) * open;
+          diffuseColor.rgb *= 1. - press.x * .13;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.105, .1, .096) * (.6 + crumb.a * .9), bare * .72);
+          // 빙판은 바퀴가 다져 녹인 자리부터 혀처럼 길게 얼고, 사이사이에 다져진 눈이 섬처럼 남아요.
+          float melt = path * .34 + soft(vec2(lat * .85 + 9., along * .2)) * .62 + (soft(vec2(lat * 2.8, along * .75)) - .5) * .3 + (crumb.a - .5) * .22;
+          iceEdge = smoothstep(-.05, .05, vSurface.x * 1.42 - 1.16 + melt * min(1., vSurface.x * 6.)) * smoothstep(-.04, .04, 3.75 - abs(lat) + (soft(vec2(along * .5, sign(lat) * 5.)) - .5) * 1.3);
+          // 밤의 얼음은 까매요. 전조등 빛이 앞으로 튕겨 나가서, 뿌옇게 언 곳과 금, 바람에 쓸린 눈가루만 희게 보여요.
+          float milk = smoothstep(.42, .8, soft(vec2(lat * .7, along * .33) + 50.) * .7 + soft(vec2(lat * 3.1, along * 1.7)) * .3) * .6;
+          float split = smoothstep(.022, .0, abs(soft(vec2(lat, along) * .8 + soft(vec2(lat, along) * 2.4) * .5) - .5)) * smoothstep(26., 8., length(vViewPosition));
+          float dust = smoothstep(.6, .85, soft(vec2(along * .55 + lat * .35, lat * 2.2 - along * .5)) * .75 + crumb.a * .28) * .75;
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.013, .017, .019), vec3(.15, .18, .195), max(milk, split * .8)), vec3(.62, .66, .7), dust), iceEdge);
+          gloss = max(iceEdge * (1. - dust) * (1. - milk * .55), wet * .95);
+          // 터널 안은 눈이 없는 아스팔트: 노란 중앙선 두 줄과 흰 길가선
+          vec3 tar = vec3(.07, .068, .066) * (.55 + .8 * texture2D(uClumps, vec2(lat, along) * 1.9).a) * (1. - .28 * path);
+          float chipped = smoothstep(.2, .45, crumb.a);
+          float mid = smoothstep(.075, .055, abs(abs(lat) - .13)) * chipped;
+          float edge = smoothstep(.09, .065, abs(abs(lat) - 3.45)) * chipped;
+          tar = mix(tar, vec3(.6, .35, .03), mid * .8);
+          tar = mix(tar, vec3(.5), edge * .75);
+          tar *= 1. - .75 * wet;
+          diffuseColor.rgb = mix(diffuseColor.rgb, tar, 1. - open);
+        }
+        float snowy = open * (1. - iceEdge) * (1. - bare);
+        float verge = smoothstep(3.62, 4.38, abs(lat)) * (1.-indoor);
+        float relief = 0.;
+        if (verge > 0.) {
+          float powder;
+          float hill = smoothstep(6.25, 7.6, abs(lat));
+          vec3 outside = crust(vGround, dot(normalize(vNormal), viewMatrix[1].xyz), vec2(hill,0.), relief, powder);
+          vec4 soil = texture2D(uCrust, vec2(lat*.61,along*.16));
+          vec2 at = vec2(along,abs(lat)) + sign(lat)*12.;
+          vec4 chip = texture2D(uCrust, at*.28 + soil.rg*.07);
+          vec4 breakage = texture2D(uCrust, vec2(along*.126, vGround.y*.14)+soil.rg*.026);
+          float dirty = (1.-smoothstep(4.32,5.63,abs(lat)+soil.r*.52-.25)) * (.43 + .65*soil.g);
+          float fresh = mix(.66, vSurface.x, smoothstep(4.45,4.65,abs(lat)));
+          float blade = abs(lat) + soil.r*.15 + chip.g*.046;
+          float layer = (1.-smoothstep(.01,.05,abs(blade-4.64))) + .59*(1.-smoothstep(.01,.034,abs(blade-4.79)));
+          dirty *= .64 + .45*fresh + .5*smoothstep(.58,.76,chip.g);
+          outside *= mix(vec3(1.),vec3(.63,.57,.5),dirty);
+          float crushed = (1. - smoothstep(5.27,5.98,abs(lat))) * (.32 + fresh*.68);
+          float toe = smoothstep(5.6,6.27,abs(lat)) * (1. - smoothstep(7.6,8.7,abs(lat)));
+          float slide = smoothstep(.4,.68,soil.r*.53+breakage.r*.47) * toe;
+          float shelf = smoothstep(.21,.57,breakage.a + chip.g*.26);
+          float crumbs = (chip.a-.3) * (.95*crushed + slide) + (breakage.a-.28)*toe;
+          outside *= 1. + crumbs*.69 - .24*slide*(1.-shelf);
+          outside *= (1.+min(0.,vSurface.y)) * (1.-(1.-hill)*(.12*(1.-soil.b) + .33*layer*fresh));
+          diffuseColor.rgb = mix(diffuseColor.rgb,outside,verge);
+          relief = verge * (relief * mix(.44,1.,hill) + (1.-hill)*(.006*soil.b + .012*soil.g) +
+            crumbs*.023 - layer*fresh*.007 + slide*(shelf*.018 + (breakage.g-.5)*.074));
+          snowy = mix(snowy,powder,verge);
+        }`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(worn.a, .94, shoulder);
         roughnessFactor = mix(roughnessFactor, .34, bare * .8);
         roughnessFactor = mix(roughnessFactor, mix(.8, .09, gloss), iceEdge);
         roughnessFactor = mix(roughnessFactor, mix(.5, .16, wet), 1. - open);`)
       .replace('#include <normal_fragment_maps>', `${THREE.ShaderChunk.normal_fragment_maps.replace(NORMAL_READ, `vec3 mapN = vec3(0., 0., 1.);
         vec2 rough_ = (texture2D(normalMap, vNormalMapUv).xy * 2. - 1.) * .42;
-        mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.5, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;`)}
-        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(press.y), dFdy(press.y)) * .012 * smoothstep(16., 6., length(vViewPosition)), 1.);
+        mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.5, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;
+        mapN.xy *= 1. - verge * (.48+.52*smoothstep(4.8,6.7,abs(lat)));`)}
+        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(press.y), dFdy(press.y)) * .012 * smoothstep(16., 6., length(vViewPosition)) + vec2(dFdx(relief),dFdy(relief)), 1.);
         normal = normalize(mix(normal, nonPerturbedNormal, iceEdge * .93));`)
-      .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>\n${BUMP}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float pool = .42 + .58 * pow(.5 + .5 * cos(along * ${((Math.PI * 2) / TUNNEL_LAMP_GAP).toFixed(5)}), 1.5);
         totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .5, .13) * pool * 2.6 * indoor * smoothstep(-2., 6., deep);

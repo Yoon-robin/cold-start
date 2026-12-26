@@ -108,11 +108,42 @@ export function bakeRoad(size: number) {
   });
 }
 
+// 눈이 얇게 떨어져 나간 조각은 윗면이 평평하고 한쪽 모서리만 날카로워요.
+function flakes(size: number) {
+  const rng = createRng(138), pile = new Float32Array(size * size);
+  for (let n = 0; n < 2200; n++) {
+    const x = rng() * size, y = rng() * size, a = rng() * Math.PI, c = Math.cos(a), s = Math.sin(a);
+    const r = 2 + 21 * rng() ** 3, narrow = 1 + rng() * 1.8, tilt = rng() * 0.52 - 0.26;
+    const high = (0.22 + r * 0.026) * (0.59 + rng() * 0.58);
+    for (let j = Math.floor(y - r); j <= y + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) {
+      const u = ((i - x) * c + (j - y) * s) / r, v = ((j - y) * c - (i - x) * s) * narrow / r;
+      const edge = 1 - Math.max(Math.abs(u), Math.abs(v), 0.72 * Math.abs(u + v), 0.86 * Math.abs(u - v));
+      if (edge <= 0) continue;
+      const k = (j + size) % size * size + (i + size) % size;
+      pile[k] = Math.max(pile[k], high * Math.min(0.83 + u * tilt, edge * (3 + v * 1.9)));
+    }
+  }
+  return pile;
+}
+
+// 바람에 쌓인 큰 결, 부서진 표면, 바위 틈, 눈 조각을 한 장에 담아요.
 export function bakeSnow(size: number) {
-  return bake({
-    size, heights: addFbm(new Float32Array(size * size), size, 5, 50, 6, 1.1), strength: 2.2,
-    color(_at, h, out) { out[0] = 0.88 + h * 0.07; out[1] = 0.9 + h * 0.07; out[2] = 0.94 + h * 0.05; out[3] = 1; },
-  });
+  const field = (n: number, seed: number, layers: number) => addFbm(new Float32Array(size * size), size, n, seed, layers);
+  const drift = field(6, 50, 5), crust = field(31, 152, 4), cuts = field(11, 76, 5);
+  const data = new Uint8Array(size * size * 4), chips = flakes(size);
+  for (let i = 0; i < drift.length; i++) {
+    data[i * 4] = 128 + drift[i] * 127;
+    data[i * 4 + 1] = 128 + crust[i] * 127;
+    data[i * 4 + 2] = 255 * smoothstep(0, 0.19, Math.abs(cuts[i] + crust[i] * 0.17));
+    data[i * 4 + 3] = 255 * clamp(0.14 + chips[i] + TABLE[(i + (i >> 9) * 73) & 65535] * 0.012 + crust[i] * 0.14, 0, 1);
+  }
+  const map = new THREE.DataTexture(data, size, size);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return map;
 }
 
 /** 크고 작은 눈덩이가 겹친 모습. RG는 법선, A는 높이예요. 가장자리가 이어져요. */

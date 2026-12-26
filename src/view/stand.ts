@@ -7,7 +7,7 @@ const BOARD = 0.95, DOORWAY = 0.52;
 /** 타기 시작해서 문이 닫힐 때까지(초) */
 export const SHUT = BOARD * DOORWAY;
 /** 메뉴에서 차와 둘레가 담겨야 하는 크기의 절반(m). LENS는 세로 시야 절반의 탄젠트예요. */
-const FIT = { w: 2.75, h: 1.55 } as const, LENS = 0.52;
+const FIT = { w: 2.55, h: 1.24 } as const, LENS = 0.437;
 
 /** 차에서 본 카메라의 자리와 방향. tan은 세로 시야 절반의 탄젠트, shift는 화면을 민 만큼이에요. */
 export interface Pose { at: THREE.Vector3; turn: THREE.Quaternion; tan: number; shift: { x: number; y: number } }
@@ -41,9 +41,9 @@ export class Stand {
 
   /** 뒤쪽 옆에서 차와 그 앞의 길을 함께 봐요. 아주 천천히 맴돌아요. */
   watch(room: Room, aspect: number): Pose {
-    const sway = this.isStill ? 0 : 1, need = Math.max(FIT.h / room.h, FIT.w / (room.w * aspect)), far = clamp(need / LENS, 5.4, 11);
-    const around = 0.5 + Math.sin(this.now * 0.085) * 0.15 * sway, at = new THREE.Vector3(Math.sin(around) * far * this.side, 1.12 + far * 0.05 + Math.sin(this.now * 0.061 + 1) * 0.12 * sway, Math.cos(around) * far);
-    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(at, new THREE.Vector3(0, 0.78, 0), new THREE.Vector3(0, 1, 0)));
+    const sway = this.isStill ? 0 : 1, need = Math.max(FIT.h / room.h, FIT.w / (room.w * aspect)), far = clamp(need / LENS, 6.23, 11);
+    const around = 0.534 + Math.sin(this.now * 0.085) * 0.091 * sway, at = new THREE.Vector3(Math.sin(around) * far * this.side, 1.02 + far * 0.044 + Math.sin(this.now * 0.061 + 1) * 0.084 * sway, Math.cos(around) * far);
+    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(at, new THREE.Vector3(0, 0.72, .405), new THREE.Vector3(0, 1, 0)));
     return { at, turn, tan: need / far, shift: { x: 0.5 - room.x - room.w / 2, y: 0.5 - room.y - room.h / 2 } };
   }
 

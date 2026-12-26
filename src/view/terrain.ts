@@ -1,15 +1,26 @@
 import * as THREE from 'three';
-import { noise2, smoothstep } from '../sim/random.ts';
+import { smoothstep } from '../sim/random.ts';
 import { COVER, COVER_HALF, coverHeight, type Road } from '../sim/road.ts';
 import { createSlope } from './snow.ts';
 
-const SIZE = 48;
+const SIZE = 48, CELLS = 20;
+
+// 모든 타일이 같은 격자와 눈 덮임 값을 써서 처음에 한 번만 만들어요.
+function tileGrid() {
+  const g = new THREE.PlaneGeometry(SIZE, SIZE, CELLS, CELLS);
+  g.rotateX(-Math.PI / 2);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, 1, 0);
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(uv.count * 3).fill(1), 3));
+  return g;
+}
 /** 터널을 덮은 산의 칸 크기(m) */
 const COVER_STEP = 2;
 
 /** 길 둘레의 눈 덮인 산비탈. 타일을 한 프레임에 몇 장씩만 만들어요. */
 export class Terrain {
   readonly group = new THREE.Group();
+  private readonly grid = tileGrid();
   private readonly tiles = new Map<string, THREE.Mesh>();
   /** 터널의 문마다 하나씩, 문의 자리(길을 따라 잰 m)로 찾아요. */
   private readonly covers = new Map<number, THREE.Mesh>();
@@ -80,7 +91,7 @@ export class Terrain {
       const lat = (i * COVER_STEP - COVER_HALF) * way, s = gate + Math.max(0.4, j * COVER_STEP) * way, p = road.at(s);
       const x = p.x + Math.cos(p.psi) * lat, z = p.z + Math.sin(p.psi) * lat;
       at.push(x, coverHeight(road, s, lat), z);
-      uv.push(x / 7, z / 7);
+      uv.push(1, 0);
       color.push(1, 1, 1);
       if (i < cols && j < rows) { const k = j * (cols + 1) + i; index.push(k, k + 1, k + cols + 1, k + 1, k + cols + 2, k + cols + 1); }
     }
@@ -98,32 +109,21 @@ export class Terrain {
 
   private addTile(ix: number, iz: number): void {
     const { road } = this;
-    const cells = 20;
-    const g = new THREE.PlaneGeometry(SIZE, SIZE, cells, cells);
-    g.rotateX(-Math.PI / 2);
-    g.translate((ix + 0.5) * SIZE, 0, (iz + 0.5) * SIZE);
-    const p = g.attributes.position as THREE.BufferAttribute, uv = g.attributes.uv as THREE.BufferAttribute;
-    const n = g.attributes.normal as THREE.BufferAttribute;
-    const color = new Float32Array(p.count * 3);
+    const cells = CELLS, g = this.grid.clone();
+    const p = g.attributes.position as THREE.BufferAttribute, n = g.attributes.normal as THREE.BufferAttribute;
     // 가장자리 법선까지 이어지게 한 칸 넓은 격자로 높이를 한 번씩만 구해요.
     const step = SIZE / cells, row = cells + 3;
     const spots = Array.from({ length: row * row }, (_, i) => road.survey(ix * SIZE + ((i % row) - 1) * step, iz * SIZE + (Math.floor(i / row) - 1) * step));
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), z = p.getZ(i);
       const at = (Math.floor(i / (cells + 1)) + 1) * row + (i % (cells + 1)) + 1;
       const { y, gap, tunnel } = spots[at];
       // 길 메시 아래에서는 땅을 낮춰 비집고 올라오지 않게 해요. 터널은 벽에서 한 칸 떨어진 데까지 깊이 낮춰요.
-      p.setY(i, y - 0.9 * (1 - smoothstep(5.2, 7.9, gap)) - tunnel * 7 * (1 - smoothstep(8.5, 10.5, gap)));
+      const floor = y - 1.8 * (1 - smoothstep(6.6, 9.4, gap)) - tunnel * 7 * (1 - smoothstep(8.5, 10.5, gap));
+      p.setXYZ(i, p.getX(i) + (ix + 0.5) * SIZE, floor, p.getZ(i) + (iz + 0.5) * SIZE);
       const gx = (spots[at + 1].y - spots[at - 1].y) / (2 * step), gz = (spots[at + row].y - spots[at - row].y) / (2 * step);
       const l = 1 / Math.hypot(gx, 1, gz);
       n.setXYZ(i, -gx * l, l, -gz * l);
-      // 가파른 곳은 눈이 못 붙어 바위가 드러나요.
-      const rock = smoothstep(0.8, 1.35, Math.hypot(gx, gz) + noise2(x / 3, z / 3, 5) * 0.25);
-      const shade = 1 - rock * 0.72;
-      color.set([shade, shade * (1 - rock * 0.03), shade * (1 - rock * 0.06)], i * 3);
-      uv.setXY(i, x / 7, z / 7);
     }
-    g.setAttribute('color', new THREE.BufferAttribute(color, 3));
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.material);
     mesh.receiveShadow = true;

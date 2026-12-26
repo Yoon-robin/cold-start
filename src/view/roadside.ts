@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { batches, frame, type Parts } from './fixtures.ts';
+import { Batch, batches, frame, type Parts } from './fixtures.ts';
+import { banks } from './banks.ts';
 import { font, castWall, catchFence, lining, mirrorGlass, patina, sheeting, weathering, zinc } from './roadPaint.ts';
 import { interior, nameplate, portal } from './tunnel.ts';
 import { verge } from './verge.ts';
@@ -10,7 +11,7 @@ import { SPRINT, type Mode } from '../sim/drive.ts';
 import { hash } from '../sim/random.ts';
 import { GATE, LAMP_GAP, lampSide, START, TUNNEL_LAMP_GAP, type Road, type Sample } from '../sim/road.ts';
 import { layRoad, LENGTH } from './roadbed.ts';
-import { createSurface } from './snow.ts';
+import { createSlope, createSurface } from './snow.ts';
 import { SHINE } from './snowfall.ts';
 import { paint, paintGlow } from './textures.ts';
 
@@ -22,7 +23,7 @@ const STREET = { sodium: new THREE.Color(1.27, 0.87, 0.48), led: new THREE.Color
 const deepen = (c: THREE.Color) => c.clone().multiply(c).multiplyScalar(1.1 / Math.max(c.r, c.g, c.b));
 /** 91은 출발선에서 앞의 첫 등이 나트륨, 그다음이 LED가 되는 씨앗이에요. */
 const bulbAt = (p: Sample): keyof typeof STREET => (hash(Math.round(p.s / LAMP_GAP), 0, 91) < 0.36 ? 'led' : 'sodium');
-type Surface = 'road' | keyof Parts;
+type Surface = 'road' | 'bank' | keyof Parts;
 
 function place(p: Sample, lat: number, y: number): THREE.Vector3 {
   return new THREE.Vector3(p.x + Math.cos(p.psi) * lat, p.y + y, p.z + Math.sin(p.psi) * lat);
@@ -89,6 +90,7 @@ export class Roadside {
   /** 만들고 있는 조각. 한 프레임에 한 걸음씩 나아가요. */
   private job?: Generator<void>;
   private readonly scratch = batches();
+  private readonly bank = new Batch();
   private readonly pieces = new Map<number, THREE.Group>();
   private readonly materials: Record<Surface, THREE.Material>;
   private readonly glows: Record<keyof typeof STREET, THREE.SpriteMaterial>;
@@ -106,6 +108,7 @@ export class Roadside {
     const metal = new THREE.MeshStandardMaterial({ ...shared, map: wear, metalness: 0.28, roughness: 0.51 });
     this.materials = {
       road: createSurface(),
+      bank: createSlope(),
       metal,
       fence: catchFence(),
       soft: yieldTo(metal.clone(), this.uCar),
@@ -160,6 +163,7 @@ export class Roadside {
     }
     for (const [i, piece] of this.pieces) {
       piece.visible = i >= from - 1 && i <= to + 1;
+      if (piece.userData.bank) piece.userData.bank.visible = Math.abs(START + (i + 0.5) * LENGTH - s) < 122;
       if (!piece.visible && !this.isHome(i)) this.remove(i);
     }
   }
@@ -189,6 +193,14 @@ export class Roadside {
     this.group.add(piece);
     this.pieces.set(i, piece);
     yield;
+    const edge = yield* banks(this.bank, road, from);
+    if (edge) {
+      const bank = new THREE.Mesh(edge, this.materials.bank);
+      bank.receiveShadow = true;
+      piece.userData.bank = bank;
+      piece.add(bank);
+      yield;
+    }
     this.dress(piece, from);
     // 한 번 놓으면 움직이지 않으니 자리를 다시 셈하지 않게 해요.
     piece.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
