@@ -203,7 +203,7 @@ test('가만히 두어도 시동은 1초쯤에 걸려, 한 번 치솟았다가 �
   assert.equal(drive.time, 0);
 });
 
-for (const [name, half] of [['세로로 든 휴대폰', 0.56], ['네모난', 0.67], ['넓은', 0.78]] as const) test(`급한 굽이에서 갈 길이 ${name} 화면 안에 있다`, () => {
+for (const [name, half] of [['세로로 든 휴대폰', 0.45], ['세로로 든 태블릿', 0.56], ['네모난', 0.67], ['넓은', 0.78]] as const) test(`급한 굽이에서 갈 길이 ${name} 화면 안에 있다`, () => {
   // half는 가운데에서 옆으로 보이는 각(rad)이에요.
   let total = 0, lost = 0;
   for (const code of [21, 340, 777, 4242]) {

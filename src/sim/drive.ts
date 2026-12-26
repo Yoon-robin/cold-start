@@ -76,7 +76,7 @@ export function steerAlong(road: Road, car: Car, s: number, lat = 0): number {
 export function gazeAlong(road: Road, car: Car, s: number, half: number): number {
   const ahead = clamp(bearing(road, car, s + 4 + car.vx), -0.6, 0.6) * smoothstep(3, 8, car.vx);
   const narrow = clamp(driftOf(car) * 0.8 + car.steer * 0.15 + ahead * 0.6, -0.6, 0.6), wide = clamp(driftOf(car) * 0.4 + ahead * 0.28, -0.36, 0.36);
-  return lerp(narrow, wide, clamp((half - 0.56) / 0.22, 0, 1));
+  return lerp(narrow, wide, clamp((half - 0.56) / 0.22, -0.6, 1));
 }
 
 /** 길의 s에서 제 차로에 바르게 선 차 */

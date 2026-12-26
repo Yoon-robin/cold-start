@@ -34,13 +34,20 @@ export function holdGas(controls: Controls, isRolling: boolean): Controls {
   return isBraking || !(isRolling || controls.steer) ? controls : { ...controls, throttle: 1 };
 }
 
-/** 판이 뜨고 이만큼(ms) 안에 댄 손가락은 달리며 두드리던 손가락이에요. */
-const STRAY = 600;
+/**
+ * 달리며 두드리던 손가락(ms). 판이 뜨고 least 안에 댔거나, 그 뒤로 rest만큼 쉬지 않고 이어서 두드린 것이에요.
+ * 급한 사람이 단추를 연달아 누를 수도 있어서 most가 지나면 다 받아요.
+ */
+const STRAY = { least: 600, rest: 450, most: 1500 } as const;
 
 /** 달리다 뜨는 판의 단추를 손가락으로 누르게 해요. 세로 화면에서는 핸들을 두드리던 바로 그 자리에 단추가 떠요. */
 export function bindTaps(panel: HTMLElement, shownAt: () => number): void {
-  let isStray = false;
-  panel.addEventListener('pointerdown', (e) => { isStray = e.pointerType === 'touch' && performance.now() - shownAt() < STRAY; }, true);
+  let isStray = false, last = -Infinity;
+  panel.addEventListener('pointerdown', (e) => {
+    const now = performance.now(), age = now - shownAt();
+    isStray = e.pointerType === 'touch' && (age < STRAY.least || (age < STRAY.most && now - last < STRAY.rest));
+    if (isStray) last = now;
+  }, true);
   // 키보드와 패드가 부른 click()은 detail이 0이에요.
   panel.addEventListener('click', (e) => { if (isStray && e.detail) e.stopPropagation(); }, true);
   // 페달에 다른 손가락이 닿아 있으면 브라우저가 클릭을 안 보내요.

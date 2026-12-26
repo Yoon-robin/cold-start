@@ -558,8 +558,8 @@ export class World {
     this.camera.quaternion.copy(this.body.quaternion).multiply(turn);
     this.sky.mesh.position.copy(this.camera.position);
     const wide = (this.sight + smoothstep(12, 36, speed) * 7) * (Math.PI / 180);
-    // 세로 화면에서는 가로로 너무 좁아지지 않게 해요.
-    const vertical = Math.max(wide, 2 * Math.atan(Math.tan(0.56) / this.camera.aspect));
+    // 세로 화면에서는 옆으로 보이는 각을 먼저 정해요. 위아래로 정하면 너무 좁고, 옆으로 넓히면 앞유리가 화면의 3할도 안 돼요.
+    const vertical = Math.max(wide, 2 * Math.atan(Math.tan(wide * 0.4445) / this.camera.aspect));
     this.camera.fov = (Math.min(vertical, 1.75) * 180) / Math.PI;
     this.camera.updateProjectionMatrix();
   }

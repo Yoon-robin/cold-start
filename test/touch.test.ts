@@ -56,7 +56,13 @@ test('판이 뜨자마자 닿은 손가락은 단추를 누르지 않고, 조금
   };
   shownAt = 1000;
   assert.deepEqual([tap(1100, true), tap(1550, true), tap(1100, false)], [0, 0, 0]);
-  assert.deepEqual([tap(1700, true), tap(1700, false), tap(1100, true, 'mouse')], [1, 1, 1]);
+  assert.deepEqual([tap(1550, true), tap(1850, true), tap(1950, false), tap(1100, true, 'mouse')], [0, 0, 0, 1], '쉬지 않고 이어서 두드린 것');
+  assert.deepEqual([tap(2450, true), tap(2460, false)], [1, 1], '손을 뗐다가 보고 누른 것');
+  shownAt = 5000;
+  assert.deepEqual([5200, 5500, 5800, 6100, 6400, 6700].map((at) => tap(at, true)), [0, 0, 0, 0, 0, 1], '끝없이 막지는 않아요');
+  shownAt = 9000;
+  assert.deepEqual([tap(9650, true), tap(9700, false)], [1, 1], '박을 때 두드리지 않던 사람은 기다리지 않아요');
+  shownAt = 1000;
   tap(1100, true);
   let isStopped = false;
   on.get('click')!({ detail: 0, stopPropagation: () => { isStopped = true; } });
