@@ -330,7 +330,7 @@ export function sideGlass(parent: THREE.Group, light: THREE.Color) {
       }`,
   });
   // 앞쪽 끝과 기울기는 앞기둥(cabin-trim.ts의 posts)의 가운데 선이에요. 더 안쪽이면 방울이 기둥 위에 떠요.
-  const panes = [-1, 1].map((s) => skin([[0.884, 0.816, -0.96], [1.45, 0.614, -0.273]].map(([y, x, front]) => [front, 0.7].map((z): Point => [s * x, y, z]))));
+  const panes = [-1, 1].map((s) => skin([[0.87, 0.821, -0.977], [1.45, 0.614, -0.273]].map(([y, x, front]) => [front, 1.4].map((z): Point => [s * x, y, z]))));
   part(parent, mat, mergeGeometries(panes)).renderOrder = 5;
   return mat;
 }

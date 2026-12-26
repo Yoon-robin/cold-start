@@ -18,7 +18,7 @@ const STICK_ACTIONS: [number, 0 | 1, 1 | -1, Action][] = [[100, 1, -1, 'previous
 /** 떨림을 새로 부탁하는 간격과 한 번의 길이(ms). 길이가 간격보다 길어야 끊기지 않고, 화면이 멈추면 저절로 그쳐요. */
 const RUMBLE = { every: 50, last: 120 } as const;
 
-/** 이보다 돌리면 빈 뒷자리가 보여요. */
+/** 앉은 채로 고개를 돌릴 수 있는 각(rad) */
 const GLANCE = 1.25;
 
 const findPad = () => navigator.getGamepads?.().find((g) => g?.connected && g.mapping === 'standard');

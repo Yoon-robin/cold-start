@@ -47,6 +47,8 @@ export class Friends {
   private readonly parts: Parts;
   private readonly beam: THREE.SpotLight;
   private crew: Crew | null = null;
+  /** 바로 앞에서 달리는 친구의 차 */
+  leader: THREE.Group | null = null;
   private shouldPlace = false;
   private cars: { friend: Friend; car: Other; tag: ReturnType<typeof createTag> }[] = [];
 
@@ -101,6 +103,7 @@ export class Friends {
 
   /** rival의 update 다음에 불러요. 등 하나를 함께 써서, 바로 앞의 친구가 가져가요. */
   update(dt: number, drive: Drive, burst: Burst, snow: number, isHidden: boolean): void {
+    this.leader = null;
     if (!this.crew) return;
     this.shouldPlace = true;
     const clock = this.crew.clock(), { road, spot } = drive;
@@ -120,6 +123,8 @@ export class Friends {
       tag.position.y += 1.65;
       tag.material.opacity = shown * smoothstep(4, 9, gap) * smoothstep(READABLE, 115, gap) * 0.93;
     }
-    if (leader) leader.car.shine(this.beam, leader.lit);
+    if (!leader) return;
+    leader.car.shine(this.beam, leader.lit);
+    this.leader = leader.car.group;
   }
 }

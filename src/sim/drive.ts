@@ -79,6 +79,9 @@ export function gazeAlong(road: Road, car: Car, s: number, half: number): number
   return lerp(narrow, wide, clamp((half - 0.56) / 0.22, -0.6, 1));
 }
 
+/** 둘러보는 각(glance, 왼쪽이 +)과 저절로 길을 보는 각(gaze, 오른쪽이 +)을 합쳐요. 그냥 더하면 미끄러지며 옆을 볼 때 고개가 등 뒤까지 돌아요. */
+export const turnHead = (glance: number, gaze: number) => glance - gaze * (1 - Math.min(1, Math.abs(glance)));
+
 /** 길의 s에서 제 차로에 바르게 선 차 */
 function createCarOn(road: Road, s: number, lat = 1.1): Car {
   const p = road.at(s);

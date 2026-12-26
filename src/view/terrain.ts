@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { smoothstep } from '../sim/random.ts';
+import { noise2, smoothstep } from '../sim/random.ts';
 import { COVER, COVER_HALF, coverHeight, type Road } from '../sim/road.ts';
 import { createSlope } from './snow.ts';
 
@@ -113,7 +113,16 @@ export class Terrain {
     const p = g.attributes.position as THREE.BufferAttribute, n = g.attributes.normal as THREE.BufferAttribute;
     // 가장자리 법선까지 이어지게 한 칸 넓은 격자로 높이를 한 번씩만 구해요.
     const step = SIZE / cells, row = cells + 3;
-    const spots = Array.from({ length: row * row }, (_, i) => road.survey(ix * SIZE + ((i % row) - 1) * step, iz * SIZE + (Math.floor(i / row) - 1) * step));
+    const spots = Array.from({ length: row * row }, (_, i) => {
+      const x = ix * SIZE + ((i % row) - 1) * step, z = iz * SIZE + (Math.floor(i / row) - 1) * step;
+      const spot = road.survey(x, z);
+      // survey는 4 m 간격으로 재서 가장 가까운 표본이 실제 길보다 최대 2 m 더 멀어요.
+      if (spot.gap > 11.5 && spot.gap < 25 && !spot.tunnel) {
+        // 솟기만 해요. 꺼지면 원래 높이에 심은 나무와 기둥이 떠요.
+        spot.y += 0.29 * (1 - spot.yard) * smoothstep(11.5, 13, spot.gap) * smoothstep(25, 17, spot.gap) * (1 + noise2(x / 4, z / 5, 93));
+      }
+      return spot;
+    });
     for (let i = 0; i < p.count; i++) {
       const at = (Math.floor(i / (cells + 1)) + 1) * row + (i % (cells + 1)) + 1;
       const { y, gap, tunnel } = spots[at];
@@ -123,6 +132,8 @@ export class Terrain {
       const gx = (spots[at + 1].y - spots[at - 1].y) / (2 * step), gz = (spots[at + row].y - spots[at - row].y) / (2 * step);
       const l = 1 / Math.hypot(gx, 1, gz);
       n.setXYZ(i, -gx * l, l, -gz * l);
+      const rim = smoothstep(9.6, 11.4, gap) * smoothstep(15, 12, gap);
+      g.attributes.uv.setY(i, -rim);
     }
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.material);

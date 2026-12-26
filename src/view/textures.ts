@@ -137,6 +137,40 @@ export function bakeSnow(size: number) {
     data[i * 4 + 2] = 255 * smoothstep(0, 0.19, Math.abs(cuts[i] + crust[i] * 0.17));
     data[i * 4 + 3] = 255 * clamp(0.14 + chips[i] + TABLE[(i + (i >> 9) * 73) & 65535] * 0.012 + crust[i] * 0.14, 0, 1);
   }
+  return repeatMap(data, size);
+}
+
+// 한 절리 안에서는 경사가 일정하고, 위를 향한 파단면에만 눈이 걸려요.
+export function bakeRock(size: number) {
+  const field = (n: number, seed: number) => addFbm(new Float32Array(size * size), size, n, seed, 5);
+  const bend = field(6, 84), split = field(15, 95), grit = field(47, 116);
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < bend.length; i++) {
+    const u = (i % size) / size, v = Math.floor(i / size) / size;
+    const x = 7 * u + 2 * v + split[i] * 0.21, y = 10 * v + bend[i] * 0.53 + grit[i] * 0.1;
+    let near = Infinity, next = Infinity, face = 0, rise = 0, other = 0;
+    for (let b = Math.floor(y) - 1; b <= Math.floor(y) + 1; b++) for (let a = Math.floor(x) - 1; a <= Math.floor(x) + 1; a++) {
+      // 세로로 한 바퀴 돌면 기울기만큼 가로 두 칸이 밀려요.
+      const k = ((a + 7 - 2 * Math.floor(b / 10)) % 7 + (b + 10) % 10 * 7) * 5;
+      const dx = x - a - 0.5 - TABLE[k] * 0.41, dy = y - b - 0.5 - TABLE[k + 1] * 0.4;
+      const d = dx * dx + dy * dy;
+      if (d < near) {
+        next = near; other = rise;
+        near = d; rise = dy;
+        face = 0.56 + TABLE[k + 2] * 0.19 + dx * TABLE[k + 3] * 0.35 + dy * TABLE[k + 4] * 0.31;
+      } else if (d < next) { next = d; other = dy; }
+    }
+    const gap = next - near, edge = smoothstep(0, 0.24, gap);
+    const vein = Math.sin((v * 41 + bend[i] * 1.32 + split[i] * 0.62) * 6.283185);
+    data[i * 4] = 255 * clamp(face * (0.42 + edge * 0.58) + grit[i] * 0.13 + vein * 0.032, 0, 1);
+    data[i * 4 + 1] = 255 * smoothstep(0.13, 0.83, rise - other) * (1 - smoothstep(0.04, 0.49, gap));
+    data[i * 4 + 2] = 255 * smoothstep(0, 0.13, gap);
+    data[i * 4 + 3] = 255 * clamp(0.5 + split[i] * 0.57 + grit[i] * 0.37 + vein * 0.094, 0, 1);
+  }
+  return repeatMap(data, size);
+}
+
+function repeatMap(data: Uint8Array<ArrayBuffer>, size: number) {
   const map = new THREE.DataTexture(data, size, size);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.generateMipmaps = true;

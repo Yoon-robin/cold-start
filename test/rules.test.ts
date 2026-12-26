@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Course, Drive, gazeAlong, steerAlong } from '../src/sim/drive.ts';
+import { Course, Drive, gazeAlong, steerAlong, turnHead } from '../src/sim/drive.ts';
 import { Caller, findNext, isCornerOf, paceOf, wasTooFast } from '../src/sim/notes.ts';
 import { CELL } from '../src/sim/forest.ts';
 import { coverHeight, type Note, type Road } from '../src/sim/road.ts';
@@ -275,4 +275,13 @@ test('터널은 숲이 덮인 산을 뚫고 지나가고, 위의 나무는 안�
       assert.ok(tree.radius === 0 && tree.y > p.y + 9.83, `${code}: 반지름 ${tree.radius}, 높이 ${tree.y - p.y}`);
     }
   }
+});
+
+test('미끄러지는 동안 옆을 둘러봐도 고개가 앉은 채로 돌 수 있는 만큼을 넘지 않는다', () => {
+  const most = 1.25;
+  let last = -Infinity;
+  for (let glance = -most; glance <= most; glance += 0.05) for (const gaze of [-0.6, 0, 0.6]) assert.ok(Math.abs(turnHead(glance, gaze)) <= most + 1e-9, `${glance}, ${gaze}`);
+  // 화면을 끄는 쪽으로 늘 고개가 따라와야 해요.
+  for (let glance = -most; glance <= most; glance += 0.05) { const now = turnHead(glance, 0.6); assert.ok(now > last); last = now; }
+  assert.equal(turnHead(0, 0.6), -0.6);
 });

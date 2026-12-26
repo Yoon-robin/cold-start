@@ -2,39 +2,51 @@ import * as THREE from 'three';
 import type { Finishes } from './cabin-finish.ts';
 import { batch, bend, dial, face, group, pad, part, range, shell, skin, tube, type Point } from './cabin-parts.ts';
 import { paint } from './textures.ts';
+import { rear } from './cabin-rear.ts';
 
 /** 중립에서 기어봉이 누운 각(rad) */
 export const LEVER_TILT = 0.15;
 
-function door(body: THREE.Group, m: Finishes, side: number) {
-  const panel = group(body, side * 743, 0, -121, 0, -side * Math.PI / 2);
+function door(body: THREE.Group, m: Finishes, side: number, back = false) {
+  const panel = group(body, side * 743, 0, back ? 1052 : -121, 0, -side * Math.PI / 2);
+  if (back) panel.scale.x = .564;
+  const run = range(back ? 5 : 15), n = back ? 8 : 16;
   const profile = [[-106, 862], [-103, 881], [-99, 886], [-91, 886], [-87, 882], [-86, 871],
     [-75, 870], [-72, 876], [-68, 884], [-61, 885], [-58, 883], [-56, 873], [-48, 873], [-44, 876],
     [-41, 883], [-39, 886], [-29, 887], [6, 881], [21, 876], [32, 865], [37, 852], [38, 837], [37, 825],
     [36, 822], [33, 821], [33, 814], [36, 811], [37, 776], [36, 744], [32, 704], [33, 605], [36, 535], [26, 413], [20, 289]];
   const edge = (u: number, z: number, h: number): Point => {
     const t = (u - 0.5) * 2;
-    return [(u - 0.5) * 1500, h - 8 * t * t + side * t * 4, z - 32 * t * t];
+    return [(u - 0.5) * 1500, h - 8 * t * t + side * t * (back ? -4 : 4), z - 32 * t * t];
   };
   for (const [start, end, c] of [[0, 14, 0x1c1e20], [14, 24, 0x404044], [24, 26, 0x101114], [26, 33, 0x4a4845]]) {
-    part(panel, m.vinyl, skin(range(15).map(u => profile.slice(start, end + 1).map(([z, h]) => edge(u, z, h)))), c);
+    part(panel, m.vinyl, skin(run.map(u => profile.slice(start, end + 1).map(([z, h]) => edge(u, z, h)))), c);
   }
-  part(panel, m.metal, tube(range(15).map(u => edge(u, 37, 816)), 1.5), 0x938b7d);
-  part(panel, m.cloth, pad(924, 224, 28, 68, 9, 4).translate(0, 678, 33), 0x494340);
+  part(panel, m.metal, tube(run.map(u => edge(u, 37, 816)), 1.5), 0x938b7d);
+  part(panel, m.cloth, pad(924, 224, 28, 68, 9, back ? 1 : 4).translate(0, 678, 33), 0x494340);
   const pin = group(panel, -side * 46, 884, -17, -Math.PI / 2);
-  part(pin, m.rubber, dial([[15,-4],[14,1],[10,3],[6,3],[6,0]], 16), 0x1a191b);
-  part(pin, m.metal, dial([[10,3],[9,4],[7,4],[6,2]], 16), 0x827d74);
-  part(pin, m.trim, dial([[5,0],[5,23],[6,24],[6,30],[5,32],[0,32]], 16), 0x373538);
-  part(pin, m.metal, dial([[5,21],[5.4,22],[5.4,24]], 16), 0x898783);
-  const lock = group(panel, -side * 208, 765, 49);
+  part(pin, m.rubber, dial([[15,-4],[14,1],[10,3],[6,3],[6,0]], n), 0x1a191b);
+  part(pin, m.metal, dial([[10,3],[9,4],[7,4],[6,2]], n), 0x827d74);
+  part(pin, m.trim, dial([[5,0],[5,23],[6,24],[6,30],[5,32],[0,32]], n), 0x373538);
+  part(pin, m.metal, dial([[5,21],[5.4,22],[5.4,24]], n), 0x898783);
+  const lock = group(panel, -side * (back ? 297 : 208), 765, 49);
+  lock.scale.x = back ? 1.43 : 1;
   part(lock, m.trim, pad(186, 70, 25, 22, 6), 0x262528);
   part(lock, m.rubber, pad(163, 51, 12, 16, 4).translate(0, 0, 10), 0x0c0d0f);
   part(lock, m.metal, bend(pad(118, 19, 18, 9, 4), (x, y, z) => [x, y + 0.0009 * x * x, z + 10 - 0.0024 * x * x]).translate(side * 8, 0, 22), 0x726e69);
   part(lock, m.trim, pad(22, 26, 17, 5).translate(side * 64, 0, 20), 0x474447);
   part(lock, m.trim, pad(6, 17, 2, 1).translate(side * 57, 0, 29), 0x9b3221);
-  const rest = group(panel, side * 74, 618, 68);
-  part(rest, m.rubber, pad(684, 85, 115, 41, 22, 5), 0x353334);
+  const rest = group(panel, side * (back ? -41 : 74), 618, 68);
+  part(rest, m.rubber, pad(684, 85, 115, 41, 22, back ? 1 : 5), 0x353334);
   part(rest, m.vinyl, pad(471, 42, 104, 19, 16).translate(side * 77, 37, 4), 0x565350);
+  if (back) {
+    const crank = group(panel, -side * 410, 535, 54);
+    crank.scale.x = 1.77;
+    crank.rotation.z = side * .65;
+    part(crank, m.trim, pad(106, 25, 21, 12, 5).translate(36, 0, 8), 0x272528);
+    part(crank, m.rubber, dial([[17, 15], [19, 46], [15, 49], [0, 49]], 12).translate(76, 0, 0), 0x454241);
+    return;
+  }
   part(rest, m.trim, pad(157, 76, 11, 14, 3).rotateX(-Math.PI / 2).translate(-side * 238, 43, 5), 0x19191b);
   for (const x of [-29, 21]) for (const z of [-16, 16]) {
     part(rest, m.trim, pad(43, 28, 14, 5, 2, 1).rotateX(-1.44).translate(-side * 238 + x, 51, 5 + z), 0x464548);
@@ -49,8 +61,8 @@ function door(body: THREE.Group, m: Finishes, side: number) {
 
 function roof(body: THREE.Group, m: Finishes) {
   part(body, m.cloth, skin(range(32).map(t => {
-    const x = t * 1320 - 660, d = (x / 660) ** 2;
-    return [[-365, 1442], [-344, 1426], [-303, 1415], [-275, 1414], [-221, 1418], [-80, 1430], [100, 1438], [282, 1435], [720, 1430], [1200, 1415]].map(([z, y]): Point => [x, y - 39 * d, z + 14 * d]);
+    const x = 660 - t * 1320, d = (x / 660) ** 2;
+    return [[-365, 1442], [-344, 1426], [-303, 1415], [-275, 1414], [-221, 1418], [-80, 1430], [100, 1438], [282, 1435], [720, 1430], [970, 1392], [1060, 1350]].map(([z, y]): Point => [x, y - 39 * d, z + 14 * d]);
   })), 0x605d59);
   part(body, m.rubber, tube(range(30).map(t => {
     const x = t * 1260 - 630;
@@ -133,11 +145,11 @@ function posts(body: THREE.Group, m: Finishes, s: number) {
   ])), 0x131417);
   part(body, m.trim, tube(range(12).map(t => path(t, -30, -24)), 6, 8), 0x18181a);
   part(body, m.rubber, tube(range(12).map(t => path(t, 30, 29)), 5, 8), 0x28282c);
-  const roll = tube([path(.91, 6, 10), [s * 631, 1407, -264], [s * 641, 1411, -181], [s * 642, 1406, 300], [s * 652, 1392, 900]], 32, 12, 22);
+  const roll = tube([path(.91, 6, 10), [s * 631, 1407, -264], [s * 641, 1411, -181], [s * 642, 1406, 300], [s * 648, 1383, 950]], 32, 12, 22);
   const uv = roll.attributes.uv;
   for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 12, uv.getY(k) * 2);
   part(body, m.cloth, roll, 0x605d58);
-  part(body, m.trim, tube([path(.89, 22, 22), [s * 655, 1390, -230], [s * 670, 1392, 314], [s * 660, 1376, 905]], 22, 10, 16), 0x202125);
+  part(body, m.trim, tube([path(.89, 22, 22), [s * 655, 1390, -230], [s * 670, 1392, 314], [s * 660, 1363, 944]], 22, 10, 16), 0x202125);
   part(body, m.vinyl, pad(98, 600, 128, 36, 19).rotateZ(s * 0.2).translate(s * 696, 1121, 474), 0x514e4c);
   part(body, m.trim, skin([[-896, 953], [-802, 976], [-713, 928], [-627, 876], [-590, 814]].map(([z, h]) =>
     [[s * 843, 790, z], [s * 833, h - 13, z], [s * 814, h, z], [s * 783, h - 5, z], [s * 749, 797, z]])), 0x27272b);
@@ -145,7 +157,7 @@ function posts(body: THREE.Group, m: Finishes, s: number) {
 
 /** 움직이는 기어봉은 묶이지 않게 mm에 따로 붙여 돌려줘요. */
 function floor(body: THREE.Group, mm: THREE.Group, m: Finishes): THREE.Group {
-  part(body, m.cloth, skin([-797, 797].map(x => [[-765, 598], [-703, 397], [-475, 275], [-100, 255], [1010, 274]].map(([z, y]): Point => [x, y, z]))), 0x14141a);
+  part(body, m.cloth, skin([-797, 797].map(x => [[-765, 598], [-703, 397], [-475, 275], [-100, 255], [1010, 274], [1500, 300], [1500, 920]].map(([z, y]): Point => [x, y, z]))), 0x1c1b20);
   part(body, m.rubber, pad(268, 224, 940, 45, 26, 5).translate(0, 337, -44), 0x383638);
   const tunnel = group(body, 0, 443, -82, -1.48), seat = group(mm, 0, 443, -82, -1.48);
   part(tunnel, m.vinyl, pad(238, 510, 54, 35, 14), 0x393838);
@@ -171,8 +183,10 @@ function floor(body: THREE.Group, mm: THREE.Group, m: Finishes): THREE.Group {
 
 export function trim(body: THREE.Group, mm: THREE.Group, m: Finishes): { lever: THREE.Group } {
   roof(body, m);
+  rear(body, m);
   for (const s of [-1, 1]) {
     door(body, m, s);
+    door(body, m, s, true);
     posts(body, m, s);
   }
   return { lever: floor(body, mm, m) };

@@ -197,8 +197,8 @@ export class Road {
   /** 길 바깥 산비탈의 높이. 가까운 표본들이 저마다 예측한 높이를 거리로 섞어요. */
   hill(x: number, z: number): number { return this.survey(x, z).y; }
 
-  /** 산비탈 높이, 길까지의 거리, 가장 가까운 길이 터널인 정도 */
-  survey(x: number, z: number): { y: number; gap: number; tunnel: number } {
+  /** 산비탈 높이, 길까지의 거리, 가장 가까운 길이 터널인 정도, 정상의 평평한 마당인 정도 */
+  survey(x: number, z: number): { y: number; gap: number; tunnel: number; yard: number } {
     const reach = 36;
     const list = this.samples;
     let sum = 0, total = 0, nearest = Infinity, tunnel = 0, by = 0, lean = 0;
@@ -214,12 +214,12 @@ export class Road {
       total += w;
       if (d2 < nearest) { nearest = d2; tunnel = p.tunnel; by = i; lean = lat; }
     }
-    if (total === 0) return { y: list[z > list[0].z ? 0 : list.length - 1].y, gap: Infinity, tunnel: 0 };
+    if (total === 0) return { y: list[z > list[0].z ? 0 : list.length - 1].y, gap: Infinity, tunnel: 0, yard: 0 };
     const gap = Math.sqrt(nearest);
     const rough = clamp((gap - 5) / 12, 0, 1);
     const y = sum / total + rough * (noise2(x / 13, z / 13, this.seed) * 1.5 + noise2(x / 4, z / 4, this.seed + 1) * 0.35);
     const near = list[by], along = near.s + (x - near.x) * this.sin[by] - (z - near.z) * this.cos[by], flat = this.inYard(along, lean);
-    return { y: flat ? lerp(y, this.at(along).y - 0.08, flat) : y, gap, tunnel };
+    return { y: flat ? lerp(y, this.at(along).y - 0.08, flat) : y, gap, tunnel, yard: flat };
   }
 
   /** 차가 밟는 높이. 화면의 길 메시도 같은 함수를 써요. */

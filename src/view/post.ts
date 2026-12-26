@@ -3,30 +3,38 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { lerp } from '../sim/random.ts';
 
 /**
- * 셔터가 열려 있는 시간(초)과 번진 길이를 나눠 찍는 횟수의 절반. move는 나아가서, turn은 고개가 돌아서 생기는 번짐이에요.
- * 운전석에서 도는 것까지 길게 열면 미끄러질 때마다 굽이와 표지가 뭉개져요. 길가의 카메라는 늘 고개를 돌려서, 오래 열면 찍는 차까지 번져요.
+ * 셔터가 열려 있는 시간(초). move는 나아가서, turn은 고개가 돌아서 생기는 번짐이에요.
+ * 운전석에서 도는 것까지 길게 열면 미끄러질 때마다 굽이와 표지가 뭉개져요.
+ * 길가의 카메라는 차를 따라 고개를 돌려서 배경이 흘러요.
  */
-const SHUTTER = { seat: { move: 1 / 30, turn: 1 / 75, taps: 6 }, roadside: { move: 1 / 75, turn: 1 / 75, taps: 9 } } as const;
+const SHUTTER = { seat: { move: 1 / 30, turn: 1 / 75 }, roadside: { move: 1 / 48, turn: 1 / 48 } } as const;
+/** 함께 달리는 차를 감싸는 상자의 가운데 높이와, 옆·위·앞으로 뻗은 길이(m). 바닥은 길이라 빼요. */
+const HULL = { y: 0.85, half: new THREE.Vector3(1.08, 0.79, 2.6) } as const;
 
 // 점마다 지난 프레임에 어디 있었는지 깊이로 되짚어, 셔터가 열린 동안 움직인 만큼 흐리게 해요.
-// 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
+// 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 함께 달리는 차(uHull 안의 점)는 그 차가 있던 자리로 되짚어요. 길처럼 서 있다고 보면 바짝 따라갈 때 번져요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
 const Rush = {
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uOpen: { value: 0 }, uTaps: { value: SHUTTER.seat.taps } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: new THREE.Matrix4() }, uHullBack: { value: new THREE.Matrix4() }, uHasHull: { value: false }, uOpen: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack; uniform float uOpen; uniform int uTaps; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull, uHullBack; uniform bool uHasHull; uniform float uOpen; varying vec2 vUv;
     void main() {
       vec4 own = texture2D(tDiffuse, vUv);
-      highp vec4 was = uBack * vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.);
+      highp vec4 seen = vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.), hull = uHull * seen, was = uBack * seen;
+      vec3 at = abs(hull.xyz / hull.w);
+      if (uHasHull && max(at.x, max(at.y, at.z)) < 1.) was = uHullBack * seen;
       vec2 flow = (vUv - (was.xy / was.w * .5 + .5)) * uOpen;
       flow *= min(1., .12 / max(length(flow), 1e-5));
       vec4 sum = vec4(own.rgb, 1.) * .001;
       // 표본 사이가 줄무늬로 보이지 않게 점마다 조금씩 어긋나게 찍어요.
       float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
-      for (int i = -uTaps; i <= uTaps; i++) {
-        vec4 s = texture2D(tDiffuse, vUv + flow * (float(i) + shift) / float(2 * uTaps + 1));
+      // 길게 번질수록 여러 번 찍어요. 성기면 눈에 반짝이는 알갱이가 점선으로 끊겨 보여요.
+      int taps = int(clamp(length(flow * vec2(textureSize(tDiffuse, 0))) / 9., 2., 12.));
+      for (int i = -taps; i <= taps; i++) {
+        vec4 s = texture2D(tDiffuse, vUv + flow * (float(i) + shift) / float(2 * taps + 1));
         sum += vec4(s.rgb, 1.) * smoothstep(.4, .9, s.a);
       }
       gl_FragColor = vec4(mix(own.rgb, sum.rgb / sum.a, smoothstep(.4, .9, own.a)), 1.);
@@ -135,7 +143,7 @@ export class Post {
   private readonly rush = new ShaderPass(Rush);
   private readonly camera: THREE.PerspectiveCamera;
   /** 지난 프레임의 시점 */
-  private readonly before = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
+  private readonly before = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), hull: null as THREE.Object3D | null, stood: new THREE.Matrix4() };
   private isFirst = true;
   /** 시점이 막 건너뛰었는지. 지난 프레임과 이어지지 않으니 흐름을 넣지 않아요. */
   isCut = true;
@@ -171,15 +179,12 @@ export class Post {
   /** 조리개를 연 정도. 1이 달릴 때예요. */
   set gain(gain: number) { this.grade.uniforms.uGain.value = gain; }
 
-  /** 고개를 돌리는 길가의 카메라는 화면이 크게 번져서, 달릴 때만큼만 찍으면 눈송이가 점점이 끊겨요. */
-  set isPanning(is: boolean) {
-    this.shutter = is ? SHUTTER.roadside : SHUTTER.seat;
-    this.rush.uniforms.uTaps.value = this.shutter.taps;
-  }
+  /** 옆 창을 보는 정도 0..1. 길가가 바로 앞이라, 앞을 볼 때만큼 셔터를 열면 눈둑이 통째로 뭉개져요. */
+  aside = 0;
+  set shot(shot: keyof typeof SHUTTER) { this.shutter = SHUTTER[shot]; }
 
-
-  /** ice는 앞에 보이는 빙판이 바라보는 쪽(세계 좌표), body는 보닛이 보일 때 차의 자리. 둘 다 없으면 비추는 단계를 건너뛰어요. */
-  render(dt: number, fade: number, ice: THREE.Vector3 | null, body: THREE.Matrix4 | null, sky: THREE.Color): void {
+  /** hull은 나와 함께 달리거나 카메라가 따라가는 차. ice는 앞에 보이는 빙판이 바라보는 쪽(세계 좌표), body는 보닛이 보일 때 차의 자리. 둘 다 없으면 비추는 단계를 건너뛰어요. */
+  render(dt: number, fade: number, hull: THREE.Object3D | null, ice: THREE.Vector3 | null, body: THREE.Matrix4 | null, sky: THREE.Color): void {
     const { camera, before } = this;
     camera.updateMatrixWorld();
     const depth = this.composer.readBuffer.depthTexture;
@@ -197,10 +202,20 @@ export class Post {
       if (body) uniforms.uBody.value.copy(body).invert().multiply(camera.matrixWorld);
       uniforms.uSky.value.copy(sky);
     }
-    const { move, turn } = this.shutter, at = new THREE.Vector3(), facing = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    const { turn } = this.shutter, move = lerp(this.shutter.move, turn, this.aside), at = new THREE.Vector3(), facing = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
     camera.matrixWorld.decompose(at, facing, new THREE.Vector3());
     const past = new THREE.Matrix4().compose(before.at, facing.clone().slerp(before.turn, turn / move), one);
     this.rush.uniforms.uBack.value.multiplyMatrices(camera.projectionMatrix, past.invert()).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
+    const { uHull, uHullBack, uHasHull } = this.rush.uniforms;
+    // 막 나타난 차는 어디 있었는지 몰라서 다음 그림부터 되짚어요.
+    uHasHull.value = hull !== null && hull === before.hull;
+    if (hull) {
+      const back = hull.matrixWorld.clone().invert();
+      uHull.value.makeScale(1 / HULL.half.x, 1 / HULL.half.y, 1 / HULL.half.z).multiply(new THREE.Matrix4().makeTranslation(0, -HULL.y, 0)).multiply(back).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
+      uHullBack.value.multiplyMatrices(camera.projectionMatrix, past).multiply(before.stood).multiply(back).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
+      before.stood.copy(hull.matrixWorld);
+    }
+    before.hull = hull;
     before.at.copy(at); before.turn.copy(facing);
     this.rush.uniforms.uOpen.value = this.isCut ? 0 : move / Math.max(dt, 0.004);
     this.isCut = false;

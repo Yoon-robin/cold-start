@@ -47,6 +47,8 @@ export function* layRoad(road: Road, from: number): Generator<void, THREE.Buffer
     // 터널 벽에서 높이가 끊겨요. 벽 안쪽 첫 줄을 경계에 붙여 수직 단면을 만들어요.
     const wall = p.tunnel > 0.5 && p.tunnel < 0.75 ? road.at(Math.round(p.s)) : undefined;
     const m = Math.min(LENGTH - 1, Math.floor(r / FINE)), t = r / FINE - m, inside = depth(road, p.s);
+    const wind = noise1(p.s / 13, 77) * 0.38;
+    const left = noise1(p.s / 4.7, 174) * 0.62 + wind, right = noise1(p.s / 4.7, 173) * 0.62 + wind;
     for (let i = 0; i < COLS; i++, v++) {
       const lat = ROW[i], a = Math.abs(lat), low = ground[m * COLS + i];
       // 제설차가 밀어 둔 눈덩이. 바퀴가 다니는 곳에는 없어요.
@@ -72,7 +74,9 @@ export function* layRoad(road: Road, from: number): Generator<void, THREE.Buffer
       }
       position.set([x, y + lump, z], v * 3);
       uv.set([lat / ROAD_SPAN + 0.5, p.s / ROAD_SPAN], v * 2);
-      surface.set([a >= 4.62 ? broken : p.ice, inside, at.s], v * 3);
+      // 높은 눈더미 뒤로 가려지는 암반 경계는 길을 따라 수 m씩 움직여요.
+      const cover = a >= 6.05 ? (lat > 0 ? right : left) : broken;
+      surface.set([a >= 4.62 ? cover : p.ice, inside, at.s], v * 3);
     }
     if (r % 32 === 31) yield;
   }

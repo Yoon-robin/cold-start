@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
-import { gazeAlong, type Drive, type Impact } from '../sim/drive.ts';
+import { gazeAlong, turnHead, type Drive, type Impact } from '../sim/drive.ts';
 import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
 import type { Tape } from '../sim/tape.ts';
 import { Burst } from './burst.ts';
@@ -260,7 +260,7 @@ export class World {
 
   /** 차를 밖에서 보는지. 차의 겉모습과 차 안을 바꿔 그려요. */
   private set isOutside(is: boolean) {
-    this.post.isPanning = is;
+    this.post.shot = is ? 'roadside' : 'seat';
     if (!is) this.camera.clearViewOffset();
     this.own.group.visible = this.tail.visible = is;
     this.snowfall.close = is ? 9 : 1.4;
@@ -426,7 +426,7 @@ export class World {
     this.scene.updateMatrixWorld();
     this.renderer.shadowMap.needsUpdate = true;
     if (!this.isOutside && this.view === 'cabin' && this.frame % this.preset.mirrorEvery === 0) this.renderRear();
-    this.post.render(dt, this.fade * (this.stand?.light ?? 1), this.findIce(), !this.isOutside && this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
+    this.post.render(dt, this.fade * (this.stand?.light ?? 1), this.isOutside ? this.own.group : this.friends.leader ?? (this.rival.group.visible ? this.rival.group : null), this.findIce(), !this.isOutside && this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
   }
 
   /** 앞에 보이는 빙판이나 젖은 터널 바닥이 바라보는 쪽. 없으면 null */
@@ -568,6 +568,7 @@ export class World {
     sway(lean, car.ax, car.ay, dt);
     for (const axis of ['x', 'y'] as const) this.turned[axis] += (this.glance[axis] - this.turned[axis]) * Math.min(1, 12 * dt);
     const kick = this.jolt * this.shake;
+    this.post.aside = smoothstep(0.3, 0.9, Math.abs(this.turned.x));
     const eye = isCabin ? EYE : HOOD_EYE;
     const local = new THREE.Vector3(
       eye.x + noise1(this.now * 24, 5) * 0.03 * kick + lean.right * this.shake,
@@ -576,7 +577,7 @@ export class World {
     );
     this.camera.position.copy(local).applyMatrix4(this.body.matrixWorld);
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(
-      (isCabin ? -0.1 : -0.06) + this.turned.y + noise1(this.now * 20, 7) * 0.03 * kick - lean.ahead * 0.9 * this.shake, this.turned.x - this.look, noise1(this.now * 19, 8) * 0.04 * kick - this.suspension.roll * 0.4 - lean.right * 0.8 * this.shake, 'YXZ'));
+      (isCabin ? -0.1 : -0.06) + this.turned.y + noise1(this.now * 20, 7) * 0.03 * kick - lean.ahead * 0.9 * this.shake, turnHead(this.turned.x, this.look), noise1(this.now * 19, 8) * 0.04 * kick - this.suspension.roll * 0.4 - lean.right * 0.8 * this.shake, 'YXZ'));
     this.camera.quaternion.copy(this.body.quaternion).multiply(turn);
     this.sky.mesh.position.copy(this.camera.position);
     const wide = (this.sight + smoothstep(12, 36, speed) * 7) * (Math.PI / 180);
