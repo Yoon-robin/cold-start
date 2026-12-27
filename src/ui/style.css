@@ -65,8 +65,8 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 #map .from, #map .top { fill: var(--lamp); stroke: none; } #map .tunnel { stroke: #070d17; stroke-width: 2; stroke-linecap: butt; }
 .way { width: 100%; display: grid; grid-template-columns: 1fr auto; row-gap: .125rem; align-items: baseline; text-align: left; padding: .6875rem .5rem .625rem 1.375rem; }
 .way .to { margin-left: -.07em; font-size: 2.375rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; transform: skewX(var(--lean)); transform-origin: left bottom; justify-self: start; }
-.way .km { font-size: 1.5625rem; }
-.way:has(.pips:not([hidden])) { grid-template-columns: auto 1fr auto; column-gap: 1rem; } .pips { display: flex; gap: .1875rem; align-self: center; } .pips i { width: .6875rem; height: .75rem; border-radius: 1px; transform: skewX(var(--lean)); box-shadow: inset 0 0 0 1.5px currentColor; opacity: .55; } .pips .had { background: currentColor; opacity: 1; }
+.way .km { font-size: 1.5625rem; white-space: nowrap; }
+.way:has(.pips:not([hidden])) { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: min(1rem, 3vw); } .pips { display: flex; gap: .1875rem; align-self: center; } .pips i { flex: 0 1 .6875rem; height: .75rem; border-radius: 1px; transform: skewX(var(--lean)); box-shadow: inset 0 0 0 1.5px currentColor; opacity: .55; } .pips .had { background: currentColor; opacity: 1; }
 /* 지난 7일의 길이 들어온 만큼 제목이 자리를 내줘요. */
 #menu:has(#week:not([hidden])) h1 { font-size: clamp(4rem, min(26vw, 14.5vh), 10.5rem); }
 /* 지난 7일의 길. 막대는 그날 길에서 넘은 목표만큼 차요. */

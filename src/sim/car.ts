@@ -39,9 +39,10 @@ export function createCar(x: number, z: number, psi: number): Car {
   return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0, sway: 0 };
 }
 
-const gearRatio = (car: Car): number => (car.gear < 0 ? 3.4 : CAR.gears[car.gear]) * CAR.final;
-/** 지금 기어로 바퀴에 꼭 맞물린 엔진의 회전수 */
-const wheelRpm = (car: Car): number => (Math.abs(car.vx) / CAR.wheelRadius) * gearRatio(car) * 9.549;
+const ratioOf = (gear: number): number => (gear < 0 ? 3.4 : CAR.gears[gear]) * CAR.final;
+/** 그 빠르기(m/s)와 기어로 바퀴에 꼭 맞물린 엔진의 회전수 */
+export const wheelRpmAt = (speed: number, gear: number): number => (Math.abs(speed) / CAR.wheelRadius) * ratioOf(gear) * 9.549;
+const wheelRpm = (car: Car): number => wheelRpmAt(car.vx, car.gear);
 
 /**
  * 클러치가 미끄러지는 동안 귀와 계기판에 보태는 회전수. 달리는 힘은 붙잡아 둔 car.rpm으로 셈하지만,
@@ -123,7 +124,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   const wanted = steeringAngle(car, speed, drift, ground.mu, hasAssist);
   car.steer = approach(car.steer, clamp(wanted, -1.05, 1.05), 8 * dt);
 
-  const ratio = gearRatio(car), wheel = wheelRpm(car);
+  const ratio = ratioOf(car.gear), wheel = wheelRpm(car);
   // 출발할 때는 바퀴가 따라올 때까지 클러치를 미끄러뜨려 회전수를 붙잡아요.
   const targetRpm = Math.max(CAR.idle + car.throttle * CLUTCH.hold, wheel) * (1 + car.wheelspin * 0.55);
   car.rpm += (Math.min(targetRpm, CAR.redline + 150) - car.rpm) * Math.min(1, 14 * dt);

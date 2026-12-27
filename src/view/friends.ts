@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { EARSHOT, placeNeighbour, type Neighbour } from '../audio/other.ts';
 import type { Follower } from '../net/follow.ts';
 import { PAINTS } from '../net/paints.ts';
 import type { Drive } from '../sim/drive.ts';
@@ -14,6 +15,8 @@ export interface Crew { readonly friends: readonly Friend[]; clock(): number }
 
 /** 눈안개에 묻혀 안 보이는 거리(m) */
 const FAR = 240;
+/** 달리는 흐림(post.ts의 Rush)에서 따로 되짚을 차의 수 */
+const SHARP = 3;
 /** 이름표가 보이는 거리(m) */
 const READABLE = 145;
 
@@ -47,8 +50,10 @@ export class Friends {
   private readonly parts: Parts;
   private readonly beam: THREE.SpotLight;
   private crew: Crew | null = null;
-  /** 바로 앞에서 달리는 친구의 차 */
-  leader: THREE.Group | null = null;
+  /** 앞에 보이는 가까운 친구들의 차. 가까운 순서예요. */
+  sharp: readonly THREE.Group[] = [];
+  /** 들릴 만큼 가까운 친구 가운데 가장 가까운 차 */
+  neighbour: Neighbour | null = null;
   private shouldPlace = false;
   private cars: { friend: Friend; car: Other; tag: ReturnType<typeof createTag> }[] = [];
 
@@ -103,28 +108,34 @@ export class Friends {
 
   /** rival의 update 다음에 불러요. 등 하나를 함께 써서, 바로 앞의 친구가 가져가요. */
   update(dt: number, drive: Drive, burst: Burst, snow: number, isHidden: boolean): void {
-    this.leader = null;
+    this.sharp = [];
+    this.neighbour = null;
     if (!this.crew) return;
     this.shouldPlace = true;
     const clock = this.crew.clock(), { road, spot } = drive;
-    let leader: { car: Other; lit: number; gap: number } | null = null;
+    const seen: { car: Other; lit: number; gap: number }[] = [];
+    let closest = EARSHOT;
     for (const { friend, car, tag } of this.cars) {
       const at = friend.follower.at(clock, dt), ahead = at ? at.s - spot.s : 0, gap = Math.abs(ahead);
       const isSeen = at !== null && !isHidden && gap < FAR && at.s < road.end && at.s > START;
       const shown = at ? Math.max(smoothstep(3.5, 8, gap), smoothstep(1.7, 2.3, Math.abs(at.lat - spot.lat))) : 0;
+      // 겹쳐서 안 보이는 차도 소리는 나요.
+      const away = at && !isHidden ? Math.hypot(ahead, at.lat - spot.lat) : EARSHOT;
+      if (away < closest) { closest = away; this.neighbour = placeNeighbour({ s: spot.s, lat: spot.lat, speed: drive.speed }, at!); }
       tag.visible = isSeen && clock > 0 && ahead > 4 && gap < READABLE;
       if (!isSeen || !shown) { car.hide(); continue; }
       const lit = ahead > 0 ? shown : 0;
       // 옆과 뒤에 있는 차에는 내 전조등이 닿지 않아요.
       const shade = lerp(1, shadeAt(gap), smoothstep(2, 6, ahead));
       car.show(dt, { ...at, speed: at.along, isBraking: at.brake > 0 }, { shown, shade, lit }, drive, burst, snow);
-      if (lit && (!leader || gap < leader.gap)) leader = { car, lit, gap };
+      if (lit) seen.push({ car, lit, gap });
       tag.position.copy(car.group.position);
       tag.position.y += 1.65;
       tag.material.opacity = shown * smoothstep(4, 9, gap) * smoothstep(READABLE, 115, gap) * 0.93;
     }
-    if (!leader) return;
-    leader.car.shine(this.beam, leader.lit);
-    this.leader = leader.car.group;
+    if (!seen.length) return;
+    seen.sort((a, b) => a.gap - b.gap);
+    seen[0].car.shine(this.beam, seen[0].lit);
+    this.sharp = seen.slice(0, SHARP).map(({ car }) => car.group);
   }
 }

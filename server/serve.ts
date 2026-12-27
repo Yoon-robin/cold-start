@@ -5,8 +5,8 @@ import { BEAT, parseFromGame, type FromServer } from '../src/net/protocol.ts';
 import { Rooms, type Guest } from './rooms.ts';
 import { accept, refuse, type Link } from './socket.ts';
 
-/** page는 게임 파일(dist/index.html), origins는 이 서버의 방을 써도 되는 게임 주소, isProxied는 Cloudflare 터널 뒤에 있는지예요. */
-export interface Options { page: Buffer | null; origins: ReadonlySet<string>; isProxied: boolean }
+/** page는 게임 파일(dist/index.html), files는 그 옆에 놓인 그림과 앱 정보(경로와 내용), origins는 이 서버의 방을 써도 되는 게임 주소, isProxied는 Cloudflare 터널 뒤에 있는지예요. */
+export interface Options { page: Buffer | null; files?: ReadonlyMap<string, Buffer>; origins: ReadonlySet<string>; isProxied: boolean }
 
 const MOST_LINKS = 400;
 /** 한 집이나 PC방에서 여럿이 들어와도 되는 만큼 */
@@ -14,14 +14,16 @@ const MOST_FROM_ONE = 20;
 /** 1초에 받는 말. 자리는 15번, 나머지는 가끔이에요. */
 const MOST_WORDS = 40;
 const PROBE = 25_000;
-/** 게임은 그림도 소리도 파일 안에 있어요. 바깥에서 가져오는 것은 없고 방에만 이어져요. */
-const POLICY = "default-src 'none'; script-src 'unsafe-inline' blob: data:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src blob:; connect-src 'self' data: blob:; worker-src blob: data:; manifest-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** 게임은 그림도 소리도 파일 안에 있어요. 홈 화면 아이콘 말고는 가져오는 것이 없고 방에만 이어져요. */
+const POLICY = "default-src 'none'; script-src 'unsafe-inline' blob: data:; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; media-src blob:; connect-src 'self' data: blob:; worker-src blob: data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+const TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webmanifest: 'application/manifest+json' };
 
 /** URL로 풀면 `//` 같은 엉뚱한 주소에서 오류가 나요. */
 const pathOf = (request: IncomingMessage) => (request.url ?? '/').split('?')[0];
 
 /** 게임을 보여 주고, /party에서 방을 여는 서버 */
-export function createGameServer({ page, origins, isProxied }: Options): Server {
+export function createGameServer({ page, files, origins, isProxied }: Options): Server {
   const rooms = new Rooms(), links = new Map<Link, string>();
   const tag = page && `"${createHash('sha256').update(page).digest('base64url').slice(0, 22)}"`;
 
@@ -29,7 +31,13 @@ export function createGameServer({ page, origins, isProxied }: Options): Server 
     const path = pathOf(request);
     if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405, { Allow: 'GET, HEAD' }).end(); return; }
     if (path === '/healthz') { response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ rooms: rooms.size, links: links.size })); return; }
-    if (path !== '/' || !page) { response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('여기에는 아무것도 없어요'); return; }
+    const file = files?.get(path);
+    if (file) {
+      response.writeHead(200, { 'Content-Type': TYPES[path.split('.').at(-1)!], 'Content-Length': file.length, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+      response.end(request.method === 'HEAD' ? undefined : file);
+      return;
+    }
+    if (path !== '/' || !page) { response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('페이지를 찾을 수 없어요'); return; }
     const headers = { 'Cache-Control': 'no-cache', ETag: tag!, 'Content-Security-Policy': POLICY, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' };
     if (request.headers['if-none-match']?.replace(/^W\//, '') === tag) { response.writeHead(304, headers).end(); return; }
     response.writeHead(200, { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': page.length });

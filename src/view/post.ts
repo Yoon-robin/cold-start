@@ -11,21 +11,24 @@ import { lerp } from '../sim/random.ts';
  * 길가의 카메라는 차를 따라 고개를 돌려서 배경이 흘러요.
  */
 const SHUTTER = { seat: { move: 1 / 30, turn: 1 / 75 }, roadside: { move: 1 / 48, turn: 1 / 48 } } as const;
-/** 함께 달리는 차를 감싸는 상자의 가운데 높이와, 옆·위·앞으로 뻗은 길이(m). 바닥은 길이라 빼요. */
-const HULL = { y: 0.85, half: new THREE.Vector3(1.08, 0.79, 2.6) } as const;
+/** 함께 달리는 차를 감싸는 상자의 가운데 높이와, 옆·위·앞으로 뻗은 길이(m), 되짚을 차의 가장 많은 수. 바닥은 길이라 빼요. */
+const HULL = { y: 0.85, half: new THREE.Vector3(1.08, 0.79, 2.6), most: 3 } as const;
 
 // 점마다 지난 프레임에 어디 있었는지 깊이로 되짚어, 셔터가 열린 동안 움직인 만큼 흐리게 해요.
 // 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 함께 달리는 차(uHull 안의 점)는 그 차가 있던 자리로 되짚어요. 길처럼 서 있다고 보면 바짝 따라갈 때 번져요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
 const Rush = {
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: new THREE.Matrix4() }, uHullBack: { value: new THREE.Matrix4() }, uHasHull: { value: false }, uOpen: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull, uHullBack; uniform bool uHasHull; uniform float uOpen; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen; varying vec2 vUv;
     void main() {
       vec4 own = texture2D(tDiffuse, vUv);
-      highp vec4 seen = vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.), hull = uHull * seen, was = uBack * seen;
-      vec3 at = abs(hull.xyz / hull.w);
-      if (uHasHull && max(at.x, max(at.y, at.z)) < 1.) was = uHullBack * seen;
+      highp vec4 seen = vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.), was = uBack * seen;
+      for (int i = 0; i < uHulls; i++) {
+        highp vec4 hull = uHull[i] * seen;
+        vec3 at = abs(hull.xyz / hull.w);
+        if (max(at.x, max(at.y, at.z)) < 1.) { was = uHullBack[i] * seen; break; }
+      }
       vec2 flow = (vUv - (was.xy / was.w * .5 + .5)) * uOpen;
       flow *= min(1., .12 / max(length(flow), 1e-5));
       vec4 sum = vec4(own.rgb, 1.) * .001;
@@ -143,7 +146,7 @@ export class Post {
   private readonly rush = new ShaderPass(Rush);
   private readonly camera: THREE.PerspectiveCamera;
   /** 지난 프레임의 시점 */
-  private readonly before = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), hull: null as THREE.Object3D | null, stood: new THREE.Matrix4() };
+  private readonly before = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), stood: new Map<THREE.Object3D, THREE.Matrix4>() };
   private isFirst = true;
   /** 시점이 막 건너뛰었는지. 지난 프레임과 이어지지 않으니 흐름을 넣지 않아요. */
   isCut = true;
@@ -183,8 +186,8 @@ export class Post {
   aside = 0;
   set shot(shot: keyof typeof SHUTTER) { this.shutter = SHUTTER[shot]; }
 
-  /** hull은 나와 함께 달리거나 카메라가 따라가는 차. ice는 앞에 보이는 빙판이 바라보는 쪽(세계 좌표), body는 보닛이 보일 때 차의 자리. 둘 다 없으면 비추는 단계를 건너뛰어요. */
-  render(dt: number, fade: number, hull: THREE.Object3D | null, ice: THREE.Vector3 | null, body: THREE.Matrix4 | null, sky: THREE.Color): void {
+  /** hulls는 나와 함께 달리거나 카메라가 따라가는 차들. ice는 앞에 보이는 빙판이 바라보는 쪽(세계 좌표), body는 보닛이 보일 때 차의 자리. 둘 다 없으면 비추는 단계를 건너뛰어요. */
+  render(dt: number, fade: number, hulls: readonly THREE.Object3D[], ice: THREE.Vector3 | null, body: THREE.Matrix4 | null, sky: THREE.Color): void {
     const { camera, before } = this;
     camera.updateMatrixWorld();
     const depth = this.composer.readBuffer.depthTexture;
@@ -206,16 +209,16 @@ export class Post {
     camera.matrixWorld.decompose(at, facing, new THREE.Vector3());
     const past = new THREE.Matrix4().compose(before.at, facing.clone().slerp(before.turn, turn / move), one);
     this.rush.uniforms.uBack.value.multiplyMatrices(camera.projectionMatrix, past.invert()).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
-    const { uHull, uHullBack, uHasHull } = this.rush.uniforms;
+    const { uHull, uHullBack, uHulls } = this.rush.uniforms;
     // 막 나타난 차는 어디 있었는지 몰라서 다음 그림부터 되짚어요.
-    uHasHull.value = hull !== null && hull === before.hull;
-    if (hull) {
+    const known = hulls.filter((hull) => before.stood.has(hull)).slice(0, HULL.most);
+    uHulls.value = known.length;
+    for (const [i, hull] of known.entries()) {
       const back = hull.matrixWorld.clone().invert();
-      uHull.value.makeScale(1 / HULL.half.x, 1 / HULL.half.y, 1 / HULL.half.z).multiply(new THREE.Matrix4().makeTranslation(0, -HULL.y, 0)).multiply(back).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
-      uHullBack.value.multiplyMatrices(camera.projectionMatrix, past).multiply(before.stood).multiply(back).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
-      before.stood.copy(hull.matrixWorld);
+      uHull.value[i].makeScale(1 / HULL.half.x, 1 / HULL.half.y, 1 / HULL.half.z).multiply(new THREE.Matrix4().makeTranslation(0, -HULL.y, 0)).multiply(back).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
+      uHullBack.value[i].multiplyMatrices(camera.projectionMatrix, past).multiply(before.stood.get(hull)!).multiply(back).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
     }
-    before.hull = hull;
+    before.stood = new Map(hulls.map((hull) => [hull, hull.matrixWorld.clone()]));
     before.at.copy(at); before.turn.copy(facing);
     this.rush.uniforms.uOpen.value = this.isCut ? 0 : move / Math.max(dt, 0.004);
     this.isCut = false;

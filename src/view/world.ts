@@ -4,6 +4,7 @@ import { gazeAlong, turnHead, type Drive, type Impact } from '../sim/drive.ts';
 import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
 import type { Tape } from '../sim/tape.ts';
 import { Burst } from './burst.ts';
+import type { Neighbour } from '../audio/other.ts';
 import type { Ear } from '../audio/sound.ts';
 import { Cabin, EYE, HOOD_EYE } from './cabin.ts';
 import { BARE_REACH, shadedReach } from './haze.ts';
@@ -245,6 +246,8 @@ export class World {
     const { car } = this.drive, { position } = this.camera, x = position.x - car.x, z = position.z - car.z, far = Math.hypot(x, z), s = Math.sin(car.psi), c = Math.cos(car.psi);
     return { far, closing: ((car.vx * s + car.vy * c) * x + (car.vy * s - car.vx * c) * z) / Math.max(far, 1) };
   }
+  /** 들릴 만큼 가까이 있는 친구의 차 */
+  get neighbour(): Neighbour | null { return this.friends.neighbour; }
   /** 화면에서 차가 있는 곳. 왼쪽 위가 (0, 0), 오른쪽 아래가 (1, 1)이에요. */
   get focus(): { x: number; y: number } {
     const { x, y, w, h } = this.room;
@@ -426,7 +429,7 @@ export class World {
     this.scene.updateMatrixWorld();
     this.renderer.shadowMap.needsUpdate = true;
     if (!this.isOutside && this.view === 'cabin' && this.frame % this.preset.mirrorEvery === 0) this.renderRear();
-    this.post.render(dt, this.fade * (this.stand?.light ?? 1), this.isOutside ? this.own.group : this.friends.leader ?? (this.rival.group.visible ? this.rival.group : null), this.findIce(), !this.isOutside && this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
+    this.post.render(dt, this.fade * (this.stand?.light ?? 1), this.isOutside ? [this.own.group] : this.rival.group.visible ? [this.rival.group, ...this.friends.sharp] : this.friends.sharp, this.findIce(), !this.isOutside && this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
   }
 
   /** 앞에 보이는 빙판이나 젖은 터널 바닥이 바라보는 쪽. 없으면 null */

@@ -10,11 +10,11 @@ import { buildRoomLink } from './link.ts';
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const NAME = 'cold-start.name';
 const WHY: Record<Lost, string> = {
-  gone: '그 방은 없어졌어요. 새로 만들어 친구를 불러 보세요.',
-  full: '방이 꽉 찼어요.',
-  old: '게임이 새로 바뀌었어요. 새로고침하고 다시 들어와 주세요.',
-  busy: '지금은 방이 너무 많아요. 잠시 뒤에 다시 만들어 주세요.',
-  offline: '방에 이어지지 않아요. 인터넷을 확인하고 다시 해 보세요.',
+  gone: '방이 사라졌어요. 새로 만들어 친구를 초대해 주세요.',
+  full: '방이 가득 찼어요.',
+  old: '게임이 업데이트됐어요. 새로고침한 뒤 다시 들어와 주세요.',
+  busy: '지금은 방을 더 만들 수 없어요. 잠시 뒤 다시 시도해 주세요.',
+  offline: '방에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.',
 };
 
 /** 방에서 친구들의 차가 내 차 앞으로 서는 첫 자리와 간격(m) */
@@ -187,12 +187,12 @@ export class Lobby {
     get('room').hidden = get('partyRoad').parentElement!.hidden = view === null;
     get('leaveRoom').textContent = view ? '방 나가기' : '메뉴로';
     const enter = get('enter').querySelector('button')!;
-    enter.textContent = isWaiting ? '들어가는 중' : this.invited ? '들어가기' : '방 만들기';
+    enter.textContent = isWaiting ? '연결 중' : this.invited ? '참가하기' : '방 만들기';
     enter.disabled = isWaiting;
-    if (!view) { get('partyTitle').textContent = this.invited ? '친구가 불렀어요' : '친구와 달리기'; return; }
+    if (!view) { get('partyTitle').textContent = this.invited ? '친구가 초대했어요' : '친구와 달리기'; return; }
     const hasRun = view.members.some((member) => member.time !== null), mine = view.members.find((member) => member.id === party!.you);
     const order = [...view.members].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || Number(b.isIn) - Number(a.isIn) || a.id - b.id);
-    get('partyTitle').textContent = !hasRun ? '친구와 달리기' : mine?.time != null && !view.isRacing ? `${order.indexOf(mine) + 1}등 했어요` : view.isRacing ? '달리는 중이에요' : '모두 끝났어요';
+    get('partyTitle').textContent = !hasRun ? '친구와 달리기' : mine?.time != null && !view.isRacing ? `${order.indexOf(mine) + 1}위` : view.isRacing ? '주행 중' : '경기 종료';
     get('partyRoad').textContent = String(view.code);
     const isAlone = view.members.length === 1;
     const go = get('go'), invite = get('invite');
@@ -211,7 +211,7 @@ export class Lobby {
       if (top !== undefined && top !== row.offsetTop) row.animate([{ translate: `0 ${top - row.offsetTop}px` }, {}], { duration: 240, easing: 'ease-out' });
     }
     const host = view.members.find((member) => member.id === view.host)!;
-    get('partyWhy').textContent = party!.isAway ? '연결이 끊겨서 다시 잇고 있어요' : view.isRacing ? '모두 도착하면 다시 달려요' : !isHost ? `${host.name} 님이 출발시키면 같이 달려요` : isAlone ? '링크를 보내 친구를 불러요' : hasRun ? '같은 길에서 다시 달려요' : '다 모였으면 출발해요';
+    get('partyWhy').textContent = party!.isAway ? '연결이 끊겨 다시 연결하는 중이에요' : view.isRacing ? '모두 도착하면 다시 출발할 수 있어요' : !isHost ? `방장 ${host.name} 님을 기다리는 중` : isAlone ? '아직 혼자예요' : '모두 모이면 출발해 주세요';
     go.textContent = hasRun ? '한 판 더' : '출발';
     go.hidden = get('otherRoad').hidden = !isHost;
     for (const id of ['go', 'otherRoad']) get<HTMLButtonElement>(id).disabled = view.isRacing || party!.isAway;
@@ -220,11 +220,11 @@ export class Lobby {
   private async invite(): Promise<void> {
     const url = location.href.split('#')[0] + buildRoomLink(this.party!.view!.room);
     try {
-      if (typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches) return await navigator.share({ text: 'Cold Start 같이 달려요.', url });
+      if (typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches) return await navigator.share({ text: 'Cold Start 같이 달려요', url });
     } catch (error) { if ((error as Error).name === 'AbortError') return; }
     try {
       await navigator.clipboard.writeText(url);
-      this.hooks.toast('방 링크를 복사했어요');
+      this.hooks.toast('초대 링크를 복사했어요');
     } catch { this.hooks.toast('복사하지 못했어요. 주소창의 주소를 보내 주세요'); }
   }
 }
@@ -240,7 +240,7 @@ function buildRow({ id, name, time, isIn, isAway }: Member, place: number, first
   const about = [isMe ? '나' : '', isHost ? '방장' : ''].filter(Boolean).join(', ');
   const who = part('span', 'who');
   who.append(part('bdi', '', name), part('small', '', about));
-  const state = part('span', 'state', time !== null ? formatTime(time) : isAway ? '' : isRacing ? (isIn ? '달리는 중' : '구경 중') : isIn ? '못 닿음' : '');
+  const state = part('span', 'state', time !== null ? formatTime(time) : isAway ? '' : isRacing ? (isIn ? '주행 중' : '관전 중') : isIn ? '미완주' : '');
   if (isAway) state.append(part('small', '', '연결 끊김'));
   else if (time !== null && first !== null) {
     // 화면에 나온 두 기록을 빼도 같은 차이가 나야 해요.

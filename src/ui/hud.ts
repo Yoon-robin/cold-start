@@ -30,15 +30,15 @@ export const formatDistance = (m: number) => (m < 1000 ? `${Math.floor(m)} m` : 
 /** 구간마다 견준 차이(초). 숫자는 흘끗 보고, 말은 처음 온 사람이 읽어요. */
 export function describeGap(seconds: number, rival: string) {
   const side = Math.sign(Math.round(seconds * 100)) + 0, size = Math.abs(seconds).toFixed(2);
-  if (!side) return { side, number: size, words: `${rival}${rival === '기록' ? '과' : '와'} 똑같아요` };
-  return { side, number: `${side < 0 ? '−' : '+'}${size}`, words: `${rival}보다 ${side < 0 ? '빨라요' : '늦어요'}` };
+  if (!side) return { side, number: size, words: `${rival}, 차이 없음` };
+  return { side, number: `${side < 0 ? '−' : '+'}${size}`, words: `${rival}보다 ${side < 0 ? '빠름' : '느림'}` };
 }
 
 /** "끝까지"의 결과 한 줄: 최고 기록과 얼마나 차이 나는지 [이름, 값] */
 export function describeReach(distance: number, before: number): [string, string] {
-  if (!before) return ['최고 기록', distance ? '이번에 새로 썼어요' : '아직 없어요'];
+  if (!before) return ['최고 기록', distance ? '첫 기록' : '아직 없음'];
   const isBest = distance > before;
-  return [`${isBest ? '이전' : '최고'} 기록 ${formatDistance(before)}`, `${formatDistance(Math.ceil(Math.abs(distance - before)))} ${isBest ? '더 갔어요' : '모자라요'}`];
+  return [`${isBest ? '이전' : '최고'} 기록 ${formatDistance(before)}`, `${formatDistance(Math.ceil(Math.abs(distance - before)))} ${isBest ? '더 멀리' : '부족'}`];
 }
 
 type Box = Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>;
@@ -114,11 +114,11 @@ function arrow(note: Note): string {
 
 /** 출발 전에, 무엇을 목표로 누구와 달리는지 */
 function describeRival(target: Target | undefined, goal: Goal | undefined, isNew: boolean): string {
-  if (isNew) return '\n앞차의 브레이크등이 켜지면 같이 속도를 줄여요';
+  if (isNew) return '\n앞차가 브레이크를 밟으면 같이 밟아요';
   if (!target?.trace.length) return '';
-  if (target.name === '친구') return `\n친구 기록 ${formatTime(target.time)}에 맞춘 차가 함께 달려요`;
-  if (target.name === '목표') return `\n목표 ${formatGoal(target)}의 차가 함께 달려요`;
-  return `${goal ? `\n다음 목표는 ${formatGoal(goal)}예요` : ''}\n내 최고 기록의 차가 함께 달려요`;
+  if (target.name === '친구') return `\n앞차: 친구 기록 ${formatTime(target.time)}`;
+  if (target.name === '목표') return `\n앞차: 목표 ${formatGoal(target)}`;
+  return `${goal ? `\n다음 목표 ${formatGoal(goal)}` : ''}\n앞차: 내 최고 기록`;
 }
 
 /** "끝까지"에서 최고 기록이 이만큼(m) 남으면 간 거리 대신 남은 거리를 보여 줘요. */
@@ -213,7 +213,7 @@ export class Hud {
     write(this.slideText, `드리프트 ${!isRecent && drive.isSliding ? `${Math.round(drive.slideAngle * 57.3)}°  ` : ''}${Math.round(length)} m`);
     this.slideLine.hidden = !hasTarget;
     this.slideLine.style.setProperty('--full', Math.min(1, length / this.toBeat).toFixed(3));
-    write(this.slideNote, isLost ? '놓쳤어요' : isBeaten ? (best.slide ? '새 기록' : '이번 판 최고') : hasTarget ? `최고 ${Math.round(this.toBeat)} m` : '');
+    write(this.slideNote, isLost ? '실패' : isBeaten ? (best.slide ? '새 기록' : '이번 주행 최고') : hasTarget ? `최고 ${Math.round(this.toBeat)} m` : '');
   }
 
   /** target은 "정상"에서 함께 달리며 견주는 상대, goal은 다음에 넘을 목표예요. */
@@ -229,7 +229,7 @@ export class Hud {
     write(this.time, drive.practice ? '' : isFree ? formatDistance(drive.distance) : formatTime(drive.time));
     const whole = mode === 'sprint' ? SPRINT : best.endless || 5000, left = Math.max(0, whole - drive.distance);
     const isClosing = best.endless > 0 && left > 0 && left < CLOSING;
-    write(this.far, drive.practice ? '굽이 연습' : isFree ? '' : drive.outcome?.kind === 'finish' ? '정상' : mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));
+    write(this.far, drive.practice ? '코너 연습' : isFree ? '' : drive.outcome?.kind === 'finish' ? '정상 도착' : mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));
     this.bar.parentElement!.hidden = isFree;
     this.bar.style.transform = `scaleX(${Math.min(1, drive.distance / whole)})`;
     this.lead.hidden = mode !== 'endless';
@@ -275,8 +275,8 @@ export class Hud {
     }
     if (mode !== 'sprint' && !drive.practice) {
       const km = Math.floor(drive.distance / 1000);
-      if (km > this.splits) { this.splits = km; this.pop(`${km} km 지났어요`, true, drive.time); }
-      if (mode === 'endless' && !this.hasPassedBest && best.endless && drive.distance > best.endless) { this.hasPassedBest = true; this.pop('최고 기록이에요', true, drive.time); }
+      if (km > this.splits) { this.splits = km; this.pop(`${km} km 통과`, true, drive.time); }
+      if (mode === 'endless' && !this.hasPassedBest && best.endless && drive.distance > best.endless) { this.hasPassedBest = true; this.pop('최고 기록 갱신', true, drive.time); }
     }
     if (drive.time > this.deltaUntil) this.delta.hidden = true;
     // 문을 지나는 순간 멈춘 시계가 앞유리 한가운데로 커지며 나와요. 결과 창은 여기서 숫자를 받아 가요.
@@ -289,13 +289,13 @@ export class Hud {
 
     this.stuck = drive.started && v < 0.8 ? this.stuck + passed : 0;
     const { classList } = document.documentElement;
-    const afresh = drive.practice ? '다시' : isFree ? '길로 돌아가기' : '처음부터';
+    const afresh = isFree ? '길로 돌아가기' : '다시 시작';
     const hasAutoGas = classList.contains('autoGas');
-    const [press, back, slow] = classList.contains('pad') ? ['RT를 당기면', `LT를 당기고 있으면 후진 · X는 ${afresh}`, 'LT를 당겨']
-      : classList.contains('touch') ? ['가속을 밟으면', '브레이크를 길게 밟으면 후진해요', '브레이크를 밟아'] : ['W 또는 ↑ 를 누르면', `S를 누르고 있으면 후진 · R은 ${afresh}`, 'S를 눌러'];
+    const [press, back, slow] = classList.contains('pad') ? ['RT를 당기면', `LT를 길게 당기면 후진 · X는 ${afresh}`, 'LT를 당겨']
+      : classList.contains('touch') ? ['가속을 누르면', '브레이크를 길게 누르면 후진', '브레이크를 눌러'] : ['W나 ↑를 누르면', `S를 길게 누르면 후진 · R은 ${afresh}`, 'S를 눌러'];
     const go = hasAutoGas ? '핸들을 꺾으면' : press;
-    const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, isCaught: isNewCatch, speed: drive.speed, isOff: Math.abs(drive.spot.lat) > RAIL_LAT, isOver: Boolean(drive.outcome), side: next?.kind === 'corner' && next.grade ? (next.side < 0 ? '좌' : '우') : '' }, slow) : '';
-    const text = race?.wait ? '' : race && drive.outcome?.kind === 'crash' ? '곧 길 위에서 이어 달려요' : !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n${callCorner(drive.practice)}에 ${paceOf(drive.practice)} km/h로 들어가 봐요` : isFree ? `\n부딪혀도 그 자리에서 이어 달려요${this.isNew || !drive.hasAssist ? '' : `\n굽이 앞에서 반대로 꺾고 있다가\n${hasAutoGas ? '브레이크를 밟으며' : '가속을 떼며'} 넘기면 뒤가 확 돌아요`}` : ''}${mode === 'endless' ? '\n뒤따라오는 눈보라에 잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n${formatDistance(best.endless)}에 서 있는 내 차를 지나면 새 기록이에요` : ''}${this.isNew ? `\n${hasAutoGas ? '꺾고 있으면' : '밟은 채 꺾으면'} 미끄러지고, 반대로 꺾으면 잡혀요` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
+    const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, isCaught: isNewCatch, speed: drive.speed, isOff: Math.abs(drive.spot.lat) > RAIL_LAT, isOver: Boolean(drive.outcome), hasCorner: next?.kind === 'corner' && next.grade > 0 }, slow) : '';
+    const text = race?.wait ? '' : race && drive.outcome?.kind === 'crash' ? '곧 길 위로 돌아가요' : !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n${callCorner(drive.practice)}, 권장 속도 ${paceOf(drive.practice)} km/h` : isFree ? `\n부딪혀도 끝나지 않아요${this.isNew || !drive.hasAssist ? '' : `\n코너 앞에서 반대로 꺾었다가\n${hasAutoGas ? '브레이크를 밟으며' : '가속을 떼며'} 되꺾으면 크게 미끄러져요`}` : ''}${mode === 'endless' ? '\n눈보라에 따라잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n최고 기록 ${formatDistance(best.endless)}` : ''}${this.isNew ? `\n미끄러지면 핸들을 반대로 꺾어요` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
       : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : race ? (drive.spot.s < 5 ? `${go} 출발해요` : back.split(' · ')[0]) : back;
     write(this.hint, text);
     this.hint.hidden = !text;
@@ -317,7 +317,7 @@ export class Hud {
       move(number, { color, transform: `translateY(${up ? 6 : -6}px) scale(1.4)` }, 850);
     }
     write(number, String(place));
-    write(this.rank.querySelector('small')!, `/${count}등`);
+    write(this.rank.querySelector('small')!, `/${count}위`);
     write(this.rank.querySelector('bdi')!, next?.name ?? '');
     write(this.rank.querySelector('strong')!, next ? `${Math.max(5, Math.round(next.ahead / 5) * 5)} m 앞` : '');
     const left = String(Math.ceil(wait));

@@ -138,7 +138,7 @@ test('모르는 모양의 말은 읽지 않고, 이름은 안전하게 다듬는
 
 const GAME = 'http://game.test';
 async function listen(t: TestContext) {
-  const server = createGameServer({ page: Buffer.from('<!doctype html>눈길'), origins: new Set([GAME]), isProxied: false });
+  const server = createGameServer({ page: Buffer.from('<!doctype html>눈길'), files: new Map([['/cover.jpg', Buffer.from('그림')]]), origins: new Set([GAME]), isProxied: false });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); }));
@@ -159,6 +159,13 @@ async function dial(port: number) {
   };
   return { socket, hear, say: (message: FromGame) => socket.send(JSON.stringify(message)) };
 }
+
+test('게임 옆의 그림은 종류를 알려 주며 보내고, 적어 두지 않은 파일은 안 보낸다', async (t) => {
+  const at = `http://127.0.0.1:${await listen(t)}`, cover = await fetch(`${at}/cover.jpg?v=1`);
+  assert.deepEqual([cover.status, cover.headers.get('content-type'), await cover.text()], [200, 'image/jpeg', '그림']);
+  assert.equal(await (await fetch(`${at}/cover.jpg`, { method: 'HEAD' })).text(), '');
+  for (const path of ['/package.json', '/../package.json', '/cover.jpg/', '/constructor']) assert.equal((await fetch(at + path)).status, 404, path);
+});
 
 test('진짜 연결 둘이 방에서 만나 자리를 주고받는다', async (t) => {
   const port = await listen(t), a = await dial(port), b = await dial(port);

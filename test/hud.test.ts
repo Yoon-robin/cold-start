@@ -21,11 +21,11 @@ test('다음 굽이의 작은 표지가 큰 표지 자리로 옮겨 온다', () 
 });
 
 test('구간 차이는 숫자와 함께 무엇보다 빠른지 늦은지 말한다', () => {
-  assert.deepEqual(describeGap(-3.214, '목표'), { side: -1, number: '−3.21', words: '목표보다 빨라요' });
-  assert.deepEqual(describeGap(0.8, '기록'), { side: 1, number: '+0.80', words: '기록보다 늦어요' });
+  assert.deepEqual(describeGap(-3.214, '목표'), { side: -1, number: '−3.21', words: '목표보다 빠름' });
+  assert.deepEqual(describeGap(0.8, '기록'), { side: 1, number: '+0.80', words: '기록보다 느림' });
   // 화면에 0.00으로 보일 차이는 빠르다고도 늦다고도 하지 않아요.
-  for (const same of [0, 0.004, -0.004]) assert.deepEqual(describeGap(same, '기록'), { side: 0, number: '0.00', words: '기록과 똑같아요' });
-  assert.equal(describeGap(0, '목표 3:30').words, '목표 3:30와 똑같아요');
+  for (const same of [0, 0.004, -0.004]) assert.deepEqual(describeGap(same, '기록'), { side: 0, number: '0.00', words: '기록, 차이 없음' });
+  assert.equal(describeGap(0, '목표 3:30').words, '목표 3:30, 차이 없음');
 });
 
 test('목표는 다섯이라 어느 목표와 견주는지 말한다', () => {
@@ -36,8 +36,8 @@ test('목표는 다섯이라 어느 목표와 견주는지 말한다', () => {
 });
 
 test('"끝까지"의 결과는 최고 기록까지 얼마나 모자랐는지, 얼마나 더 갔는지 말한다', () => {
-  assert.deepEqual(describeReach(4000, 0), ['최고 기록', '이번에 새로 썼어요']);
-  assert.deepEqual(describeReach(0, 0), ['최고 기록', '아직 없어요']);
-  assert.deepEqual(describeReach(6550.4, 6670), ['최고 기록 6.67 km', '120 m 모자라요']);
-  assert.deepEqual(describeReach(6670.2, 6670), ['이전 기록 6.67 km', '1 m 더 갔어요']);
+  assert.deepEqual(describeReach(4000, 0), ['최고 기록', '첫 기록']);
+  assert.deepEqual(describeReach(0, 0), ['최고 기록', '아직 없음']);
+  assert.deepEqual(describeReach(6550.4, 6670), ['최고 기록 6.67 km', '120 m 부족']);
+  assert.deepEqual(describeReach(6670.2, 6670), ['이전 기록 6.67 km', '1 m 더 멀리']);
 });

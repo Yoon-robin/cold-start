@@ -6,8 +6,8 @@ host=${1:?서버의 ssh 이름을 주세요}
 cd "$(dirname "$0")/.."
 [ -z "$(git status --porcelain)" ] || { echo '커밋하지 않은 것이 있어요'; exit 1; }
 npx tsc --noEmit
-VITE_PARTY=./party npx vite build --outDir dist-site --emptyOutDir
-tar -cz package.json server/*.ts src/net/protocol.ts -C dist-site --transform 's,^index.html,dist/index.html,' index.html |
+VITE_PARTY=./party npx vite build --outDir dist-site/dist --emptyOutDir
+tar -cz package.json server/*.ts src/net/protocol.ts -C dist-site dist |
   ssh "$host" 'set -e; cd /opt; rm -rf rally.new; mkdir rally.new; tar -xz --no-same-owner -C rally.new; chmod -R a+rX rally.new
     rm -rf rally.old; [ ! -d rally ] || mv rally rally.old; mv rally.new rally
     docker compose -f stack/compose.yml up -d --force-recreate --wait rally'

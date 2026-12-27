@@ -19,8 +19,8 @@ export type Corner = Extract<Note, { kind: 'corner' }>;
 const GRADE = ['헤어핀', '1', '2', '3', '4', '5', '6'];
 /** 화면에 적는 굽이 이름 */
 export const nameCorner = (note: Corner) => `${note.side < 0 ? '좌' : '우'} ${GRADE[note.grade]}${note.isLong ? ' 길게' : ''}`;
-/** 글 속에서 부르는 이름. 헤어핀은 이미 굽이라는 말이에요. */
-export const callCorner = (note: Corner) => `${nameCorner(note)}${note.grade ? ' 굽이' : ''}`;
+/** 글 속에서 부르는 이름. 헤어핀은 이미 코너라는 말이에요. */
+export const callCorner = (note: Corner) => `${note.isLong ? '긴 ' : ''}${nameCorner({ ...note, isLong: false })}${note.grade ? ' 코너' : ''}`;
 
 /**
  * 굽이마다 옆으로 버틸 힘(g). 완만한 굽이일수록 빨라서 핸들이 조금만 늦어도 멀리 밀리니 여유를 더 둬요.

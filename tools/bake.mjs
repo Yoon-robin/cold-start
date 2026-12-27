@@ -7,6 +7,7 @@ const [, , name, ...only] = process.argv;
 const PAGE = `(async (only) => {
   const { Sound } = await import('/src/audio/sound.ts'), { Samples } = await import('/src/audio/samples.ts');
   const { Drive, Course } = await import('/src/sim/drive.ts'), { placeAt } = await import('/test/place.ts'), { botInput } = await import('/test/bot.ts');
+  const { placeNeighbour } = await import('/src/audio/other.ts');
   const { START, STEP } = await import('/src/sim/road.ts');
   const rng = (n) => () => { n = (n * 1103515245 + 12345) % 2147483648; return n / 2147483648; }; const RATE = 48000, course = (n) => new Course(n), samples = new Samples();
   const find = (road, from, test) => { for (let s = from; s < from + 9000; s += 2) { road.extend(s + 300); if (test(road.at(s), s)) return s; } throw Error('없음'); };
@@ -28,6 +29,7 @@ const PAGE = `(async (only) => {
     '비비기': { t: 4, make: () => near(1234, (p) => p.rail === 1 && !p.tunnel, 0, 20, 'sprint'), input: (d) => ({ steer: 0.05, throttle: 0.6, brake: 0 }), each: (d, t) => { if (t > 1 && t < 3) { const p = d.road.at(d.spot.s); d.car.psi = p.psi + 0.05; } }, say: (d) => d.scrape.force },
     '사고터널': { t: 4, make: () => near(1234, (p) => p.tunnel > 0.5, -30, 26, 'endless'), input: () => ({ steer: 0.35, throttle: 1, brake: 0 }) },
     '사고': { t: 4, make: () => placeAt(course(1234), OPEN, 0, 24, 'sprint', 0.3), input: () => gas },
+    '친구': { t: 8, make: () => placeAt(course(1234), OPEN, 0, 22, 'sprint'), input: botInput, beside: (d, t) => placeNeighbour({ s: 0, lat: 0, speed: d.speed }, { s: 32 - t * 8, lat: 2.6, along: d.speed - 8, pull: 0 }) },
     '눈둑': { t: 4, make: () => placeAt(course(1234), OPEN, 0, 22, 'sprint', 0.12), input: botInput },
   };
   const FFT = 4096, HOP = 400, H = 230;
@@ -45,7 +47,7 @@ const PAGE = `(async (only) => {
       for (const impact of drive.impacts) { sound.hit(impact, drive.car); notes.push(t.toFixed(2) + impact.what + (impact.isFatal ? '!' : '')); }
       let e = 'seat';
       if (ear) { const { car } = drive, x = stand.x - car.x, z = stand.z - car.z, far = Math.hypot(x, z), s = Math.sin(car.psi), c = Math.cos(car.psi); e = { far, closing: ((car.vx * s + car.vy * c) * x + (car.vy * s - car.vx * c) * z) / Math.max(far, 1) }; }
-      sound.update(drive, e); if (S[key].say && i % 30 === 0) notes.push(S[key].say(drive).toFixed(1)); };
+      sound.update(drive, e, S[key].beside?.(drive, t) ?? null); if (S[key].say && i % 30 === 0) notes.push(S[key].say(drive).toFixed(1)); };
     for (let i = 1; i < seconds * 60; i++) ctx.suspend(i / 60).then(() => { try { tick(i); } catch (error) { notes.push(String(error)); } ctx.resume(); });
     tick(0);
     const out = await ctx.startRendering(), l = out.getChannelData(0), r = out.getChannelData(1), mono = l.map((x, i) => (x + r[i]) / 2);
