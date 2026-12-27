@@ -1,6 +1,6 @@
 # Cold Start
 
-**바로 하기: https://yoon-robin.github.io/cold-start/**
+**바로 하기: https://rally.yoonrobin.xyz**
 
 눈 내리는 밤, 강원도 고갯길을 달리는 브라우저 랠리 게임이에요. 그림·소리·길을 모두 코드로 만들어서 내려받는 자산이 없어요.
 
