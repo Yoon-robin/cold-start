@@ -274,10 +274,15 @@ function build(side: number, ground: (x: number) => number) {
   return { shade, wall, lit, glow, bulb, snow, floor, pose, vent };
 }
 
+/** 기념사진: 차가 설 자리와 방향, 카메라의 자리와 보는 곳, 세로 시야 절반의 탄젠트 */
+export interface Portrait { x: number; z: number; psi: number; at: THREE.Vector3; to: THREE.Vector3; tan: number }
+
 /** 결승선 바로 너머 빈터에 불을 켠 산마루 휴게소. 자리가 없는 길에서는 비어 있어요. */
 export class Summit {
   readonly group = new THREE.Group();
   private s = Infinity;
+  /** 정상석 옆에 차를 세우고 길에서 휴게소를 보고 찍는 사진. 자리가 없는 길이면 null이에요. */
+  portrait: Portrait | null = null;
   private vent = new V();
   private readonly empty: Lamp[] = [];
   private readonly lamps: Lamp[] = [];
@@ -306,6 +311,7 @@ export class Summit {
     const { yard } = road;
     this.s = yard ? (yard.from + yard.to) / 2 : Infinity;
     this.lamps.length = 0;
+    this.portrait = null;
     this.group.visible = false;
     if (!yard) return;
     const { side } = yard, p = road.at(this.s);
@@ -321,6 +327,9 @@ export class Summit {
     this.car.matrix.copy(b.pose);
     this.car.matrixWorldNeedsUpdate = true;
     this.group.updateMatrix();
+    const spot = (x: number, y: number, z: number) => new V(-side * x, y, z).applyMatrix4(this.group.matrix);
+    const car = spot(-.4, 0, 7.5);
+    this.portrait = { x: car.x, z: car.z, psi: p.psi - side * .42, at: spot(4.2, 1.5, 13.9), to: spot(1.3, 1.45, 5), tan: .4 };
     for (const d of sides) this.lamps.push({ at: new V(d * 4.3, b.floor + 2.6, 2.65).applyMatrix4(this.group.matrix), color: amber.clone(), power: 26, d: 0 });
   }
 

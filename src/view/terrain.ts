@@ -125,7 +125,7 @@ export class Terrain {
     });
     for (let i = 0; i < p.count; i++) {
       const at = (Math.floor(i / (cells + 1)) + 1) * row + (i % (cells + 1)) + 1;
-      const { y, gap, tunnel } = spots[at];
+      const { y, gap, tunnel, yard } = spots[at];
       // 길 메시 아래에서는 땅을 낮춰 비집고 올라오지 않게 해요. 터널은 벽에서 한 칸 떨어진 데까지 깊이 낮춰요.
       const floor = y - 1.8 * (1 - smoothstep(6.6, 9.4, gap)) - tunnel * 7 * (1 - smoothstep(8.5, 10.5, gap));
       p.setXYZ(i, p.getX(i) + (ix + 0.5) * SIZE, floor, p.getZ(i) + (iz + 0.5) * SIZE);
@@ -133,7 +133,7 @@ export class Terrain {
       const l = 1 / Math.hypot(gx, 1, gz);
       n.setXYZ(i, -gx * l, l, -gz * l);
       const rim = smoothstep(9.6, 11.4, gap) * smoothstep(15, 12, gap);
-      g.attributes.uv.setY(i, -rim);
+      g.attributes.uv.setXY(i, 1 - yard, -rim);
     }
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.material);

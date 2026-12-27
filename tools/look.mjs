@@ -2,7 +2,7 @@
 //   node tools/look.mjs film 이름 '준비 코드' '(t, drive) => ({ steer, throttle, brake })' [간격 0.1] [장수 8] [크기 pc]   이어지는 장면. 한 장이면 줄이지 않고 그대로
 //   node tools/look.mjs screens 이름        메뉴·주행·멈춤·결과를 PC·세로·가로로
 //   node tools/look.mjs places 이름 '[{"s":470}, {"s":2300,"view":"hood"}]' [크기 pc] [길 번호]
-//   node tools/look.mjs pace [phone|calm|pc] [cabin|hood] [출발 자리 m]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
+//   node tools/look.mjs pace [phone|calm|pc] [cabin|hood] [출발 자리 m, ''이면 출발선] [길 번호]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
 //                                           calm은 휴대폰 크기 그대로 CPU만 안 늦춰요. 늦추는 흉내는 한 장의 셈을 두 배쯤 부풀리니, 옛 판과 견줄 때 써요
 //   node tools/look.mjs walk 이름 [글씨 배율]  사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로·좁은 세로로. 잘리거나 겹친 글과 단추를 적어요. 개발 서버에서만
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
@@ -16,6 +16,9 @@ const save = (name, data) => { mkdirSync(OUT, { recursive: true }); writeFileSyn
 const STILL = `window.requestAnimationFrame = () => 0; new Promise((r) => setTimeout(r, 150))`;
 /** 출발할 때 겹쳐 두는 이전 장면이 걷힐 때까지(ms). 그 전에 찍으면 앞 사진의 자리가 보여요. */
 const DISSOLVE = 500;
+/** 기다리다 멈췄을 때 게임이 무엇을 하고 있었는지 */
+const STATE = `(() => { const { drive } = rally, { spot, speed, time, started, rescues, outcome, mode } = drive, from = [time, performance.now()]; let frames = 0; const count = () => { frames++; requestAnimationFrame(count); }; count();
+  return new Promise((ready) => setTimeout(() => ready(JSON.stringify({ mode, s: Math.round(spot.s), speed, time, started, rescues, outcome, frames, went: rally.drive.time - from[0], same: rally.drive === drive, focus: document.hasFocus(), open: document.querySelector('dialog[open]')?.id, seen: document.visibilityState })), 1000)); })()`;
 /** 가짜 게임패드로 조작을 넣어요. 진짜 입력이 지나가는 길을 그대로 지나요. */
 const PAD = `(() => { const b = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), axes = [0, 0, 0, 0];
   window.hold = ({ steer = 0, throttle = 0, brake = 0 }) => { axes[0] = steer && Math.sign(steer) * (Math.abs(steer) ** (1 / 1.4) * .92 + .08); b[7].value = throttle; b[6].value = brake; };
@@ -94,10 +97,10 @@ const jobs = {
       return stitch(pictures, size === 'tall' ? 4 : 2);
     }));
   },
-  async pace(kind = 'phone', view = 'cabin', start = '') {
+  async pace(kind = 'phone', view = 'cabin', start = '', code = 1234) {
     const isPhone = kind !== 'pc';
     const slow = kind === 'phone' ? 4 : 1;
-    console.log(kind, await visit({ size: isPhone ? 'tall' : 'pc', quality: isPhone ? 'low' : 'high' }, async ({ call, run, on }) => {
+    console.log(kind, await visit({ size: isPhone ? 'tall' : 'pc', quality: isPhone ? 'low' : 'high', code: +code }, async ({ call, run, on }) => {
       await call('Emulation.setDeviceMetricsOverride', isPhone ? { width: 393, height: 740, deviceScaleFactor: 3, mobile: true } : { width: 1904, height: 1022, deviceScaleFactor: 1, mobile: false });
       await run(PAD); await run(BOT);
       await call('Emulation.setCPUThrottlingRate', { rate: slow });
@@ -127,26 +130,32 @@ const jobs = {
         pictures.push({ data: await capture(), name: label });
       };
       const press = (selector) => run(`document.querySelector('${selector}').click()`);
-      const until = async (what, limit = 9000) => { const from = Date.now(); while (!(await run(what))) { if (Date.now() - from > limit) throw new Error(`${size}: 기다려도 안 돼요: ${what}`); await sleep(60); } };
+      // 밖에서 물으면 바쁠 때 1초씩 밀려서 잠깐 떴다 사라지는 것을 놓쳐요. first를 하고 그 자리에서 매 장 지켜봐요.
+      const until = async (what, { first = '', limit = 9000 } = {}) => {
+        const seen = await run(`(() => { ${first}; const end = performance.now() + ${limit}; return new Promise((ready, fail) => { const look = () => { try { if (${what}) ready(true); else if (performance.now() > end) ready(false); else requestAnimationFrame(look); } catch (error) { fail(error); } }; look(); }); })()`);
+        if (!seen) throw new Error(`${size}: 기다려도 안 돼요: ${what} ${await run(STATE)}`);
+      };
       const tap = async (hold) => { await key('keyDown', 'KeyW', 'w'); await sleep(hold); await key('keyUp', 'KeyW', 'w'); };
       const shown = `!document.getElementById('result').hidden`;
       const crash = `rally.drive.outcome = { kind: 'crash', cause: 'rail' }; 1`;
       await take('메뉴', 900); await press('#openSettings'); await take('설정', 400); await press('#closeSettings');
       await press('.way'); await key('keyDown', 'KeyW', 'w'); await until('rally.drive.started'); await take('출발 직후', 1500); await key('keyUp', 'KeyW', 'w');
       // 구간 차이 판이 떠 있는 동안, 그리고 굽이 기록이 없는 이른 사고
-      await run(`rally.place(640, 20); 1`); await until(`!document.getElementById('delta').hidden`); await take('구간 차이', 300);
+      await until(`!document.getElementById('delta').hidden`, { first: 'rally.place(640, 20)' }); await take('구간 차이', 300);
       await run(crash); await until(shown); await take('이른 사고 결과', 600); await press('#carryOn'); await until('rally.drive.rescues === 1'); await tap(300);
       // 사고 → 그 굽이 연습 → 돌고 나서 → 이어 달리기
-      const bend = await run(`rally.drive.road.notes.find((n) => n.kind === 'corner' && n.s > 700).s`);
-      await run(`rally.place(${bend} - 12, 14); 1`); await until(`rally.drive.entry?.corner.s === ${bend}`); await run(crash); await until(shown); await take('사고 결과', 600);
+      // 사진이 늦으면 차가 앞 굽이를 이미 지났어요. 지난 굽이는 다시 안 세니 아직 안 지난 것을 골라요.
+      const bend = await run(`rally.drive.road.notes.find((n, i) => i >= rally.drive.ahead && n.kind === 'corner' && n.s > 700).s`);
+      await until(`rally.drive.entry?.corner.s === ${bend}`, { first: `rally.place(${bend} - 12, 14)` }); await run(crash); await until(shown); await take('사고 결과', 600);
       await press('#practise'); await until('rally.drive.practice'); await run(`rally.place(rally.drive.practice.end + 12, 14); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('연습을 마치면', 600);
       await press('#carryOn'); await until(`rally.drive.rescues === 2 && !rally.drive.practice`); await take('이어 달리기', 700); await tap(300);
       // 완주와 눈보라는 바로 앞까지 옮겨 놓고 봐요.
       await run(`rally.place(2985, 20); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('완주 결과', 600);
+      await press('#photo'); await until(`document.getElementById('album').open`); await take('기념사진', 700); await press('#closePhoto');
       await press('#leave'); await take('메뉴(기록 있음)', 700);
       await press('.way[data-mode=endless]'); await sleep(700); await tap(500);
       await run(`rally.place(1200, 6); rally.drive.front = rally.drive.spot.s - 28; 1`); await take('눈보라가 바로 뒤', 700);
-      await until('rally.drive.outcome', 12000); await until(shown); await take('끝까지 결과', 600);
+      await until('rally.drive.outcome', { limit: 12000 }); await until(shown); await take('끝까지 결과', 600);
       await press('#again'); await sleep(600); await tap(400); await press('#pauseButton'); await take('멈춤', 400);
       await press('#quit'); await take('다시 메뉴', 700);
       await press('.way[data-mode=free]'); await sleep(700); await tap(500);

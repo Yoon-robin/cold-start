@@ -2,9 +2,10 @@ import { CAR } from './car.ts';
 import type { Drive } from './drive.ts';
 import { CELL } from './forest.ts';
 import { LAMP_GAP, lampSide, POLE_LAT, railAt, TUNNEL_WALL } from './road.ts';
+import { STOP, STOP_POSTS, stopAt } from './stops.ts';
 
 /** 옆에 선 것이 차 소리를 되돌려 보내는 크기. 난간과 벽은 길게 이어져 있어서 스쳐 지나가지 않고 내내 들려요. */
-const SIZE = { rail: 1.1, wall: 4.5, lamp: 7, tree: 7 } as const;
+const SIZE = { rail: 1.1, wall: 4.5, lamp: 7, tree: 7, stop: 16 } as const;
 /** 이보다 멀리(m) 있는 것은 안 들려요. */
 const REACH = 14;
 
@@ -34,6 +35,8 @@ export function lookBeside({ car, spot, road, course }: Drive): { left: Beside; 
     const p = road.at(n * LAMP_GAP), lat = lampSide(p) * POLE_LAT;
     if (p.isLit && !p.tunnel) stand(p.x + Math.cos(p.psi) * lat, p.z + Math.sin(p.psi) * lat, SIZE.lamp);
   }
+  const stop = stopAt(road, course.forest, Math.floor(spot.s / STOP.every));
+  if (stop) { const p = road.at(stop.s), lat = stop.side * STOP_POSTS.lat; stand(p.x + Math.cos(p.psi) * lat, p.z + Math.sin(p.psi) * lat, SIZE.stop); }
   const ix = Math.floor(car.x / CELL), iz = Math.floor(car.z / CELL);
   if (here.tunnel <= 0.5) for (let i = ix - 1; i <= ix + 1; i++) for (let j = iz - 1; j <= iz + 1; j++) {
     for (const tree of course.forest.cell(i, j)) if (tree.radius) stand(tree.x, tree.z, SIZE.tree * tree.scale);

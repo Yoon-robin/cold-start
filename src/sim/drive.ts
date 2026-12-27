@@ -3,16 +3,17 @@ import { CELL, Forest } from './forest.ts';
 import type { Corner, Entry } from './notes.ts';
 import { clamp, lerp, smoothstep } from './random.ts';
 import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, RAIL_LAT, railAt, Road, START, STEP, TUNNEL_WALL, YARD, type Sample, type Spot } from './road.ts';
+import { STOP, STOP_POSTS, stopAt, type StopKind } from './stops.ts';
 import { addMark, TRACE_STEP } from './trace.ts';
 
 export const SPRINT = 3000;
 export const SPLIT = 500;
 /** free는 시간도 눈보라도 없이 달리는 모드예요. 사고가 나도 판이 끝나지 않고 recover로 이어 가요. */
 export type Mode = 'sprint' | 'endless' | 'free';
-export type Cause = 'tree' | 'lamp' | 'rail' | 'wall' | 'lost' | 'storm';
+export type Cause = StopKind | 'tree' | 'lamp' | 'rail' | 'wall' | 'lost' | 'storm';
 type Outcome = { kind: 'finish' } | { kind: 'crash'; cause: Cause };
 /** 부딪힌 자리(x, z)와 차가 밀려나는 쪽(nx, nz). post는 길가의 반사 봉이라 밟고 지나가며 소리만 나요. isFatal은 이 충돌로 판이 끝났는지예요. */
-export interface Impact { what: 'rail' | 'wall' | 'tree' | 'lamp' | 'post'; speed: number; x: number; z: number; nx: number; nz: number; isFatal: boolean }
+export interface Impact { what: StopKind | 'rail' | 'wall' | 'tree' | 'lamp' | 'post'; speed: number; x: number; z: number; nx: number; nz: number; isFatal: boolean }
 
 export interface Catch { length: number; time: number }
 
@@ -427,6 +428,11 @@ export class Drive {
     const p = road.at(Math.round(this.spot.s / LAMP_GAP) * LAMP_GAP), lat = lampSide(p) * POLE_LAT;
     this.hitRailEnd(dt);
     if (p.isLit && !p.tunnel) this.bump('lamp', p.x + Math.cos(p.psi) * lat, p.z + Math.sin(p.psi) * lat, 0.08, dt);
+    const stop = stopAt(road, this.course.forest, Math.floor(this.spot.s / STOP.every));
+    if (stop && Math.abs(stop.s - this.spot.s) < 9) for (const at of STOP_POSTS.at) {
+      const q = road.at(stop.s), side = stop.side * STOP_POSTS.lat, sin = Math.sin(q.psi), cos = Math.cos(q.psi);
+      this.bump(stop.kind, q.x + cos * side + sin * at, q.z + sin * side - cos * at, STOP_POSTS.radius, dt);
+    }
     const ix = Math.floor(car.x / CELL), iz = Math.floor(car.z / CELL);
     for (let i = ix - 1; i <= ix + 1; i++) for (let j = iz - 1; j <= iz + 1; j++) {
       for (const tree of this.course.forest.cell(i, j)) {
@@ -458,10 +464,10 @@ export class Drive {
   }
 
   /** 둥근 기둥에 부딪혀요. */
-  private bump(what: 'tree' | 'lamp' | 'rail', x: number, z: number, radius: number, dt: number): void {
+  private bump(what: StopKind | 'tree' | 'lamp' | 'rail', x: number, z: number, radius: number, dt: number): void {
     const { car } = this;
     const dx = x - car.x, dz = z - car.z;
-    if (dx * dx + dz * dz > 9) return;
+    if (dx * dx + dz * dz > (radius + 2.6) ** 2) return;
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     const ahead = dx * s - dz * c, right = dx * c + dz * s;
     let fx = clamp(ahead, -CAR.halfLength, CAR.halfLength), fy = clamp(right, -CAR.halfWidth, CAR.halfWidth);

@@ -265,6 +265,11 @@ dialog::backdrop { background: #070d1766; }
 /* 밝기와 시야를 바꾸는 동안에는 그 칸만 남기고 비켜서, 창밖을 보며 맞춰요. */
 dialog:is(.looking, :has(.look input:focus-visible))::backdrop { background: none; }
 dialog.looking { visibility: hidden; }
+#album { inset: 0; margin: auto; width: fit-content; height: fit-content; max-width: 100vw; padding: 0; overflow: hidden; background: none; }
+#album[open] { animation: develop .5s cubic-bezier(.2, .8, .3, 1); } @keyframes develop { from { opacity: 0; scale: 1.04; filter: brightness(2.4); } }
+#album::backdrop { background: #070d17d9; }
+#album img { display: block; width: min(100vw, 64rem, (100dvh - 6rem) * 1.6); aspect-ratio: 1.6; }
+#album .row { justify-content: center; margin: 1rem 0 max(.5rem, env(safe-area-inset-bottom)); column-gap: 1.5rem; } #album button { min-height: 44px; }
 .looking .look:has(.moving) { visibility: visible; background: var(--night); border-color: transparent; box-shadow: 0 0 0 .75rem var(--night); }
 dialog header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 dialog .row { margin: .875rem 0 .25rem; } dialog .tools { margin: .25rem 0 0; }

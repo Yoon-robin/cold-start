@@ -15,6 +15,7 @@ import { Lobby } from './ui/lobby.ts';
 import { bindTaps, holdGas, Input, type Action } from './ui/input.ts';
 import { buildLink, parseLink, parseRoomLink } from './ui/link.ts';
 import { drawMap } from './ui/map.ts';
+import { signPhoto } from './ui/photo.ts';
 import { Recorder } from './ui/recorder.ts';
 import { Rumble, STILL } from './ui/rumble.ts';
 import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveResult, saveSettings, saveSlide } from './ui/store.ts';
@@ -26,7 +27,7 @@ import { World } from './view/world.ts';
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const COAST: Controls = { steer: 0, throttle: 0, brake: 0 };
-const CAUSE: Record<Cause, string> = { tree: '나무를 들이받았어요', lamp: '가로등을 들이받았어요', rail: '가드레일을 들이받았어요', wall: '터널 벽을 들이받았어요', lost: '길을 벗어났어요', storm: '눈보라에 따라잡혔어요' };
+const CAUSE: Record<Cause, string> = { tree: '나무를 들이받았어요', lamp: '가로등을 들이받았어요', rail: '가드레일을 들이받았어요', wall: '터널 벽을 들이받았어요', bus: '버스 정류장을 들이받았어요', plough: '제설차를 들이받았어요', lost: '길을 벗어났어요', storm: '눈보라에 따라잡혔어요' };
 
 const readLink = () => parseLink(location.hash) ?? { code: dayCode(new Date()), time: undefined };
 
@@ -44,6 +45,7 @@ const recorder = new Recorder();
 const pauseBox = get<HTMLDialogElement>('pause');
 // 달리다가도 조작을 다시 볼 수 있게 메뉴의 안내를 멈춤 화면에도 둬요.
 for (const keys of document.querySelectorAll('#menu .keys')) pauseBox.querySelector('.more')!.before(keys.cloneNode(true));
+const album = get<HTMLDialogElement>('album');
 const tabs = [...pauseBox.querySelectorAll<HTMLElement>('[role=tab]')];
 let audio: AudioContext | null = null;
 let sound: Sound | null = null;
@@ -80,6 +82,7 @@ function show(next: Screen): void {
   document.documentElement.classList.toggle('driving', next === 'driving');
   document.querySelector('.flying')?.remove();
   if (next !== 'paused' && pauseBox.open) pauseBox.close();
+  if (album.open) album.close();
   // 초점이 단추에 남으면 달리다 누른 Space나 Enter가 그 단추를 다시 눌러요. 창이 닫히며 초점을 되돌리니 그다음에 풀어요.
   if (next === 'driving' && document.activeElement instanceof HTMLElement) document.activeElement.blur();
   voice.stop();
@@ -495,10 +498,47 @@ async function startRecording(): Promise<void> {
 async function stopRecording(): Promise<void> {
   const saved = recorder.stop();
   paintRecording();
-  const file = await saved, url = URL.createObjectURL(file);
+  const file = await saved;
+  download(file);
+  toast(`영상을 저장했어요: ${file.name}`);
+}
+
+function download(file: File): void {
+  const url = URL.createObjectURL(file);
   Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  toast(`영상을 저장했어요: ${file.name}`);
+}
+
+/** 막 찍은 기념사진 */
+let photo: File | null = null;
+
+/** 완주한 차를 정상석 옆에 세우고 찍어 보여 줘요. */
+async function openPhoto(): Promise<void> {
+  const shot = world.takePhoto(1600, 1000);
+  if (!shot) return;
+  const day = new Date();
+  signPhoto(shot, { code, time: drive.time, day });
+  const blob = await new Promise<Blob | null>((done) => shot.toBlob(done, 'image/jpeg', 0.92));
+  // 그새 다시 달리기 시작했으면 띄우지 않아요.
+  if (screen !== 'result') return;
+  if (!blob) return toast('사진을 만들지 못했어요');
+  photo = new File([blob], `cold-start-${code}-${day.toLocaleString('sv').replace(/\D/g, '').slice(2)}.jpg`, { type: 'image/jpeg' });
+  const picture = album.querySelector('img')!;
+  URL.revokeObjectURL(picture.src);
+  picture.src = URL.createObjectURL(photo);
+  album.showModal();
+}
+
+/** 휴대폰에서는 사진첩에 넣거나 친구에게 보낼 앱을 고르는 창이 떠요. */
+async function keepPhoto(): Promise<void> {
+  if (!photo) return;
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [photo] })) {
+    try { return await navigator.share({ files: [photo] }); } catch (error) {
+      if ((error as Error).name === 'AbortError') return;
+    }
+  }
+  download(photo);
+  toast('사진을 저장했어요');
 }
 
 function paintRecording(): void {
@@ -615,7 +655,7 @@ function finishPractice(corner: Corner): void {
   get('resultMain').replaceChildren(String(Math.round(drive.entry!.speed * 3.6)), Object.assign(document.createElement('small'), { textContent: 'km/h로 진입' }));
   const longest = Math.round(drive.longestSlide);
   paintMore([['권장 속도', `${paceOf(corner)} km/h`], ...(longest > 10 ? [['가장 긴 드리프트', `${longest} m`] as [string, string]] : [])]);
-  for (const id of ['resultWhy', 'steps', 'bends', 'send']) get(id).hidden = true;
+  for (const id of ['resultWhy', 'steps', 'bends', 'send', 'photo']) get(id).hidden = true;
   paintButtons('처음부터 달리기', '한 번 더 연습');
   showResult();
 }
@@ -673,6 +713,8 @@ function finish(): void {
   paintBends();
   paintButtons('다시 달리기', failedCorner() ? '이 코너 연습' : '');
   get('send').hidden = !isFinish;
+  // 산마루 휴게소가 들어설 자리가 없는 길도 있어요.
+  get('photo').hidden = !isFinish || !course.road.yard;
   const from = findScore(isFinish ? formatTime(drive.time) : formatDistance(drive.distance));
   showResult();
   if (from) land(from, get('resultMain'));
@@ -726,7 +768,7 @@ function canRestart(): boolean {
 
 /** 지금 화면에서 고를 수 있는 것들 */
 function choices(): (HTMLButtonElement | HTMLInputElement)[] {
-  const box = pauseBox.open ? pauseBox : screen === 'menu' || screen === 'result' || screen === 'party' ? get(screen) : null;
+  const box = pauseBox.open ? pauseBox : album.open ? album : screen === 'menu' || screen === 'result' || screen === 'party' ? get(screen) : null;
   return box ? [...box.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')].filter((c) => !c.disabled && !(c.type === 'radio' && !(c as HTMLInputElement).checked) && c.tabIndex >= 0 && c.checkVisibility({ visibilityProperty: true })) : [];
 }
 
@@ -767,8 +809,9 @@ function act(action: Action): boolean {
   } else if (action === 'less' || action === 'more') {
     return adjust(action === 'more' ? 1 : -1);
   } else if (action === 'back') {
-    if (!pauseBox.open) return false;
-    closePause();
+    if (album.open) album.close();
+    else if (pauseBox.open) closePause();
+    else return false;
   } else if (action === 'restart' && (screen === 'driving' || screen === 'result')) {
     if (canRestart()) restart();
   } else if (action === 'confirm') {
@@ -827,6 +870,9 @@ function bind(): void {
   if (isFile) get('share').textContent = '길 번호 복사';
   get('share').onclick = () => void copyLink();
   get('send').onclick = () => void sendRecord();
+  get('photo').onclick = () => void openPhoto();
+  get('keepPhoto').onclick = () => void keepPhoto();
+  get('closePhoto').onclick = () => album.close();
   get('openSettings').onclick = openPause;
   get('pauseButton').onclick = openPause;
   // 가속을 누른 채 다른 손가락으로 누르면 브라우저가 클릭을 안 보내요.

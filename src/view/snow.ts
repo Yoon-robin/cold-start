@@ -114,7 +114,7 @@ export function createSlope(): THREE.MeshStandardMaterial {
   });
 }
 
-/** 다져진 눈길. surface.xy는 차도에서 빙판과 터널 깊이, 눈둑에서 부서진 정도와 그늘, 비탈에서는 눈이 쌓인 경계와 그늘이에요. z는 길이 방향 거리예요. */
+/** 다져진 눈길. surface.xy는 차도에서 빙판과 터널 깊이, 눈둑에서 부서진 정도와 그늘, 비탈에서는 눈이 쌓인 경계와 그늘이에요. 경계가 -2보다 작으면 바위 없이 눈만 덮여요. z는 길이 방향 거리예요. */
 export function createSurface(): THREE.MeshStandardMaterial {
   const { map, normalMap } = bakeRoad(1024);
   return addSnow(new THREE.MeshPhysicalMaterial({ ...ROUGH, map, normalMap, roughness: 1 }), (shader) => {
@@ -186,7 +186,7 @@ export function createSurface(): THREE.MeshStandardMaterial {
         float relief = 0., glaze = 0.;
         if (verge > 0.) {
           float powder;
-          float hill = smoothstep(5.45,7.03,abs(lat)+vSurface.x*.96*(1.-smoothstep(6.7,7.95,abs(lat))));
+          float hill = smoothstep(5.45,7.03,abs(lat)+vSurface.x*.96*(1.-smoothstep(6.7,7.95,abs(lat)))+min(0.,vSurface.x+2.));
           vec3 outside = crust(vGround, dot(normalize(vNormal), viewMatrix[1].xyz), vec2(hill,0.), relief, powder, glaze);
           vec4 soil = texture2D(uCrust, vec2(lat*.61,along*.16));
           vec2 at = vec2(along,abs(lat)) + sign(lat)*12.;

@@ -15,7 +15,8 @@ import { Friends, type Crew } from './friends.ts';
 import { buildParts } from './other.ts';
 import { Rival } from './rival.ts';
 import { Flares } from './flares.ts';
-import { Summit } from './summit.ts';
+import { Stops } from './stops.ts';
+import { Summit, type Portrait } from './summit.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
 import { Sharpness } from './sharpness.ts';
 import { canSee, fitLens, planShots, type Room, type Shot } from './shots.ts';
@@ -90,6 +91,7 @@ export class World {
   private readonly own = new Own();
   private readonly flares = new Flares();
   private readonly summit = new Summit();
+  private readonly stops = new Stops();
   private readonly wreck = new Wreck();
   private readonly sky = new Sky();
   private drive!: Drive;
@@ -115,6 +117,8 @@ export class World {
   private readonly sharpness = new Sharpness();
   /** 길가에서 다시 보여 주는 중인 테이프와 지금 자리(초). 달리는 동안에는 null */
   private replay: { readonly tape: Tape; readonly shots: readonly Shot[]; at: number; shot: number } | null = null;
+  /** 찍고 있는 기념사진 */
+  private portrait: Portrait | null = null;
   /** 메뉴에서 밖에 서 있거나, 차에 타는 중. 자리에 앉으면 null */
   private stand: Stand | null = null;
   /** 등불이 차에 닿는 정도 0..1 */
@@ -169,7 +173,7 @@ export class World {
     this.terrain = new Terrain(this.preset.land);
     this.roadside = new Roadside(this.preset.ahead);
     this.trees = new Trees(this.preset.trees);
-    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.flares.group, this.wreck.group, this.sky.mesh);
+    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.flares.group, this.wreck.group, this.sky.mesh);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples);
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
@@ -184,6 +188,7 @@ export class World {
     this.renderer.compile(this.own.group, this.camera, this.scene);
     this.renderer.compile(this.flares.group, this.camera, this.scene);
     this.renderer.compile(this.summit.group, this.camera, this.scene);
+    this.renderer.compile(this.stops.group, this.camera, this.scene);
     this.renderer.compile(this.wreck.group, this.camera, this.scene);
     this.renderer.compile(this.front.mesh, this.camera, this.scene);
     this.renderer.compile(this.burst.mesh, this.camera, this.scene);
@@ -259,6 +264,36 @@ export class World {
     this.replay = { tape, shots: planShots(tape), at: 0, shot: 0 };
     this.isOutside = true;
     this.rewind();
+  }
+
+  /** 정상석 옆에 세운 내 차를 찍어요. 보던 화면은 그대로 돌아와요. 휴게소가 없는 길이면 null이에요. */
+  takePhoto(width: number, height: number): HTMLCanvasElement | null {
+    const { portrait } = this.summit, { drive, replay, isOutside, camera } = this;
+    if (!portrait) return null;
+    const { x, z, psi } = portrait, still = drive.copy();
+    Object.assign(still.car, { x, z, psi, vx: 0, vy: 0, r: 0, ax: 0, ay: 0, steer: 0, brake: 0 });
+    still.spot = drive.road.locate(x, z, drive.spot.index);
+    this.portrait = portrait;
+    this.drive = still;
+    this.replay = null;
+    this.isOutside = true;
+    camera.clearViewOffset();
+    this.settle();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.post.resize(width, height, 1);
+    camera.aspect = width / height;
+    // 눈송이와 굴뚝 김이 자리를 잡고 차 둘레의 빛이 따라올 때까지 몇 장 그려요.
+    for (let i = 0; i < 6; i++) { this.post.isCut = true; this.fade = 1; this.render(1 / 60); }
+    const photo = Object.assign(document.createElement('canvas'), { width, height });
+    photo.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0);
+    this.portrait = null;
+    this.drive = drive;
+    this.replay = replay;
+    this.isOutside = isOutside;
+    this.settle();
+    this.resize();
+    return photo;
   }
 
   /** 차를 밖에서 보는지. 차의 겉모습과 차 안을 바꿔 그려요. */
@@ -360,11 +395,12 @@ export class World {
       this.burst.gust(car.x, y, car.z, sx, sz, (road.at(spot.s + 12).y - p.y) / 12, speed, rate * dt);
     }
     this.moveBody(dt, speed);
-    if (this.replay) this.film(); else this.moveCamera(dt, speed);
+    if (this.portrait) this.pose(this.portrait); else if (this.replay) this.film(); else this.moveCamera(dt, speed);
     if (this.stand) this.moveStand(this.stand, dt);
     this.rival.update(dt, drive, this.burst, this.preset.burst / 1200);
     // 다시 보는 장면은 지난 때라서, 지금 달리는 친구들과 맞지 않아요.
-    this.friends.update(dt, drive, this.burst, this.preset.burst / 1200, this.replay !== null);
+    this.friends.update(dt, drive, this.burst, this.preset.burst / 1200, this.replay !== null || this.portrait !== null);
+    if (this.portrait) this.rival.group.visible = false;
 
     this.buried = drive.isBuried ? Math.min(1, this.buried + dt * 1.6) : 0;
     this.blow += ((this.stand && !this.stand.isBoarding ? this.bluster : 0) - this.blow) * Math.min(1, dt * 2.6);
@@ -379,6 +415,7 @@ export class World {
     this.moon.intensity = 0.2 * (1 - tunnel) * (1 - storm * 0.6);
     const spots = findLamps(road, spot.s, LAMPS, [
       ...this.summit.update(this.now, spot.s, this.replay ? FLARE_FAR : 1),
+      ...this.stops.update(this.now, drive.course, spot.s, this.shake, this.replay ? FLARE_FAR : 1),
       ...this.flares.burn(dt, this.now, drive.mode === 'sprint' ? spot.s : Infinity, this.burst, this.shake, this.replay ? FLARE_FAR : 1),
       ...this.wreck.update(this.now, this.camera.getWorldPosition(new THREE.Vector3()), spot.s, this.shake),
     ]);
@@ -619,6 +656,15 @@ export class World {
     camera.fov = (Math.atan(fitLens(camera.position.distanceTo(this.body.position), room, camera.aspect)) * 360) / Math.PI;
     // 차가 화면 한가운데가 아니라 빈자리의 한가운데에 오게 화면을 밀어요.
     camera.setViewOffset(camera.aspect, 1, (0.5 - room.x - room.w / 2) * camera.aspect, 0.5 - room.y - room.h / 2, camera.aspect, 1);
+  }
+
+  private pose({ at, to, tan }: Portrait): void {
+    const { camera } = this;
+    camera.position.copy(at);
+    camera.lookAt(to);
+    this.sky.mesh.position.copy(at);
+    camera.fov = (Math.atan(tan) * 360) / Math.PI;
+    camera.updateProjectionMatrix();
   }
 
   private renderRear(): void {
