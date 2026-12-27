@@ -35,6 +35,12 @@ const BUMP = /* glsl */ `
     vec3 sx = dFdx(at), sy = dFdy(at), r1 = cross(sy, n), r2 = cross(n, sx);
     float det = dot(sx, r1) * face;
     return normalize(abs(det) * n - sign(det) * (dh.x * r1 + dh.y * r2));
+  }
+  // 눈과 바위의 경계가 한 점 안에서 꺾이면 눈 가장자리가 톱니처럼 깨져요. 멀어서 한 점이 넓을수록 덜 꺾어요.
+  vec2 slopeOf(float relief) {
+    vec2 dh = vec2(dFdx(relief), dFdy(relief));
+    float wide = length(fwidth(vGround));
+    return dh * min(1., mix(.7, .1, smoothstep(.008, .05, wide)) * wide / max(length(dh), 1e-6));
   }`;
 
 /**
@@ -110,7 +116,7 @@ export function createSlope(): THREE.MeshStandardMaterial {
         totalEmissiveRadiance += bounce(normal,snowy,glaze);`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(.76+.18*snowy,.31,glaze);`)
       .replace('#include <normal_fragment_maps>', `
-        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(relief), dFdy(relief)), 1.);`);
+        normal = perturbNormalArb(-vViewPosition, normal, slopeOf(relief), 1.);`);
   });
 }
 
@@ -220,7 +226,7 @@ export function createSurface(): THREE.MeshStandardMaterial {
         vec2 rough_ = (texture2D(normalMap, vNormalMapUv).xy * 2. - 1.) * .42;
         mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.5, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;
         mapN.xy *= 1. - verge * (.48+.52*smoothstep(4.8,6.7,abs(lat)));`)}
-        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(press.y), dFdy(press.y)) * .012 * (1. - smoothstep(6., 16., length(vViewPosition))) + vec2(dFdx(relief),dFdy(relief)), 1.);
+        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(press.y), dFdy(press.y)) * .012 * (1. - smoothstep(6., 16., length(vViewPosition))) + slopeOf(relief), 1.);
         normal = normalize(mix(normal, nonPerturbedNormal, iceEdge * .93));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += bounce(normal,snowy,glaze)*verge;
@@ -228,6 +234,8 @@ export function createSurface(): THREE.MeshStandardMaterial {
         totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .5, .13) * pool * 2.6 * indoor * smoothstep(-2., 6., deep);
         // 비스듬히 볼수록 밤하늘이 비쳐요
         totalEmissiveRadiance += vec3(.035, .062, .1) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 5.) * bare * .5 * open * (1. - iceEdge);`)
+      // 매끈한 얼음에 비친 달은 한 점에 빛이 다 몰려 하얀 네모로 타요. 은은한 윤만 남겨요.
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.directSpecular /= 1. + 6. * reflectedLight.directSpecular;')
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 1. + gloss;');
   });
 }

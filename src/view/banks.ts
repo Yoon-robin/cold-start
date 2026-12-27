@@ -93,7 +93,7 @@ function icicles(b: Batch, a: Vector3, c: Vector3, rng: Rng) {
   const start = b.size;
   for (let j = 0; j <= count; j++) {
     const t = j / count, p = a.clone().lerp(c, t);
-    const h = (0.08 + 0.38 * Math.sin(t * Math.PI)) * (0.67 + rng() * 0.64);
+    const h = (0.03 + 0.15 * Math.sin(t * Math.PI)) * (0.67 + rng() * 0.64);
     b.vertex(p.clone().add(new V(0, 0.125, 0)), 0xc9edf9, 0, -2);
     b.vertex(p.add(new V(0, -h, 0)), j % 3 ? 0x83aaba : 0xc5ebff, 0, -2);
     const k = start + j * 2;
@@ -101,7 +101,7 @@ function icicles(b: Batch, a: Vector3, c: Vector3, rng: Rng) {
   }
   for (let j = 0; j < count; j++) {
     const root = a.clone().lerp(c, (j + rng()) / count);
-    const h = 0.12 + 0.72 * rng() ** 2, r = 0.014 + h * 0.076, i = b.size;
+    const h = 0.12 + 0.62 * rng() ** 2, r = 0.012 + h * 0.055, i = b.size;
     b.vertex(root.clone().add(new V(0, -h, 0)), 0xc1e3fa, 0, -2);
     for (let k = 0; k < 5; k++) {
       const t = k * 1.257;
@@ -111,31 +111,28 @@ function icicles(b: Batch, a: Vector3, c: Vector3, rng: Rng) {
   }
 }
 
-// 같은 절리 방향으로 깨진 돌을 포개고, 윗면 가장자리만 눈이 흘러내리게 해요.
+// 밑이 넓은 돌을 땅에 묻어요. 눈은 따로 얹지 않고, 비탈처럼 셰이더가 누운 면에만 덮어요. 위가 넓으면 지붕을 얹은 집처럼 보여요.
+const ROCK = [[1.03, -9, 0.32], [1.02, 0.04, 0.6], [0.96, 0.4, 0.86], [0.79, 0.55, 1], [0.73, 0.87, 0.9], [0.4, 1.02, 1]] as const;
 function outcrop(b: Batch, f: Frame, w: number, h: number, d: number, tilt: number, side: number, rng: Rng) {
-  const base = b.size, n = 10, cap = 0.13 + rng() * 0.23;
-  const grade = rng() * 0.24, edge: Vector3[] = [];
+  const base = b.size, n = 9, rows = ROCK.length;
+  const grade = rng() * 0.24, isIcy = w > 0.62 && rng() < 0.22, edge: Vector3[] = [];
   for (let j = 0; j < n; j++) {
-    const a = (j + 0.18 + rng() * 0.48) * 6.283 / n;
-    const x = w * Math.cos(a) * (0.76 + rng() * 0.24), z = d * Math.sin(a) * (0.79 + rng() * 0.21);
-    const y = h * (0.71 + rng() * 0.29) + tilt * z + grade * x * side - 0.14 * z * z / d;
-    const light = 0.71 + rng() * 0.67, lip = cap * (0.47 + rng() * 0.56);
-    const toe = x * (0.49 + rng() * 0.47);
-    b.vertex(f(toe, -w - 1.4, z), 0xffffff, 1, 1, 0.32);
-    b.vertex(f(toe, y - h * 0.66 - 0.29, z * 0.83), 0xffffff, 1, 0.9, 0.54);
-    b.vertex(f(x * 0.93, y - h * 0.38 - 0.18, z * 0.96), 0xffffff, 1, 0.79, light * 0.76);
-    const point = f(x, y - 0.17, z);
-    if (j === (side > 0 ? 4 : 0) || j === (side > 0 ? 5 : 9)) edge.push(point);
-    b.vertex(point, 0xffffff, 1, 0.91, light);
-    b.vertex(f(x * 1.02, y - 0.026, z), 0xffffff, 1, 0.78, 0.49);
-    b.vertex(f(x * 1.04, y, z), 0xffffff, 0, 0, 0.78);
-    b.vertex(f(x * 0.73, y + lip, z * 0.78), 0xffffff, 0, 0, 1);
-    const i = base + j * 7, k = base + (j + 1) % n * 7;
-    for (let m = 0; m < 6; m++) b.join(i + m, i + m + 1, k + m + 1, k + m);
-    b.triangle(i + 6, base + n * 7, k + 6);
+    const a = (j + rng() * 0.6) * 6.283 / n, reach = 0.74 + rng() * 0.26;
+    const isFace = j === (side > 0 ? 4 : 0) || j === (side > 0 ? 5 : 8);
+    for (const [m, [wide, high, light]] of ROCK.entries()) {
+      const r = reach * wide * (m && m < 5 ? 0.88 + rng() * 0.12 : 1) * (isIcy && isFace && m < 3 ? 0.84 : 1);
+      const x = w * Math.cos(a) * r, z = d * Math.sin(a) * r;
+      const point = f(x, h * (high + (m > 1 ? (rng() - 0.5) * 0.17 : 0)) + tilt * z + grade * x * side, z);
+      if (isFace && m === 3) edge.push(point);
+      b.vertex(point, 0xffffff, 1, m > 3 ? 0.12 : 0.5, light * (0.86 + rng() * 0.28));
+      if (!m) continue;
+      const i = base + j * rows + m, k = base + (j + 1) % n * rows + m;
+      b.join(i - 1, i, k, k - 1);
+    }
+    b.triangle(base + j * rows + 5, base + n * rows, base + (j + 1) % n * rows + 5);
   }
-  b.vertex(f(0, h + cap, 0), 0xffffff);
-  if (w > 0.62 && rng() < 0.22) icicles(b, edge[0], edge[1], rng);
+  b.vertex(f(0, h * 1.08, 0), 0xffffff, 1, 0);
+  if (isIcy) icicles(b, edge[0], edge[1], rng);
 }
 
 // 조사 지점 사이로 굽은 길에서도 눈 처마와 고드름까지 7.2 m 밖에 두어요.

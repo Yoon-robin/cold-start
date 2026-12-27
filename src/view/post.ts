@@ -17,10 +17,10 @@ const HULL = { y: 0.85, half: new THREE.Vector3(1.08, 0.79, 2.6), most: 3 } as c
 // 점마다 지난 프레임에 어디 있었는지 깊이로 되짚어, 셔터가 열린 동안 움직인 만큼 흐리게 해요.
 // 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 함께 달리는 차(uHull 안의 점)는 그 차가 있던 자리로 되짚어요. 길처럼 서 있다고 보면 바짝 따라갈 때 번져요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
 const Rush = {
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 }, uTurn: { value: 0 }, uMost: { value: 12 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen, uTurn, uMost; varying vec2 vUv;
     void main() {
       vec4 own = texture2D(tDiffuse, vUv);
       highp vec4 seen = vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.), was = uBack * seen;
@@ -32,10 +32,10 @@ const Rush = {
       vec2 flow = (vUv - (was.xy / was.w * .5 + .5)) * uOpen;
       flow *= min(1., .12 / max(length(flow), 1e-5));
       vec4 sum = vec4(own.rgb, 1.) * .001;
-      // 표본 사이가 줄무늬로 보이지 않게 점마다 조금씩 어긋나게 찍어요.
-      float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
+      // 표본 사이가 줄무늬로 보이지 않게 점마다 조금씩 어긋나게 찍어요. 장마다 자리를 바꿔야 눈송이가 점선이나 바둑판으로 굳지 않아요.
+      float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy + uTurn, vec2(.06711056, .00583715)))) - .5;
       // 길게 번질수록 여러 번 찍어요. 성기면 눈에 반짝이는 알갱이가 점선으로 끊겨 보여요.
-      int taps = int(clamp(length(flow * vec2(textureSize(tDiffuse, 0))) / 9., 2., 12.));
+      int taps = int(clamp(length(flow * vec2(textureSize(tDiffuse, 0))) / 9., 2., uMost));
       for (int i = -taps; i <= taps; i++) {
         vec4 s = texture2D(tDiffuse, vUv + flow * (float(i) + shift) / float(2 * taps + 1));
         sum += vec4(s.rgb, 1.) * smoothstep(.4, .9, s.a);
@@ -221,6 +221,9 @@ export class Post {
     before.stood = new Map(hulls.map((hull) => [hull, hull.matrixWorld.clone()]));
     before.at.copy(at); before.turn.copy(facing);
     this.rush.uniforms.uOpen.value = this.isCut ? 0 : move / Math.max(dt, 0.004);
+    this.rush.uniforms.uTurn.value = (this.rush.uniforms.uTurn.value + 5.588) % 357.7;
+    // 길가의 카메라는 배경을 길게 흘려요. 화면에 차가 한 대뿐이라 더 촘촘히 찍을 여유가 있어요.
+    this.rush.uniforms.uMost.value = this.shutter === SHUTTER.roadside ? 24 : 12;
     this.isCut = false;
     this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 10;
     this.grade.uniforms.uFade.value = fade;

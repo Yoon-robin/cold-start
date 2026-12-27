@@ -8,6 +8,7 @@ const PAGE = `(async (only) => {
   const { Sound } = await import('/src/audio/sound.ts'), { Samples } = await import('/src/audio/samples.ts');
   const { Drive, Course } = await import('/src/sim/drive.ts'), { placeAt } = await import('/test/place.ts'), { botInput } = await import('/test/bot.ts');
   const { placeNeighbour } = await import('/src/audio/other.ts');
+  const { stopAt } = await import('/src/sim/stops.ts');
   const { START, STEP } = await import('/src/sim/road.ts');
   const rng = (n) => () => { n = (n * 1103515245 + 12345) % 2147483648; return n / 2147483648; }; const RATE = 48000, course = (n) => new Course(n), samples = new Samples();
   const find = (road, from, test) => { for (let s = from; s < from + 9000; s += 2) { road.extend(s + 300); if (test(road.at(s), s)) return s; } throw Error('없음'); };
@@ -30,6 +31,7 @@ const PAGE = `(async (only) => {
     '사고터널': { t: 4, make: () => near(1234, (p) => p.tunnel > 0.5, -30, 26, 'endless'), input: () => ({ steer: 0.35, throttle: 1, brake: 0 }) },
     '사고': { t: 4, make: () => placeAt(course(1234), OPEN, 0, 24, 'sprint', 0.3), input: () => gas },
     '친구': { t: 8, make: () => placeAt(course(1234), OPEN, 0, 22, 'sprint'), input: botInput, beside: (d, t) => placeNeighbour({ s: 0, lat: 0, speed: d.speed }, { s: 32 - t * 8, lat: 2.6, along: d.speed - 8, pull: 0 }) },
+    '제설차': { t: 5, make: () => { const c = course(1234); let n = 0; while (stopAt(c.road, c.forest, n)?.kind !== 'plough') n++; return placeAt(c, stopAt(c.road, c.forest, n).s - 55, 0, 20, 'endless'); }, input: (d) => ({ ...botInput(d), throttle: 0.4, brake: 0 }) },
     '눈둑': { t: 4, make: () => placeAt(course(1234), OPEN, 0, 22, 'sprint', 0.12), input: botInput },
   };
   const FFT = 4096, HOP = 400, H = 230;

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EARSHOT, guessGear, hearNeighbour, placeNeighbour } from '../src/audio/other.ts';
+import { EARSHOT, findPlough, guessGear, hearNeighbour, placeNeighbour } from '../src/audio/other.ts';
 import { CAR } from '../src/sim/car.ts';
+import { Course } from '../src/sim/drive.ts';
+import { stopAt } from '../src/sim/stops.ts';
+import { placeAt } from './place.ts';
 
 const mine = { s: 100, lat: 0, speed: 20 };
 const hear = (s: number, lat: number, along: number) => hearNeighbour(placeNeighbour(mine, { s, lat, along, pull: 0 }), 2);
@@ -39,4 +42,22 @@ test('짐작한 기어는 회전수를 넘기지 않고, 같은 빠르기에서 
     for (let i = 0; i < 20; i++) { const next = guessGear(v + (i % 2 ? 0.3 : -0.3), now); changes += Number(next !== now); now = next; }
     assert.ok(changes <= 1, `${v} m/s에서 ${changes}번`);
   }
+});
+
+test('길가의 제설차는 가까이 지날 때만, 서 있는 쪽 창에서 들린다', () => {
+  const course = new Course(1234);
+  const stop = Array.from({ length: 9 }, (_, n) => stopAt(course.road, course.forest, n)).find((each) => each?.kind === 'plough')!;
+  const hearAt = (s: number) => findPlough(placeAt(course, s, 0, 20, 'endless'));
+  assert.equal(hearAt(stop.s - EARSHOT - 5), null);
+  const near = hearAt(stop.s - 10)!, heard = hearNeighbour(near, 0);
+  assert.equal(Math.sign(heard.pan), stop.side);
+  assert.equal(heard.rpm, CAR.idle);
+  assert.ok(heard.size > 0.2 && heard.load > 0.5 && heard.bend > 1);
+  assert.ok(hearNeighbour(hearAt(stop.s + 10)!, 0).bend < 1);
+});
+
+test('버스 정류장에서는 엔진 소리가 나지 않는다', () => {
+  const course = new Course(1234);
+  const stop = Array.from({ length: 9 }, (_, n) => stopAt(course.road, course.forest, n)).find((each) => each?.kind === 'bus')!;
+  assert.equal(findPlough(placeAt(course, stop.s, 0, 20, 'endless')), null);
 });

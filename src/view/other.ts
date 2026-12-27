@@ -8,7 +8,7 @@ import { SHINE } from './snowfall.ts';
 import { buildHeadlamps, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, poseWheel, repaint } from './sedan.ts';
 import { paintGlow } from './textures.ts';
 
-// 멀리서도 켜진 줄 알아보게, 브레이크를 밟을 때만 빛이 번져요.
+// 미등은 늘 옅게 번지고, 브레이크를 밟으면 확 밝아져요. 번짐이 없으면 멀리 있는 차의 꽁무니가 까맣게 꺼져 보여요.
 const GLOW = new THREE.Color(1.7, 0.07, 0.04);
 /** 앞차의 전조등: 색, 세기, 닿는 거리(m). 빛의 무늬가 없어서 내 전조등(680)보다 훨씬 작은 값으로도 비슷하게 밝아요. */
 const BEAM = new THREE.Color(1, 0.88, 0.72), POWER = 90, THROW = 70;
@@ -16,6 +16,8 @@ const BEAM = new THREE.Color(1, 0.88, 0.72), POWER = 90, THROW = 70;
 export const FULL_BEAM = 40;
 /** 방향을 따라가는 용수철의 세기(1/초) */
 const HEAVE = 16;
+/** 브레이크를 안 밟았을 때 번지는 정도 */
+const REST = 0.16;
 const TAIL = new THREE.Color(1.9, 0.05, 0.03);
 
 /** 여러 대가 함께 쓰는 모양 */
@@ -117,14 +119,11 @@ export class Other {
       burst.wake(x + c * edge * 0.75 - n * back, rear, z + n * edge * 0.75 + c * back, n * v, -c * v, shown * smoothstep(4, 18, v) * 90 * snow * dt);
     }
     this.brake += (Number(isBraking) - this.brake) * Math.min(1, dt * 14);
-    this.red.color.copy(TAIL).multiplyScalar(lerp(0.3, 3, this.brake));
-    this.glow.color.copy(GLOW).multiplyScalar(this.brake * shown);
+    this.red.color.copy(TAIL).multiplyScalar(lerp(0.6, 3, this.brake));
+    this.glow.color.copy(GLOW).multiplyScalar(lerp(REST, 1, this.brake) * shown);
     this.pool.material.color.copy(GLOW).multiplyScalar(2 * this.brake * shown);
     this.pool.visible = this.brake > 0.02;
-    for (const halo of this.halos) {
-      halo.visible = this.brake > 0.02;
-      halo.scale.setScalar(0.8 + gap * 0.03);
-    }
+    for (const halo of this.halos) halo.scale.setScalar(0.8 + gap * 0.03);
     this.shell.color.setScalar(shade);
     this.shell.opacity = this.red.opacity = this.white.opacity = shown;
   }

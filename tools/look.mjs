@@ -139,9 +139,9 @@ const jobs = {
       const shown = `!document.getElementById('result').hidden`;
       const crash = `rally.drive.outcome = { kind: 'crash', cause: 'rail' }; 1`;
       await take('메뉴', 900); await press('#openSettings'); await take('설정', 400); await press('#closeSettings');
-      await press('.way'); await key('keyDown', 'KeyW', 'w'); await until('rally.drive.started'); await take('출발 직후', 1500); await key('keyUp', 'KeyW', 'w');
-      // 구간 차이 판이 떠 있는 동안, 그리고 굽이 기록이 없는 이른 사고
-      await until(`!document.getElementById('delta').hidden`, { first: 'rally.place(640, 20)' }); await take('구간 차이', 300);
+      await press('.way'); await key('keyDown', 'KeyW', 'w'); await until('rally.drive.started'); await sleep(1500); await key('keyUp', 'KeyW', 'w'); await take('출발 직후');
+      // 구간 차이 판이 떠 있는 동안, 그리고 굽이 기록이 없는 이른 사고. 바쁘면 손 떼는 신호가 늦어 그새 가로등에 박아 결과 창이 뜨니(가속만 9초), 새 판에서 봐요.
+      await until(`!document.getElementById('delta').hidden`, { first: `rally.start('sprint'); rally.place(640, 20)` }); await take('구간 차이', 300);
       await run(crash); await until(shown); await take('이른 사고 결과', 600); await press('#carryOn'); await until('rally.drive.rescues === 1'); await tap(300);
       // 사고 → 그 굽이 연습 → 돌고 나서 → 이어 달리기
       // 사진이 늦으면 차가 앞 굽이를 이미 지났어요. 지난 굽이는 다시 안 세니 아직 안 지난 것을 골라요.

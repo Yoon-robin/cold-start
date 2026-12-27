@@ -12,7 +12,7 @@ const FOCUS = 9, BLUR = 0.02;
 const SMALLEST = 0.0016;
 export const LAMPS = 3;
 
-export interface SnowLight { [name: string]: THREE.IUniform; uCar: { value: THREE.Matrix4 }; uLamps: { value: THREE.Vector3[] }; uTints: { value: THREE.Color[] } }
+export interface SnowLight { [name: string]: THREE.IUniform; uCar: { value: THREE.Matrix4 }; uLamps: { value: THREE.Vector3[] }; uTints: { value: THREE.Color[] }; uHaze: { value: number[] } }
 
 /** 날리는 눈이 전조등과 가로등에서 받는 빛. car는 차에서 본 자리예요. */
 export const SNOW_LIGHT = /* glsl */ `
@@ -35,6 +35,8 @@ export class Snowfall {
     uCar: { value: new THREE.Matrix4() },
     uLamps: { value: Array.from({ length: LAMPS }, () => new THREE.Vector3()) },
     uTints: { value: Array.from({ length: LAMPS }, () => new THREE.Color(0)) },
+    /** 등마다 눈안개에 번지는 세기(haze.ts) */
+    uHaze: { value: Array<number>(LAMPS).fill(0) },
     uStorm: { value: 0 },
     /** 전조등의 세기 0..1 */
     uBeam: { value: 1 },
@@ -129,7 +131,7 @@ export class Snowfall {
   set close(distance: number) { this.uniforms.uClose.value = distance; }
 
   /** velocity는 카메라의 빠르기. null이면 눈을 둥근 점으로 그려요. 고개를 돌리는 카메라는 화면 전체를 한 번 더 번지게 해서(post.ts), 줄로 그린 눈이 네모난 종잇조각이 돼요. */
-  update(dt: number, eye: THREE.Vector3, carInverse: THREE.Matrix4, velocity: THREE.Vector3 | null, lamps: THREE.PointLight[], cover: number, storm: number, gust: THREE.Vector3): void {
+  update(dt: number, eye: THREE.Vector3, carInverse: THREE.Matrix4, velocity: THREE.Vector3 | null, lamps: THREE.PointLight[], fog: number, cover: number, storm: number, gust: THREE.Vector3): void {
     const u = this.uniforms;
     const wind = new THREE.Vector3(1.4 + storm * 6, -1.7 - storm * 1.6, 0.8 + storm * 2).add(gust);
     u.uTime.value += dt;
@@ -141,6 +143,7 @@ export class Snowfall {
     u.uFront.value.set(0, 1.5, -8).applyMatrix4(this.placed.copy(carInverse).invert());
     lamps.forEach((l, i) => {
       u.uLamps.value[i].copy(l.position);
+      u.uHaze.value[i] = l.intensity * fog;
       u.uTints.value[i].copy(l.color).multiplyScalar(l.intensity ? 1 : 0);
     });
     u.uCover.value = cover;

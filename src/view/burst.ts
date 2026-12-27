@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Impact } from '../sim/drive.ts';
-import { SNOW_LIGHT, TRAIL, type SnowLight } from './snowfall.ts';
+import { LAMP_HAZE } from './haze.ts';
+import { LAMPS, SNOW_LIGHT, TRAIL, type SnowLight } from './snowfall.ts';
 
 /** 가루: 퍼지며 떠 있는 눈. 땅눈: 바람을 따라 길고 옅게 깔리는 가루. 덩이: 튀어서 떨어지는 눈. 불티: 쇠가 긁힌 자국. 연기: 가루와 같지만 떠올라요. */
 const SMOKE = -1, POWDER = 0, DRIFT = 0.25, CHUNK = 1, SPARK = 2;
@@ -45,7 +46,9 @@ export class Burst {
         attribute vec4 start, motion, look;
         uniform float uNow, uTrail; uniform vec3 uFlow;
         varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;
+        uniform float uHaze[${LAMPS}];
         ${SNOW_LIGHT}
+        ${LAMP_HAZE}
         void main() {
           float t = uNow - start.w, life = motion.w, kind = look.y;
           gl_Position = vec4(2., 2., 2., 1.);
@@ -99,6 +102,8 @@ export class Burst {
             vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .55 * exp(-.45 * length(car - vec3(0., .7, -2.8)));
             // 떠 있는 눈가루는 땅의 눈만큼 달빛을 받고, 차 뒤에서는 미등에 붉게 물들어요.
             lit += vec3(.03, .04, .058);
+            // 등불이 번진 안개 속에서는 가루도 그 빛에 잠겨요. 빼면 주황 불빛 속에서 혼자 새파랗게 떠요.
+            for (int i = 0; i < ${LAMPS}; i++) lit += lampHaze((viewMatrix * vec4(uLamps[i], 1.)).xyz, normalize(at.xyz), near, uTints[i]) * uHaze[i] + uTints[i] * 4. / (12. + dot(uLamps[i] - p, uLamps[i] - p));
             if (kind < .5) lit += vec3(.42, .024, .01) * exp(-1.1 * length(car - vec3(0., .7, 2.6))) * smoothstep(1.8, 2.6, car.z);
             // 바람에 깔린 눈은 얇아서 등 앞에서도 솜뭉치처럼 하얗게 타지 않아요.
             if (kind > .1 && kind < .5) lit /= 1. + 1.4 * max(lit.r, lit.b);

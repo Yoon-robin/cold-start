@@ -441,7 +441,7 @@ export class World {
     this.burst.update(dt, velocity);
     this.spray.update(dt, velocity);
     this.snowfall.update(dt, eye, carInverse, velocity,
-      this.lamps, tunnel, storm,
+      this.lamps, this.fog.density, tunnel, storm,
       new THREE.Vector3(s, 0, -c).multiplyScalar(this.drive.gust * 34));
 
     const light = new THREE.Color(0.006, 0.0075, 0.0095);

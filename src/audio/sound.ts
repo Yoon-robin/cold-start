@@ -1,9 +1,9 @@
-import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
+import { clamp, hash, lerp, noise1, smoothstep } from '../sim/random.ts';
 import { CAR, type Car } from '../sim/car.ts';
 import { lookBeside } from '../sim/beside.ts';
 import type { Drive, Impact } from '../sim/drive.ts';
 import engineSource from './engine-worklet.js?raw';
-import { guessGear, hearNeighbour, type Neighbour } from './other.ts';
+import { findPlough, guessGear, hearNeighbour, type Neighbour } from './other.ts';
 import { CLOD, type Samples } from './samples.ts';
 
 /** 알갱이 소리를 다른 층과 같은 크기로 맞추는 배수 */
@@ -33,7 +33,7 @@ const GATE: readonly { at: number; pops: readonly Pop[] }[] = [
 const STICK = 0.35, DOOR = 0.75;
 
 /** 바로 옆에 붙은 친구 차의 엔진과 바퀴 크기, 창 너머로 들리는 엔진의 높이(Hz). 내 엔진(500 Hz 안팎)보다 밝아야 다른 차인 줄 알아요. */
-const OTHER = { engine: 0.85, tyre: 2.6, tone: 1500 };
+const OTHER = { engine: 0.85, plough: 6, tyre: 2.6, tone: 1500 };
 
 /** 난간 기둥 사이(m). rail.ts가 세우는 간격이에요. */
 const RAIL_POST = 4;
@@ -47,6 +47,12 @@ const DOOR_OPEN: readonly Pop[] = [[2100, 2.5, 0.5, 0.03], [820, 2, 0.7, 0.05]],
 const SWITCH: readonly (readonly Pop[])[] = [[[2300, 2.2, 0.6, 0.018], [620, 2, 0.8, 0.03]], [[3100, 2.6, 0.3, 0.014], [900, 2, 0.25, 0.02]]];
 /** 돌림판이 한 칸 넘어가는 소리 */
 const NOTCH: readonly Pop[] = [[2700, 3, 0.4, 0.012], [1150, 2.5, 0.3, 0.016]];
+
+/** 깊은 눈에 바퀴가 푹 빠지는 소리 */
+const PLUNGE: readonly Pop[] = [[95, 1, 2.2, 0.3], [260, 0.8, 2.2, 0.26], [700, 0.7, 0.8, 0.18]];
+/** 바퀴가 턱을 넘으며 차 바닥이 울리는 소리. 턱은 bump(m)마다 있을 수도 없을 수도 있고, 터널 바닥의 이음매는 joint(m)마다 꼭 있어요. */
+const THUMP: readonly Pop[] = [[125, 1.2, 7, 0.16], [340, 1.6, 6, 0.08]];
+const ROUGH = { bump: 3.1, joint: 12.4, calm: 0.82 };
 
 /** 친구 차의 소리. 엔진은 내 엔진과 함께 차체를 거치고, 바퀴는 길 소리와 함께 들려요. */
 interface OtherVoice { engine: AudioWorkletNode; gain: GainNode; side: StereoPannerNode; tyre: Layer; tyreSide: StereoPannerNode; gear: number }
@@ -81,6 +87,8 @@ export class Sound {
   private readonly tyre: Layer;
   /** 바퀴가 눈을 긁는 소리. 미끄러질 때와 브레이크를 밟을 때 커져요. */
   private readonly grit: Layer;
+  /** 눈밭을 헤치며 바닥과 문짝 아래로 눈이 쓸리는 소리 */
+  private readonly wade: Layer;
   private readonly wind: Layer;
   /** 내 차 소리가 길가의 것에 부딪혀 돌아오는 소리. 옆을 지날 때마다 그쪽 창에서 휙 하고 들려요. */
   private readonly beside: { left: Layer; right: Layer };
@@ -97,6 +105,9 @@ export class Sound {
   /** 돌고 있는 시동 모터 */
   private starter: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private quiet = 1;
+  /** 바퀴가 깊은 눈에 빠져 있는지와, 마지막으로 지난 길의 칸 */
+  private isSunk = false;
+  private cell = 0;
   /** 마지막으로 소리를 맞춘 때(초) */
   private heard = 0;
   /** 마지막으로 본 주행과 그 기어. 새 주행의 1단은 바꾼 것이 아니에요. */
@@ -131,6 +142,7 @@ export class Sound {
     this.tyre = this.layer(this.noise, 'lowpass', 200, 0.2);
     const grit = samples.get('grit', ctx.sampleRate);
     this.grit = this.layer(grit, 'bandpass', 900, 0.5);
+    this.wade = this.layer(grit, 'bandpass', 400, 0.8, 0.8, 0, this.panel);
     this.wind = this.layer(this.noise, 'lowpass', 300, 0.2);
     this.beside = { left: this.layer(this.noise, 'bandpass', 1500, 0.6, 0.6, -DOOR), right: this.layer(this.noise, 'bandpass', 1500, 0.6, 1.4, DOOR) };
     this.scrape = { left: this.layer(grit, 'bandpass', 1500, 0.8, 0.5, -DOOR, this.panel), right: this.layer(grit, 'bandpass', 1500, 0.8, 1.1, DOOR, this.panel) };
@@ -210,7 +222,13 @@ export class Sound {
     const often = (clamp(v / 28, 0, 1) * 2 + slip * 9 + deep * clamp(v / 9, 0, 1) * 7) * snow * (1 - p.ice * 0.9);
     if (isRunning && Math.random() < often * Math.min(0.05, now - this.heard)) this.pelt(now, clamp(v / 28, 0.3, 1));
     this.heard = now;
-    this.hearOther(isRunning && !drive.isBuried ? neighbour : null, p.tunnel);
+    // 눈은 고르게 쌓이지 않아서, 헤치는 소리도 밀려왔다 잦아들어요.
+    const push = clamp(v / 20, 0, 1.2) * snow;
+    set(this.wade.gain.gain, deep * push * (2.7 + noise1(now * 7, 17)) * near, 0.04);
+    set(this.wade.filter.frequency, 250 + v * 8, 0.08);
+    set(this.wade.source.playbackRate, 0.5 + clamp(v / 30, 0, 1) * 0.3, 0.1);
+    if (isRunning) this.jolt(now, drive, deep * push);
+    this.hearOther(isRunning && !drive.isBuried ? neighbour ?? findPlough(drive) : null, p.tunnel);
     // 서 있어도 히터 바람이 낮게 깔려요. 눈에 덮이면 바람이 닿지 않아요.
     if (!isRunning) return this.blow(now, roadside ? ROADSIDE_WIND : 1);
     set(this.wind.gain.gain, 0.12 + clamp(v / 42, 0, 1) ** 2 * 1.2 + (drive.isBuried ? 0 : drive.storm * 0.1 + drive.chase * 0.7), drive.isBuried ? 0.5 : 0.05);
@@ -237,6 +255,24 @@ export class Sound {
     set(this.cover.frequency, drive.isBuried ? 210 : OPEN, drive.isBuried ? 0.16 : 0.02);
   }
 
+  /** 길의 턱과 눈밭이 차체를 때려요. 턱은 앞바퀴가 먼저, 뒷바퀴가 조금 뒤에 넘어서 "두둑" 하고 두 번 울려요. */
+  private jolt(now: number, { spot: { s, lat }, road, speed: v }: Drive, sink: number): void {
+    if (this.isSunk ? sink < 0.12 : sink > 0.3) {
+      this.isSunk = !this.isSunk;
+      if (this.isSunk) this.pop(now, clamp(v / 20, 0.3, 1), PLUNGE, Math.sign(lat) * 0.4, this.panel);
+    }
+    const cell = Math.floor(s / ROUGH.bump), { tunnel, ice } = road.at(s);
+    if (cell === this.cell) return;
+    this.cell = cell;
+    const h = hash(cell, 0, 22), isJoint = tunnel > 0.5 && cell % Math.round(ROUGH.joint / ROUGH.bump) === 0;
+    const size = tunnel > 0.5 ? Number(isJoint) * 0.75 : h < ROUGH.calm - sink * 0.2 ? 0 : (0.3 + 3.5 * Math.max(0, h - ROUGH.calm)) * (1 - ice);
+    const power = size * clamp(v / 24, 0, 1.2);
+    if (power < 0.05) return;
+    const pan = isJoint ? 0 : (hash(cell, 1, 22) - 0.5) * 0.9;
+    this.pop(now, power, THUMP, pan, this.panel);
+    this.pop(now + (CAR.front + CAR.rear) / Math.max(v, 4), power * 0.75, THUMP, pan, this.panel);
+  }
+
   /** 옆 차의 배기음과 눈길 긁는 소리. 스쳐 갈 때 높았다가 낮아져요. */
   private hearOther(neighbour: Neighbour | null, tunnel: number): void {
     if (!neighbour && !this.other) return;
@@ -247,7 +283,7 @@ export class Sound {
     const { size, pan, bend, rpm, load } = hearNeighbour(neighbour, other.gear), v = neighbour.speed;
     set(other.engine.parameters.get('rpm')!, rpm * bend, 0.03);
     set(other.engine.parameters.get('load')!, load);
-    set(other.gain.gain, OTHER.engine * this.levels.engine * size * (1 + tunnel * TUNNEL.power));
+    set(other.gain.gain, OTHER.engine * this.levels.engine * size * (neighbour.idle ? OTHER.plough : 1) * (1 + tunnel * TUNNEL.power));
     set(other.tyre.gain.gain, OTHER.tyre * size * clamp(v / 28, 0, 1.2) ** 2);
     set(other.tyre.filter.frequency, (700 + v * 16) * bend);
     for (const { pan: at } of [other.side, other.tyreSide]) set(at, pan * DOOR);
