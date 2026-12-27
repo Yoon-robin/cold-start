@@ -33,7 +33,7 @@ export const LAMP_HAZE = /* glsl */ `
     // 안개를 여러 번 거친 빛은 등의 색이 더 짙어요. 눈밭에 떨어진 빛까지 그만큼 짙으면 모래처럼 보여요.
     vec3 deep = lamp * lamp / max(max(lamp.r, max(lamp.g, lamp.b)), 1e-4);
     // 멀리서 새로 켜지는 등은 눈에 띄지 않게 서서히 밝아져요.
-    return deep * seen * mix(.045, .4, core) * smoothstep(58., 30., gap) * smoothstep(3., 20., gap) * step(0., along);
+    return deep * seen * mix(.045, .4, core) * (1. - smoothstep(30., 58., gap)) * smoothstep(3., 20., gap) * step(0., along);
   }`;
 THREE.ShaderChunk.fog_pars_fragment += LAMP_HAZE;
 
@@ -53,7 +53,7 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
     // 전조등이 눈안개에 되비쳐 앞이 뿌옇게 떠요. 등 바로 뒤에서 볼 때만 이렇게 보이니, 밖에서 찍을 때는 빼요.
     vec3 beamRay = normalize(-vViewPosition), beamWay = -spotLights[0].direction;
     float inBeam = smoothstep(.78, 1., dot(beamRay, beamWay)), lift = dot(beamRay, (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
-    gl_FragColor.rgb += spotLights[0].color * inBeam * inBeam * smoothstep(.34, -.02, lift) * (1. - exp(-length(vViewPosition) * .035)) * fogDensity * .0042 * smoothstep(6., 3.5, length(spotLights[0].position));
+    gl_FragColor.rgb += spotLights[0].color * inBeam * inBeam * (1. - smoothstep(-.02, .34, lift)) * (1. - exp(-length(vViewPosition) * .035)) * fogDensity * .0042 * (1. - smoothstep(3.5, 6., length(spotLights[0].position)));
   #endif`);
 
 // 눈밭은 빛을 거의 다 되비춰요. 전조등과 가로등이 비춘 눈이 둘레를 아래에서 은은하게 밝혀요.

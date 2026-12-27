@@ -40,7 +40,7 @@ export class Sky {
           view = mix(vec3(.0026, .0036, .0052), view, smoothstep(near - edge, near + edge, rise));
           // 골짜기 건너편의 창과 가로등. 산 아래쪽에 모여 있고 저마다 조금씩 일렁여요.
           vec2 lot = vec2(turn * 210., rise * 260.), home = floor(lot);
-          float homes = step(.9 - town * .16, chance(home + 91.)) * smoothstep(.012, -.012, rise) * smoothstep(-.17, -.05, rise) * smoothstep(.1, .5, town);
+          float homes = step(.9 - town * .16, chance(home + 91.)) * (1. - smoothstep(-.012, .012, rise)) * smoothstep(-.17, -.05, rise) * smoothstep(.1, .5, town);
           vec2 off = fract(lot) - .3 - .4 * vec2(chance(home + 3.), chance(home + 8.));
           float warm = chance(home + 47.);
           view += homes * exp(-dot(off, off) * 46.) * mix(vec3(1.5, .72, .24), vec3(.75, .85, 1.), step(.72, warm)) * (.4 + warm) * (.85 + .15 * sin(uNow * (1.5 + warm * 3.) + warm * 40.));

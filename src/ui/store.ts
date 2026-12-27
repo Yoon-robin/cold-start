@@ -109,8 +109,9 @@ function loadTrace(code: number, sprint: number): number[] {
   return Math.abs((marks.length / 3) * TRACE_STEP - sprint) < 1 && (time === undefined || time === sprint) ? marks : [];
 }
 
-/** 아직 어느 길에서도 기록을 남기지 않았으면 true */
-export const isNewcomer = () => ![...Object.values(read(RECORDS)), ...unsavedScores.values()].some((best) => isObject(best) && (best.sprint || best.endless));
+/** 정상에 가 본 적도, 무한 주행을 이만큼(m) 달려 본 적도 없으면 처음 온 사람이에요. 100 m에서 박은 기록 하나로 앞차와 안내가 사라지면 안 돼요. */
+const LEARNED = 1000;
+export const isNewcomer = () => ![...Object.values(read(RECORDS)), ...unsavedScores.values()].some((best) => isObject(best) && (best.sprint || Number(best.endless) >= LEARNED));
 
 /** 자취만 빼고 기록을 고쳐 저장해요. */
 function saveBest(code: number, { trace: _, ...best }: Best): void {

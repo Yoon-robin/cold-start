@@ -89,7 +89,7 @@ function lacquer(car: THREE.Group, light: THREE.Color) {
     ` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 spot = carPos.xz;
       // 달리는 바람이 앞쪽 끝의 눈을 쓸어 가고, 눈은 양옆과 유리 밑에 남아요.
-      float cold = smoothstep(.36, .74, abs(spot.x) + (soft(spot * 5.) - .5) * .34 + (soft(spot * 19.) - .5) * .12) * (1. - .45 * smoothstep(-1.75, -2.1, spot.y));
+      float cold = smoothstep(.36, .74, abs(spot.x) + (soft(spot * 5.) - .5) * .34 + (soft(spot * 19.) - .5) * .12) * (1. - .45 * (1. - smoothstep(-2.1, -1.75, spot.y)));
       float grain = soft(spot * 260.) * .6 + soft(spot * 610.) * .4, crust = soft(spot * vec2(14., 6.) + 5.) * .5 + soft(spot * 47.) * .25 + grain * .25;
       float frost = smoothstep(.42, .8, crust * .62 + cold * .52);
       vec3 drop = beads(spot * 95., .5) + beads(spot * 41. + 7., .25 * (1. - cold));

@@ -282,6 +282,12 @@ test('난간에 기대어 달리면 느려지고, 떨어지면 곧 놓아준다'
   const rider = run(3.3, 0.5), free = run(0);
   assert.ok(rider.most > 0.8 && free.most === 0, `${rider.most} ${free.most}`);
   assert.equal(Math.sign(rider.drive.scrape.fy), p.rail);
+  // 난간에 기대어 비스듬히 끌려가는 것은 드리프트로 세지 않아요.
+  const lean = placeAt(course, p.s, 3.3 * p.rail, 21, 'free', p.rail * 0.04);
+  for (let i = 0; i < 180; i++) {
+    lean.step({ steer: 0.5 * p.rail, throttle: 1, brake: 0 }, 1 / 60);
+    if (lean.scrape.force > 0.5) assert.equal(lean.slide, 0);
+  }
   // 갇힌 것처럼 멈추지는 않아야 해요.
   assert.ok(rider.drive.speed < free.drive.speed * 0.85 && rider.drive.speed > 8, `${rider.drive.speed} ${free.drive.speed}`);
   for (let i = 0; i < 90; i++) rider.drive.step({ steer: -0.5 * p.rail, throttle: 1, brake: 0 }, 1 / 60);

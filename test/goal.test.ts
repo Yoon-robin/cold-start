@@ -155,6 +155,9 @@ test('완주하기 전에는 가장 멀리 간 곳을 남기고, 그것만으로
   assert.equal(isNewcomer(), true);
   saveResult(3, 'endless', [], 900);
   assert.equal(loadBest(3).reach, 400);
+  // 무한 주행을 조금 달리다 박은 사람에게서 앞차와 안내를 거두지 않아요.
+  assert.equal(isNewcomer(), true);
+  saveResult(3, 'endless', [], 1200);
   assert.equal(isNewcomer(), false);
   saveResult(3, 'sprint', [30, 60, 90, 120, 150, 180], 3000);
   saveReach(3, 2000);

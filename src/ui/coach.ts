@@ -7,8 +7,8 @@ const DRIFT = 25;
 /** 흐르기 시작한 때의 빠르기가 이만큼은 남아 있어야 잡은 거예요. 눈둑에 처박혀 멈춘 것과 길 밖으로 나간 것(isOff)은 칭찬하지 않아요. */
 const KEPT = 0.5;
 
-/** isCaught는 방금 드리프트를 부딪히지 않고 잡았는지, hasCorner는 숫자가 적힌 코너 표지가 떠 있는지예요. */
-export interface Moment { time: number; isTooFast: boolean; isBraking: boolean; slide: number; isCaught: boolean; speed: number; isOff: boolean; isOver: boolean; hasCorner: boolean }
+/** side는 미끄러져 가는 쪽(오른쪽이 +), isCaught는 방금 드리프트를 부딪히지 않고 잡았는지, hasCorner는 숫자가 적힌 코너 표지가 떠 있는지예요. */
+export interface Moment { time: number; isTooFast: boolean; isBraking: boolean; slide: number; side: number; isCaught: boolean; speed: number; isOff: boolean; isOver: boolean; hasCorner: boolean }
 
 /**
  * 처음 온 사람에게 그 일이 벌어진 순간에 한 줄로 알려요. 출발 전에 몰아서 알려 주면 달리면서 잊어요.
@@ -30,14 +30,14 @@ export class Coach {
   restart(): void { this.until = this.slide = 0; this.wasTold = false; }
 
   /** 지금 보여 줄 글. slow는 이 기기에서 브레이크를 밟는 법이에요. */
-  update({ time, isTooFast, isBraking, slide, isCaught, speed, isOff, isOver, hasCorner }: Moment, slow: string): string {
+  update({ time, isTooFast, isBraking, slide, side, isCaught, speed, isOff, isOver, hasCorner }: Moment, slow: string): string {
     const isSliding = slide > 4, wasSliding = this.slide > 4;
     if (isTooFast && isBraking && !this.wasTold) this.lessons++;
     this.wasTold = isTooFast && (isBraking || this.wasTold);
     if (isSliding && !wasSliding) this.entry = speed;
     if (isSliding && !wasSliding && !this.hasDrifted && this.slideTips < SLIDE_TIPS) {
       this.slideTips++;
-      this.say('미끄러져요. 핸들을 반대로 꺾어요', time + 2);
+      this.say(`미끄러져요. 핸들을 ${side < 0 ? '왼쪽' : '오른쪽'}으로 꺾어요`, time + 2);
     } else if (isCaught && this.slide >= DRIFT && speed > this.entry * KEPT && !this.hasDrifted && !isOff && !isOver) {
       this.hasDrifted = true;
       this.say(`드리프트 성공, ${Math.round(this.slide)} m`, time + 2.6);

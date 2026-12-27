@@ -9,7 +9,7 @@ import { buildGoals, buildMatch, buildSteps, chooseTarget, findGoal, gapTo, GUID
 import { callCorner, Caller, isCornerOf, paceOf, wasTooFast, type Corner } from './sim/notes.ts';
 import { Tape } from './sim/tape.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
-import { describeGap, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, nameTarget } from './ui/hud.ts';
+import { describeGap, describeFarthest, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, nameTarget } from './ui/hud.ts';
 import { PAINTS } from './net/paints.ts';
 import { Lobby } from './ui/lobby.ts';
 import { bindTaps, holdGas, Input, type Action } from './ui/input.ts';
@@ -288,7 +288,7 @@ function carryOn(): void {
     pickTarget();
   }
   recover();
-  toast(`사고 +${PENALTY}초`);
+  toast(`벌점 ${PENALTY}초`);
 }
 
 /** 함께 달리는 차나 지난번에 멈춘 차와 같이 보여 줘요. */
@@ -604,7 +604,7 @@ function paintButtons(again: string, repeat: string): void {
   // 아직 완주한 적 없는 길에서는 정상까지 가 보는 것이 먼저라, 이어 달리기를 앞에 크게 놓아요.
   const { mode, outcome } = drive.practice ? crashed! : drive;
   const canCarryOn = mode === 'sprint' && outcome?.kind === 'crash', carry = get('carryOn'), first = canCarryOn && !best.sprint ? carry : get('again');
-  carry.textContent = `이어서 달리기 +${PENALTY}초`;
+  carry.textContent = `이어서 달리기 · 벌점 ${PENALTY}초`;
   carry.hidden = !canCarryOn;
   for (const button of [carry, get('again')]) button.classList.toggle('go', button === first);
   first.parentElement!.prepend(first);
@@ -649,7 +649,7 @@ function finish(): void {
     const at = drive.splits.length - 1, { side, number } = describeGap(drive.splits[at] - before.sprint[at], '기록');
     more.unshift([`${isFinish ? '' : `${((at + 1) * SPLIT) / 1000} km까지 `}이전 기록 대비`, side ? `${number.slice(1)}초 ${side < 0 ? '빠름' : '느림'}` : '같음']);
   }
-  if (isFinish && drive.rescues) more.unshift([`사고 ${drive.rescues}번`, `${drive.rescues * PENALTY}초 추가`]);
+  if (isFinish && drive.rescues) more.unshift([`사고 ${drive.rescues}번`, `벌점 ${drive.rescues * PENALTY}초`]);
   if (isFinish) {
     const time = Math.min(record, drive.time), goal = findGoal(goals, time);
     if (goal && (!isFriend || isWin)) more.unshift([`다음 목표 ${formatGoal(goal)}`, `${gapTo(goal, time).toFixed(2)}초 남음`]);
@@ -659,9 +659,8 @@ function finish(): void {
     }
   } else if (drive.mode === 'sprint' && !before.sprint) {
     more.unshift(['정상까지', `${formatDistance(SPRINT - drive.distance)} 남음`]);
-    const gain = drive.distance - before.reach;
-    // 지난번과 같은 곳이면 위의 큰 숫자를 되풀이하는 줄이라 빼요.
-    if (before.reach && Math.abs(gain) > 1) more.unshift(['최장 거리', gain > 1 ? `${formatDistance(gain)} 갱신` : formatDistance(before.reach)]);
+    const farthest = describeFarthest(drive.distance, before.reach);
+    if (farthest) more.unshift(farthest);
   }
   paintMore(more);
   get('steps').hidden = !isFinish;

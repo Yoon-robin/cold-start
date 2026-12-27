@@ -162,7 +162,8 @@ export class Cabin {
     const date = new Date();
     if (date.getMinutes() !== this.minute) {
       this.minute = date.getMinutes();
-      this.screens.clock(date.getHours(), this.minute);
+      // 밤길에 낮 시각이 뜨지 않게, 그 시절 차 시계처럼 열두 시간으로 보여 줘요.
+      this.screens.clock(date.getHours() % 12 || 12, this.minute);
     }
   }
 }

@@ -330,7 +330,6 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
 }
 /* 더 좁으면 구간 차이가 멈춤 단추를 덮어서 글을 두 줄로 접고, 굽이 기록 둘은 한 줄에 들어가게 줄여요. */
 @media (max-width: 22em) { #delta { max-width: 7.25rem; white-space: normal; } #bends figcaption { font-size: .9375rem; } }
-/* 폭이 좁거나 글씨를 키운 휴대폰에서는 두 굽이의 표지가 나란히 못 들어가요. */
 /* 낮은 화면에서는 길 그림이 차를 가로지르고 "설정"이 화면 밖으로 밀려요. */
 @media (max-height: 46em) and (orientation: portrait) {
   #menu { gap: .5rem; padding-bottom: max(.375rem, env(safe-area-inset-bottom)); }
@@ -343,8 +342,10 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
   #week { margin-inline: calc((100% - 308px) / 2); }
   .under { column-gap: .625rem; margin-right: -.75rem; }
 }
-@media (max-width: 24em) { .panel .row { column-gap: .5625rem; } .note.small { right: 0; top: calc(100% + .375rem); } }
+@media (max-width: 24em) { .panel .row { column-gap: .5625rem; } }
 @media (max-width: 47.5em) and (orientation: portrait) {
+  /* 왼쪽에 두면 다음 코너가 지금 코너보다 먼저 읽혀요. 좁은 화면에서는 나란히 들어가지도 못해요. */
+  .note.small { right: 0; top: calc(100% + .375rem); }
   /* 눈보라까지 남은 거리가 시간 아래에 한 줄 더 떠요. */
   .trip:has(#lead:not([hidden])) + .notes { margin-top: 1.5rem; }
   #rank { display: flex; width: calc(100vw - var(--left) - var(--right)); align-items: baseline; white-space: nowrap; }

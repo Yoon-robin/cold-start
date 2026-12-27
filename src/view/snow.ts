@@ -23,7 +23,7 @@ const COMMON = /* glsl */ `
     return h.y*h.y*h.y*2.4*step(limit,h.z)*smoothstep(size,size*.4,length(fract(g)-.5))*spark*fade;
   }
   float glint(vec2 at, vec3 eye, float far) {
-    return crystal(at*120.,eye,0.,.975,smoothstep(9.,1.5,far)) + crystal(at*46.,eye,71.,.991,smoothstep(26.,1.5,far));
+    return crystal(at*120.,eye,0.,.975,(1. - smoothstep(1.5, 9.,far))) + crystal(at*46.,eye,71.,.991,(1. - smoothstep(1.5, 26.,far)));
   }`;
 const GLINT = /* glsl */ `
   outgoingLight += reflectedLight.directDiffuse * glint(vGround.xz, normalize(vViewPosition), length(vViewPosition)) * 11. * snowy;
@@ -127,9 +127,9 @@ export function createSurface(): THREE.MeshStandardMaterial {
         // 앞서 지나간 차 한 대의 바퀴 자국: x는 눌린 정도, y는 홈의 높이
         vec2 track(float lat, float along, float centre, float seed) {
           float off = lat - centre - .16 * sin(along * .071 + seed) - .07 * sin(along * .19 + seed * 2.3);
-          float x = off / .1, inside = smoothstep(1.08, .88, abs(x));
+          float x = off / .1, inside = (1. - smoothstep(.88, 1.08, abs(x)));
           float block = sin(along * 88. + abs(x) * 5. + seed) * .5 + .5;
-          float sharp = smoothstep(1.1, .25, fwidth(along * 88.));
+          float sharp = (1. - smoothstep(.25, 1.1, fwidth(along * 88.)));
           return vec2(inside, inside * (mix(.5, smoothstep(.25, .6, block), sharp) * smoothstep(.04, .14, abs(abs(x) - .42)) - 1.));
         }
         vec2 wheels(float lat, float s, float center, float seed) {
@@ -167,15 +167,15 @@ export function createSurface(): THREE.MeshStandardMaterial {
           iceEdge = smoothstep(-.05, .05, vSurface.x * 1.42 - 1.16 + melt * min(1., vSurface.x * 6.)) * smoothstep(-.04, .04, 3.75 - abs(lat) + (soft(vec2(along * .5, sign(lat) * 5.)) - .5) * 1.3);
           // 밤의 얼음은 까매요. 전조등 빛이 앞으로 튕겨 나가서, 뿌옇게 언 곳과 금, 바람에 쓸린 눈가루만 희게 보여요.
           float milk = smoothstep(.42, .8, soft(vec2(lat * .7, along * .33) + 50.) * .7 + soft(vec2(lat * 3.1, along * 1.7)) * .3) * .6;
-          float split = smoothstep(.022, .0, abs(soft(vec2(lat, along) * .8 + soft(vec2(lat, along) * 2.4) * .5) - .5)) * smoothstep(26., 8., length(vViewPosition));
+          float split = (1. - smoothstep(.0, .022, abs(soft(vec2(lat, along) * .8 + soft(vec2(lat, along) * 2.4) * .5) - .5))) * (1. - smoothstep(8., 26., length(vViewPosition)));
           float dust = smoothstep(.6, .85, soft(vec2(along * .55 + lat * .35, lat * 2.2 - along * .5)) * .75 + crumb.a * .28) * .75;
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.013, .017, .019), vec3(.15, .18, .195), max(milk, split * .8)), vec3(.62, .66, .7), dust), iceEdge);
           gloss = max(iceEdge * (1. - dust) * (1. - milk * .55), wet * .95);
           // 터널 안은 눈이 없는 아스팔트: 노란 중앙선 두 줄과 흰 길가선
           vec3 tar = vec3(.07, .068, .066) * (.55 + .8 * texture2D(uClumps, vec2(lat, along) * 1.9).a) * (1. - .28 * path);
           float chipped = smoothstep(.2, .45, crumb.a);
-          float mid = smoothstep(.075, .055, abs(abs(lat) - .13)) * chipped;
-          float edge = smoothstep(.09, .065, abs(abs(lat) - 3.45)) * chipped;
+          float mid = (1. - smoothstep(.055, .075, abs(abs(lat) - .13))) * chipped;
+          float edge = (1. - smoothstep(.065, .09, abs(abs(lat) - 3.45))) * chipped;
           tar = mix(tar, vec3(.6, .35, .03), mid * .8);
           tar = mix(tar, vec3(.5), edge * .75);
           tar *= 1. - .75 * wet;
@@ -220,7 +220,7 @@ export function createSurface(): THREE.MeshStandardMaterial {
         vec2 rough_ = (texture2D(normalMap, vNormalMapUv).xy * 2. - 1.) * .42;
         mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.5, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;
         mapN.xy *= 1. - verge * (.48+.52*smoothstep(4.8,6.7,abs(lat)));`)}
-        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(press.y), dFdy(press.y)) * .012 * smoothstep(16., 6., length(vViewPosition)) + vec2(dFdx(relief),dFdy(relief)), 1.);
+        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(press.y), dFdy(press.y)) * .012 * (1. - smoothstep(6., 16., length(vViewPosition))) + vec2(dFdx(relief),dFdy(relief)), 1.);
         normal = normalize(mix(normal, nonPerturbedNormal, iceEdge * .93));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += bounce(normal,snowy,glaze)*verge;

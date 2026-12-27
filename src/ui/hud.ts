@@ -2,7 +2,7 @@ import { SPRINT, type Drive, type Catch } from '../sim/drive.ts';
 import { gapOver, type Goal, type Target } from '../sim/goal.ts';
 import { callCorner, findNext, isTooFast, nameCorner, paceOf, STORM_NEAR } from '../sim/notes.ts';
 import { clamp } from '../sim/random.ts';
-import { GATE, RAIL_LAT, type Note } from '../sim/road.ts';
+import { GATE, type Note } from '../sim/road.ts';
 import { Coach } from './coach.ts';
 import { isNewcomer, type Best } from './store.ts';
 
@@ -32,6 +32,13 @@ export function describeGap(seconds: number, rival: string) {
   const side = Math.sign(Math.round(seconds * 100)) + 0, size = Math.abs(seconds).toFixed(2);
   if (!side) return { side, number: size, words: `${rival}, 차이 없음` };
   return { side, number: `${side < 0 ? '−' : '+'}${size}`, words: `${rival}보다 ${side < 0 ? '빠름' : '느림'}` };
+}
+
+/** 아직 완주하지 못한 "정상"에서 이 길의 가장 멀리 간 거리와 견준 결과 한 줄. 지난번과 같은 곳이면 없어요. */
+export function describeFarthest(distance: number, before: number): [string, string] | null {
+  const gain = distance - before;
+  if (!before || Math.abs(gain) <= 1) return null;
+  return gain < 0 ? ['최장 거리', formatDistance(before)] : [`이전 최장 거리 ${formatDistance(before)}`, `${formatDistance(gain)} 더 멀리`];
 }
 
 /** "끝까지"의 결과 한 줄: 최고 기록과 얼마나 차이 나는지 [이름, 값] */
@@ -116,9 +123,9 @@ function arrow(note: Note): string {
 function describeRival(target: Target | undefined, goal: Goal | undefined, isNew: boolean): string {
   if (isNew) return '\n앞차가 브레이크를 밟으면 같이 밟아요';
   if (!target?.trace.length) return '';
-  if (target.name === '친구') return `\n앞차: 친구 기록 ${formatTime(target.time)}`;
-  if (target.name === '목표') return `\n앞차: 목표 ${formatGoal(target)}`;
-  return `${goal ? `\n다음 목표 ${formatGoal(goal)}` : ''}\n앞차: 내 최고 기록`;
+  if (target.name === '친구') return `\n같이 달리는 차: 친구 기록 ${formatTime(target.time)}`;
+  if (target.name === '목표') return `\n같이 달리는 차: 목표 ${formatGoal(target)}`;
+  return `${goal ? `\n다음 목표 ${formatGoal(goal)}` : ''}\n같이 달리는 차: 내 최고 기록`;
 }
 
 /** "끝까지"에서 최고 기록이 이만큼(m) 남으면 간 거리 대신 남은 거리를 보여 줘요. */
@@ -229,11 +236,11 @@ export class Hud {
     write(this.time, drive.practice ? '' : isFree ? formatDistance(drive.distance) : formatTime(drive.time));
     const whole = mode === 'sprint' ? SPRINT : best.endless || 5000, left = Math.max(0, whole - drive.distance);
     const isClosing = best.endless > 0 && left > 0 && left < CLOSING;
-    write(this.far, drive.practice ? '코너 연습' : isFree ? '' : drive.outcome?.kind === 'finish' ? '정상 도착' : mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));
+    write(this.far, drive.practice ? `${callCorner(drive.practice)} 연습` : isFree ? '' : drive.outcome?.kind === 'finish' ? '정상 도착' : mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));
     this.bar.parentElement!.hidden = isFree;
     this.bar.style.transform = `scaleX(${Math.min(1, drive.distance / whole)})`;
     this.lead.hidden = mode !== 'endless';
-    write(this.lead, `눈보라 ${Math.max(0, Math.round(drive.lead / 10) * 10)} m 뒤`);
+    write(this.lead, `뒤쪽 눈보라 ${Math.max(0, Math.round(drive.lead / 10) * 10)} m`);
     this.lead.classList.toggle('near', drive.lead < STORM_NEAR);
     this.showRace(race, drive);
     write(this.kmh, String(Math.round(v * 3.6)));
@@ -287,16 +294,18 @@ export class Hud {
       move(this.time, { transform: toPlace(from, boxOf(this.time)) }, 460);
     }
 
-    this.stuck = drive.started && v < 0.8 ? this.stuck + passed : 0;
+    // 길 밖에서는 바위에 걸려 조금씩 기는 동안에도 빼는 법을 알려요.
+    this.stuck = drive.started && v < (drive.isOff ? 3 : 0.8) ? this.stuck + passed : 0;
+    const isResting = !drive.isOff && car.throttle < 0.1;
     const { classList } = document.documentElement;
     const afresh = isFree ? '길로 돌아가기' : '다시 시작';
     const hasAutoGas = classList.contains('autoGas');
     const [press, back, slow] = classList.contains('pad') ? ['RT를 당기면', `LT를 길게 당기면 후진 · X는 ${afresh}`, 'LT를 당겨']
       : classList.contains('touch') ? ['가속을 누르면', '브레이크를 길게 누르면 후진', '브레이크를 눌러'] : ['W나 ↑를 누르면', `S를 길게 누르면 후진 · R은 ${afresh}`, 'S를 눌러'];
     const go = hasAutoGas ? '핸들을 꺾으면' : press;
-    const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, isCaught: isNewCatch, speed: drive.speed, isOff: Math.abs(drive.spot.lat) > RAIL_LAT, isOver: Boolean(drive.outcome), hasCorner: next?.kind === 'corner' && next.grade > 0 }, slow) : '';
-    const text = race?.wait ? '' : race && drive.outcome?.kind === 'crash' ? '곧 길 위로 돌아가요' : !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n${callCorner(drive.practice)}, 권장 속도 ${paceOf(drive.practice)} km/h` : isFree ? `\n부딪혀도 끝나지 않아요${this.isNew || !drive.hasAssist ? '' : `\n코너 앞에서 반대로 꺾었다가\n${hasAutoGas ? '브레이크를 밟으며' : '가속을 떼며'} 되꺾으면 크게 미끄러져요`}` : ''}${mode === 'endless' ? '\n눈보라에 따라잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n최고 기록 ${formatDistance(best.endless)}` : ''}${this.isNew ? `\n미끄러지면 핸들을 반대로 꺾어요` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
-      : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : race ? (drive.spot.s < 5 ? `${go} 출발해요` : back.split(' · ')[0]) : back;
+    const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, side: car.vy, isCaught: isNewCatch, speed: drive.speed, isOff: drive.isOff, isOver: Boolean(drive.outcome), hasCorner: next?.kind === 'corner' && next.grade > 0 }, slow) : '';
+    const text = race?.wait ? '' : race && drive.outcome?.kind === 'crash' ? '곧 길 위로 돌아가요' : !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n연습할 코너: ${callCorner(drive.practice).replace(' 코너', '')}, 권장 속도 ${paceOf(drive.practice)} km/h` : isFree ? `\n부딪혀도 끝나지 않아요${this.isNew || !drive.hasAssist ? '' : `\n코너 앞에서 반대로 꺾었다가\n${hasAutoGas ? '브레이크를 밟으며' : '가속을 떼며'} 되꺾으면 크게 미끄러져요`}` : ''}${mode === 'endless' ? '\n눈보라에 따라잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n최고 기록 ${formatDistance(best.endless)}` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
+      : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : race && drive.spot.s < 5 ? `${go} 출발해요` : isResting ? `${go} 이어서 달려요` : race ? back.split(' · ')[0] : back;
     write(this.hint, text);
     this.hint.hidden = !text;
     // 세로 화면에서는 두 글이 같은 자리에 와요.

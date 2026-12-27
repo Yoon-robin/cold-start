@@ -881,6 +881,33 @@ test('길 밖 눈에 파묻혀 서 있으면 벗어난 것으로 치고, 길 위
   assert.deepEqual([wait('sprint', 1, 8), wait('sprint', -side * 7, 8, false), wait('endless', -side * 7, 8)], [null, null, null]);
 });
 
+test('길 밖에서 기어 다니기만 하고 못 돌아오는 차도 놓아주지 않고, 휴게소 마당은 길로 친다', () => {
+  // 바위에 걸려 시속 7 km로 헛도는 차는 서 있지 않아서 몇 분이 지나도 끝나지 않았어요.
+  const crawl = (mode: 'sprint' | 'free' | 'endless', seconds: number) => {
+    const course = new Course(1234);
+    course.road.extend(400);
+    const side = -(course.road.at(300).rail || 1), drive = new Drive(mode, course);
+    drive.started = true;
+    for (let i = 0; i < seconds * 60 && !drive.outcome; i++) {
+      const s = 300 + (i % 120) / 60, p = course.road.at(s);
+      Object.assign(drive.car, { x: p.x + Math.cos(p.psi) * side * 7, z: p.z + Math.sin(p.psi) * side * 7, psi: p.psi, vx: 2, vy: 0, r: 0 });
+      drive.spot = course.road.locate(drive.car.x, drive.car.z, Math.round((s - START) / STEP));
+      drive.step({ steer: 0, throttle: 0.3, brake: 0 }, 1 / 60);
+    }
+    return drive.outcome;
+  };
+  const lost = { kind: 'crash', cause: 'lost' };
+  assert.deepEqual([crawl('sprint', 10), crawl('sprint', 14), crawl('free', 14), crawl('endless', 14)], [null, lost, lost, null]);
+  const course = new Course(1234), drive = new Drive('free', course), { yard } = course.road;
+  course.road.extend(3200);
+  if (yard) {
+    drive.spot = { ...drive.spot, s: (yard.from + yard.to) / 2, lat: yard.side * 10 };
+    assert.equal(drive.isOff, false);
+    drive.spot = { ...drive.spot, lat: -yard.side * 10 };
+    assert.equal(drive.isOff, true);
+  }
+});
+
 test('길이 아무리 길어져도 z로 찾은 자리는 처음부터 훑어 찾은 자리와 같다', () => {
   for (const seed of [1234, 77]) {
     const road = new Road(seed);

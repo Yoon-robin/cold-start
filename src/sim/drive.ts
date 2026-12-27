@@ -119,6 +119,8 @@ const GRID = { long: 8, lat: 1.7, park: 6 } as const;
 
 /** 길 밖 눈에 파묻혀 이만큼(초) 서 있으면 혼자서는 못 나와요. 재 본 일곱 번 가운데 네 번은 앞뒤로 빼 봐도 25초 안에 못 나왔어요. */
 const SUNK = 4;
+/** 길 밖에서 이만큼(초) 헤매면 기어가고 있어도 길을 벗어난 거예요. 돌아올 수 있는 차는 대개 7초 안에 돌아오고, 바위에 걸려 헛도는 차는 몇 분을 있어도 못 나와요. */
+const ASTRAY = 12;
 
 /** 굽이를 연습할 때 굽이보다 이만큼(m) 앞에서 출발해, 이만큼(m) 지나서도 길 위에 있으면 돈 거예요. 앞이 짧으면 사고 난 속도까지 못 올려서 연습이 안 돼요. */
 const PRACTICE = { runup: 180, after: 20 } as const;
@@ -169,7 +171,8 @@ export class Drive {
   scrape: { readonly force: number; readonly fx: number; readonly fy: number } = SMOOTH;
   /** 간 거리(m): 가장 멀리 간 자리. 뒤로 물러나도 줄지 않고, 끝난 뒤에 미끄러져 간 것은 넣지 않아요. */
   distance = 0;
-  /** 길 밖에 멈춰 서 있은 시간(초) */
+  /** 길 밖에 나와 있은 시간과, 거기서 멈춰 서 있은 시간(초) */
+  private astray = 0;
   private sunk = 0;
   /** 마지막으로 밟은 봉. 지나가는 동안 한 번만 세려고요. */
   private trodden = '';
@@ -213,6 +216,8 @@ export class Drive {
   get slideAngle(): number { return this.car.vx > 4 ? Math.abs(Math.atan2(this.car.vy, this.car.vx)) : 0; }
   /** 드리프트라고 부를 만큼 벌어졌는지. 굽이 사이에서 잠깐 펴진 동안에는 slide가 남아 있어도 아니에요. */
   get isSliding(): boolean { return this.slideAngle > SLIDE_FROM; }
+  /** 길 밖 눈밭에 나갔는지. 정상 휴게소의 마당은 길이에요. */
+  get isOff(): boolean { const { s, lat } = this.spot; return Math.abs(lat) > RAIL_LAT && this.road.inYard(s, lat) < 0.5; }
   /** 뒤따라오는 눈보라까지 남은 거리(m) */
   get lead(): number { return this.spot.s - this.front; }
   /** 뒤따라오는 눈보라가 얼마나 다가왔는지 0..1 */
@@ -291,7 +296,7 @@ export class Drive {
     Object.assign(this.car, createCarOn(this.road, Math.max(0, this.spot.s)));
     this.spot = this.road.locate(this.car.x, this.car.z, this.spot.index);
     this.outcome = this.entry = this.caught = this.lost = null;
-    this.slide = this.straight = this.sunk = 0;
+    this.slide = this.straight = this.astray = this.sunk = 0;
     this.scrape = SMOOTH;
     this.started = false;
   }
@@ -308,14 +313,16 @@ export class Drive {
     }
     this.collide(dt);
     this.grind(dt);
-    this.sunk = this.started && Math.abs(this.spot.lat) > RAIL_LAT && this.speed < 0.8 ? this.sunk + dt : 0;
+    this.astray = this.started && this.isOff ? this.astray + dt : 0;
+    this.sunk = this.astray && this.speed < 0.8 ? this.sunk + dt : 0;
     this.judge();
     this.trackSlide(dt);
   }
 
   private trackSlide(dt: number): void {
     // 출발선 뒤로 물러났다가 흐른 것은 길을 나아간 것이 아니에요.
-    const isLost = this.spot.s < 0 || this.car.vx < 4 || Math.abs(this.spot.lat) > RAIL_LAT || this.outcome?.kind === 'crash' || this.impacts.some((impact) => impact.what !== 'post');
+    // 난간을 긁으며 미끄러지는 것은 드리프트가 아니라 기대어 가는 거예요.
+    const isLost = this.spot.s < 0 || this.car.vx < 4 || this.scrape.force > 0.5 || Math.abs(this.spot.lat) > RAIL_LAT || this.outcome?.kind === 'crash' || this.impacts.some((impact) => impact.what !== 'post');
     if (isLost) {
       if (this.slide) this.lost = { length: this.slide, time: this.time };
       this.slide = 0;
@@ -540,7 +547,7 @@ export class Drive {
       if (this.lead <= 0) this.outcome = { kind: 'crash', cause: 'storm' };
       return;
     }
-    if (this.sunk > SUNK) {
+    if (this.sunk > SUNK || this.astray > ASTRAY) {
       this.outcome = { kind: 'crash', cause: 'lost' };
       return;
     }

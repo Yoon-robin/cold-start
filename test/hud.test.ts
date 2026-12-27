@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describeGap, describeReach, formatDistance, formatTime, nameTarget, toPlace, write } from '../src/ui/hud.ts';
+import { describeFarthest, describeGap, describeReach, formatDistance, formatTime, nameTarget, toPlace, write } from '../src/ui/hud.ts';
 
 test('시간과 거리는 아직 이르지 못한 값으로 올려서 보여 주지 않는다', () => {
   assert.deepEqual([0, 59.999, 61.239, 600.5].map(formatTime), ['0:00.00', '0:59.99', '1:01.23', '10:00.50']);
@@ -15,7 +15,7 @@ test('화면의 글은 바뀐 때만 새로 쓴다', () => {
 });
 
 test('다음 굽이의 작은 표지가 큰 표지 자리로 옮겨 온다', () => {
-  // 세로 화면에서는 작은 표지가 왼쪽에 있어요. 가운데끼리 견주어 −100 px, −10 px이고 크기는 절반이에요.
+  // 작은 표지가 왼쪽에 있을 때예요. 가운데끼리 견주어 −100 px, −10 px이고 크기는 절반이에요.
   assert.equal(toPlace({ x: 100, y: 20, width: 80, height: 30 }, { x: 180, y: 15, width: 120, height: 60 }), 'translate(-100px, -10px) scale(0.5)');
   assert.equal(toPlace({ x: 5, y: 5, width: 9, height: 9 }, { x: 5, y: 5, width: 9, height: 9 }), 'translate(0px, 0px) scale(1)');
 });
@@ -40,4 +40,10 @@ test('"끝까지"의 결과는 최고 기록까지 얼마나 모자랐는지, �
   assert.deepEqual(describeReach(0, 0), ['최고 기록', '아직 없음']);
   assert.deepEqual(describeReach(6550.4, 6670), ['최고 기록 6.67 km', '120 m 부족']);
   assert.deepEqual(describeReach(6670.2, 6670), ['이전 기록 6.67 km', '1 m 더 멀리']);
+});
+
+test('완주하지 못한 "정상"에서는 늘어난 거리를 최장 거리처럼 적지 않는다', () => {
+  assert.deepEqual(describeFarthest(629, 34), ['이전 최장 거리 34 m', '595 m 더 멀리']);
+  assert.deepEqual(describeFarthest(120, 629), ['최장 거리', '629 m']);
+  assert.deepEqual([describeFarthest(34.6, 34), describeFarthest(300, 0)], [null, null]);
 });

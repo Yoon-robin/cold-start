@@ -124,7 +124,7 @@ const Grade = {
       vec2 bent = c * (1. + uLens * .14 * dot(c, c)) / (1. + uLens * .07);
       float split = uLens * .006 * dot(c, c);
       vec3 color = vec3(texture2D(tDiffuse, .5 + bent * (1. - split)).r, texture2D(tDiffuse, .5 + bent).g, texture2D(tDiffuse, .5 + bent * (1. + split)).b);
-      color *= uGain * mix(1., smoothstep(.95, .2, length(c)), .5);
+      color *= uGain * mix(1., (1. - smoothstep(.2, .95, length(c))), .5);
       float l = dot(color, vec3(.2126, .7152, .0722));
       // 밤눈: 어두운 곳은 채도를 낮추고 푸르게. 등불의 주황까지 덜면 밤길이 통째로 잿빛이 돼요. 또렷한 색은 지켜요.
       float bright = max(color.r, max(color.g, color.b)), vivid = smoothstep(.2, .6, (bright - min(color.r, min(color.g, color.b))) / max(bright, 1e-4));

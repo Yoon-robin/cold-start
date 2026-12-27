@@ -19,7 +19,7 @@ export const SNOW_LIGHT = /* glsl */ `
   uniform mat4 uCar; uniform vec3 uLamps[${LAMPS}], uTints[${LAMPS}]; uniform float uStorm, uBeam;
   vec3 snowLight(vec3 p, vec3 car) {
     float ahead = -car.z - 2.;
-    float cone = smoothstep(.55, .12, abs(car.x) / max(ahead, .1)) * smoothstep(.34, .02, (car.y - .7) / max(ahead, .1)) * step(0., ahead);
+    float cone = (1. - smoothstep(.12, .55, abs(car.x) / max(ahead, .1))) * (1. - smoothstep(.02, .34, (car.y - .7) / max(ahead, .1))) * step(0., ahead);
     vec3 light = vec3(1., .85, .66) * cone * uBeam * (8. + uStorm * 6.5) / (1. + ahead * ahead * .016) + vec3(.008, .0105, .015);
     for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uLamps[i] - p; light += uTints[i] * 5. / (3. + dot(d, d)); }
     return light;
@@ -73,7 +73,7 @@ export class Snowfall {
           for (float side = -.62; side < 1.; side += 1.24) {
             vec3 d = car - vec3(side, .68, -2.15);
             float ahead = max(-d.z, .05), wide = d.x / ahead / .55;
-            sum += exp(-wide * wide) * smoothstep(.12, -.03, d.y / ahead) * smoothstep(.2, .8, -d.z) / (3. + dot(d, d));
+            sum += exp(-wide * wide) * (1. - smoothstep(-.03, .12, d.y / ahead)) * smoothstep(.2, .8, -d.z) / (3. + dot(d, d));
           }
           return sum;
         }
@@ -107,7 +107,7 @@ export class Snowfall {
           vLight *= size / (size + length(tail - p) * .16) * 1.5 * size * (size + streak) / (width * (width + streak));
           float near = length(p - uEye);
           vec3 rim = abs(p - middle) / box;
-          float edge = smoothstep(.5, .4, max(rim.x, max(rim.y, rim.z)));
+          float edge = (1. - smoothstep(.4, .5, max(rim.x, max(rim.y, rim.z))));
           vLight *= smoothstep(uClose * .35, uClose, near) * (isNear ? edge : smoothstep(uBox.z * .5, uBox.z * .3, near)) * (1. - uCover);
           if (inside) gl_Position = vec4(2., 2., 2., 1.);
         }`,
@@ -116,7 +116,7 @@ export class Snowfall {
         void main() {
           // 끝이 둥근 줄. 네모나게 자르면 밝은 눈이 종잇조각처럼 보여요.
           float r = length(vec2(vShape.x, max(0., abs(vShape.y) * (vLong + 1.) - vLong)));
-          float a = smoothstep(1., 0., r); a *= a * 1.5;
+          float a = (1. - smoothstep(0., 1., r)); a *= a * 1.5;
           gl_FragColor = vec4(vLight * a, 1.);
         }`,
     });

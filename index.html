@@ -61,10 +61,10 @@
     <h1>Cold <br>Start</h1>
     <div class="choose">
       <div class="road">
-        <div class="route" title="번호가 같으면 길도 같아요"><small>지방도</small><b id="code"></b></div>
+        <div class="route" title="번호가 같으면 길도 같아요"><small>길 번호</small><b id="code"></b></div>
         <svg id="map" viewBox="0 0 460 96" role="img" aria-label="출발부터 정상까지의 길 모양"></svg>
       </div>
-      <nav id="week" aria-label="최근 7일" hidden></nav>
+      <nav id="week" aria-label="최근 7일의 길" hidden></nav>
       <button class="way choice" data-mode="sprint"><span class="to">정상까지</span><span class="pips" id="pips" hidden></span><span class="km">3 km</span><small id="bestSprint"></small></button>
       <button class="way choice" data-mode="endless"><span class="to">무한 주행</span><small id="bestEndless"></small></button>
       <button class="way choice" data-mode="free"><span class="to">자유 주행</span><small>시간도 눈보라도 없이</small></button>
@@ -99,7 +99,7 @@
 
   <section id="party" class="panel" hidden aria-labelledby="partyTitle">
     <header>
-      <div class="route" hidden><small>지방도</small><b id="partyRoad"></b></div>
+      <div class="route" hidden><small>길 번호</small><b id="partyRoad"></b></div>
       <h2 id="partyTitle"></h2>
       <p id="partyWhy" role="status"></p>
     </header>

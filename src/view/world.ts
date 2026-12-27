@@ -355,7 +355,7 @@ export class World {
     this.wake(dt, speed, tunnel);
     this.fling(dt, tunnel);
     if (this.drive.gust > 0 && tunnel < 1) {
-      const p = road.at(spot.s), rate = this.drive.gust ** 2 * (1 - tunnel) * this.preset.burst * 0.35;
+      const p = road.at(spot.s), rate = this.drive.gust ** 2 * (1 - tunnel) * this.preset.burst * 0.6;
       const sx = Math.sin(p.psi), sz = -Math.cos(p.psi), y = drive.height(car.x, car.z);
       this.burst.gust(car.x, y, car.z, sx, sz, (road.at(spot.s + 12).y - p.y) / 12, speed, rate * dt);
     }
@@ -369,9 +369,11 @@ export class World {
     this.buried = drive.isBuried ? Math.min(1, this.buried + dt * 1.6) : 0;
     this.blow += ((this.stand && !this.stand.isBoarding ? this.bluster : 0) - this.blow) * Math.min(1, dt * 2.6);
     const storm = Math.min(1, drive.storm + drive.chase * 0.4 + this.drive.gust * 0.3 + this.buried + this.blow);
+    // 바로 뒤까지 온 눈보라는 앞으로도 넘어와요. 뒤만 덮으면 거울 없는 보닛 시점에서는 숫자로만 쫓겨요.
+    const engulfed = drive.gust ** 2 * (1 - tunnel);
     // 눈이 짙을수록 빛이 퍼져 먼 곳과 하늘이 희뿌예져요.
-    this.fog.color.copy(FOG).multiplyScalar(1 + storm * storm * 1.6).lerp(WHITEOUT, this.buried);
-    this.fog.density = lerp(0.0145 + storm * 0.0105, 0.0045, tunnel) + this.buried ** 2 * 0.1;
+    this.fog.color.copy(FOG).multiplyScalar(1 + storm * storm * 1.6).lerp(WHITEOUT, Math.max(this.buried, engulfed * 0.45));
+    this.fog.density = lerp(0.0145 + storm * 0.0105, 0.0045, tunnel) + engulfed * 0.012 + this.buried ** 2 * 0.1;
     this.sky.update(this.now, storm);
     this.hemi.intensity = lerp(0.075, 0.02, tunnel);
     this.moon.intensity = 0.2 * (1 - tunnel) * (1 - storm * 0.6);

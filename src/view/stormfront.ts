@@ -51,7 +51,7 @@ export class Stormfront {
           float top = 15. + vLayer * 6. + (n - .5) * 26.;
           float body = smoothstep(top, top - 15., vPane.y) * smoothstep(${(WIDE / 2).toFixed(1)}, ${(WIDE / 2 - 30).toFixed(1)}, abs(vPane.x));
           // 터널 벽과 만나는 곳이 칼로 자른 듯 보이지 않게 해요.
-          body *= mix(1., smoothstep(5.6, 2., abs(vPane.x)), uTunnel);
+          body *= mix(1., (1. - smoothstep(2., 5.6, abs(vPane.x))), uTunnel);
           float a = body * clamp(.2 + vLayer * .17 + (n - .5) * 1.5, 0., .96) * uShow * smoothstep(1.5, 9., length(vCar));
           // 눈이 스스로 띠는 희미한 밤빛에 가로등과 미등이 비쳐요.
           vec3 light = vec3(.045, .049, .056) + snowLight(vAt, vCar) * vec3(.2, .21, .22);

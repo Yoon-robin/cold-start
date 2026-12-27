@@ -44,12 +44,12 @@ export class Burst {
         // look: 크기, 종류, 처음 자리의 땅 높이, 날아가는 쪽 땅이 올라가는 빠르기
         attribute vec4 start, motion, look;
         uniform float uNow, uTrail; uniform vec3 uFlow;
-        varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift; flat varying float vSeed;
+        varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;
         ${SNOW_LIGHT}
         void main() {
           float t = uNow - start.w, life = motion.w, kind = look.y;
           gl_Position = vec4(2., 2., 2., 1.);
-          vAt = position.xy; vLong = 0.; vLift = 1.; vKind = kind; vSeed = fract(start.x * 7.3 + start.z * 3.1); vTint = vec4(0.);
+          vAt = position.xy; vLong = 0.; vLift = 1.; vRise = 0.; vKind = kind; vSeed = fract(start.x * 7.3 + start.z * 3.1); vTint = vec4(0.);
           if (life <= 0. || t < 0. || t > life) return;
           float drag = kind < .5 ? 2.6 : kind < 1.5 ? .7 : .9;
           vec3 fall = kind < -.5 ? vec3(.7, 1.1, .4) : kind < .5 ? vec3(.5, -.45, .3) : vec3(0., -9.8 / drag, 0.);
@@ -61,7 +61,7 @@ export class Burst {
           float age = t / life, near = length(p - cameraPosition); // 거울의 카메라 코앞도 옅어져야 해서, 운전자의 눈이 아니라 그리는 카메라로 재요.
           if (kind < 1.5) {
             // 코앞의 덩이는 초점이 나가 크고 옅어요.
-            float blur = kind < .5 ? 0. : uTrail * .2 * smoothstep(2.2, .5, near), size = look.x * (kind < .5 ? 1. + 2.6 * (1. - exp(-2.2 * t)) : 1.) + blur;
+            float blur = kind < .5 ? 0. : uTrail * .2 * (1. - smoothstep(.5, 2.2, near)), size = look.x * (kind < .5 ? 1. + 2.6 * (1. - exp(-2.2 * t)) : 1.) + blur;
             float turn = vSeed * 6.28 + t * (kind < .5 ? .3 : 5.);
             vec4 tail = viewMatrix * vec4(p - ((motion.xyz - fall) * exp(-drag * t) + fall - uFlow) * uTrail, 1.);
             tail.z = min(tail.z, -.2);
@@ -71,7 +71,9 @@ export class Burst {
               vec2 along = at.xy / -at.z - tail.xy / -tail.z;
               along = length(along) > 1e-5 ? normalize(along) : vec2(0., 1.);
               at = mix(tail, at, position.y * .5 + .5);
-              at.xy += (vec2(-along.y, along.x) * position.x + along * position.y) * size;
+              vec2 off = vec2(-along.y, along.x) * position.x + along * position.y;
+              at.xy += off * size;
+              vRise = off.y;
               vLong = streak / size;
             } else {
               vec2 off = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * size;
@@ -90,8 +92,9 @@ export class Burst {
                 vLift = (max(-sunk, 0.) + size * .3 + dot(off, up.xy)) / (size * .7);
               }
               at.xy += off;
+              vRise = off.y / size;
             }
-            float a = kind < .5 ? (kind < -.5 ? .14 : kind < .1 ? .33 : .17) * smoothstep(0., .05, t) * (1. - age) * (1. - age) : smoothstep(1., .7, age);
+            float a = kind < .5 ? (kind < -.5 ? .14 : kind < .1 ? .33 : .17) * smoothstep(0., .05, t) * (1. - age) * (1. - age) : (1. - smoothstep(.7, 1., age));
             // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
             vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .55 * exp(-.45 * length(car - vec3(0., .7, -2.8)));
             // 떠 있는 눈가루는 땅의 눈만큼 달빛을 받고, 차 뒤에서는 미등에 붉게 물들어요.
@@ -114,7 +117,7 @@ export class Burst {
           gl_Position = projectionMatrix * at;
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift; flat varying float vSeed;
+        varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + vSeed * 50.) * 4375.85); }
         float cloud(vec2 p) {
           vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f);
@@ -124,9 +127,11 @@ export class Burst {
           float r = length(vec2(vAt.x, max(0., abs(vAt.y) * (vLong + 1.) - vLong))), a = vTint.a;
           // 불티는 머리가 가장 밝고 꼬리로 갈수록 가늘고 어두워요.
           if (vKind > 1.5) { float head = vAt.y * .5 + .5; gl_FragColor = vec4(vTint.rgb * head * head * smoothstep(.2 + .8 * head, 0., r), 0.); return; }
-          if (vKind < .5) a *= smoothstep(1., .1, r + (cloud(vAt * 2.4 + 7.) * .6 + cloud(vAt * 6.) * .4 - .5) * .9) * smoothstep(0., 1., vLift);
-          else a *= vLong > 0. ? smoothstep(1., 0., r) : smoothstep(1., .5, r + (cloud(vAt * 2.) - .5) * .8);
-          gl_FragColor = vec4(vTint.rgb * a, a);
+          if (vKind < .5) a *= (1. - smoothstep(.1, 1., r + (cloud(vAt * 2.4 + 7.) * .6 + cloud(vAt * 6.) * .4 - .5) * .9)) * smoothstep(0., 1., vLift);
+          else a *= vLong > 0. ? (1. - smoothstep(0., 1., r)) : (1. - smoothstep(.35, 1., r + (cloud(vAt * 2.) - .5) * .8));
+          // 덩이는 위가 밝고 아래가 그늘져요. 고르게 칠하면 종잇조각처럼 보여요.
+          float shade = vKind < .5 ? 1. : mix(.42, 1.12, smoothstep(-.8, .7, vRise + (cloud(vAt * 3.) - .5) * .9));
+          gl_FragColor = vec4(vTint.rgb * shade * a, a);
         }`,
     });
     this.mesh = new THREE.Mesh(g, material);
@@ -149,13 +154,13 @@ export class Burst {
       for (let i = 0; i < count; i++) {
         const v = reach * (0.3 + Math.random());
         this.add(kind, x + spread(0.3), y + 0.35 + Math.random() * 0.5, z + spread(0.3),
-          nx * v + spread(reach * 0.8), lift * (0.2 + Math.random()), nz * v + spread(reach * 0.8), size * (0.5 + Math.random()), life * (0.6 + Math.random() * 0.4), y);
+          nx * v + spread(reach * 0.8), lift * (0.2 + Math.random()), nz * v + spread(reach * 0.8), kind === CHUNK ? size * (0.2 + 1.2 * Math.random() ** 3) : size * (0.5 + Math.random()), life * (0.6 + Math.random() * 0.4), y);
       }
     };
     if (what !== 'tree') toss(SPARK, Math.round(3 + power * 45), 0.0024, 0.6, 2 + speed * 0.35, 1 + speed * 0.22);
     if (what === 'wall') return;
     toss(POWDER, Math.round(power * this.most * 0.055), 0.3, 2.6, 1.5 + speed * 0.22, 1.5 + speed * 0.3);
-    toss(CHUNK, Math.round(power * this.most * 0.16), 0.02, 1.5, 1.5 + speed * 0.2, 1.5 + speed * 0.28);
+    toss(CHUNK, Math.round(power * this.most * 0.24), 0.02, 1.5, 1.5 + speed * 0.2, 1.5 + speed * 0.28);
     if (what !== 'tree' || speed < 3) return;
     // 흔들린 나무가 이고 있던 눈을 쏟아요.
     for (let i = 0; i < this.most * 0.3; i++) {
