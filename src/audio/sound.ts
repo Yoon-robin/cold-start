@@ -69,6 +69,11 @@ export class Sound {
   private readonly road: GainNode;
   private readonly music: GainNode;
   private readonly limiter: DynamicsCompressorNode;
+  /** 한계를 스치는 순간에도 넘치지 않게 1 dB 비워 두고 내보내요. */
+  private readonly out: GainNode;
+  private tape: MediaStreamAudioDestinationNode | null = null;
+  /** 부딪히거나 닦는 소리처럼 울리다 마는 것들의 끝 */
+  private fading: GainNode[] = [];
   private readonly echo: GainNode;
   private readonly noise: AudioBuffer;
   private readonly engineTone: BiquadFilterNode;
@@ -116,6 +121,7 @@ export class Sound {
   constructor(ctx: BaseAudioContext, samples: Samples) {
     this.ctx = ctx;
     this.limiter = new DynamicsCompressorNode(ctx, { threshold: -5, ratio: 12, attack: 0.002, release: 0.12, knee: 4 });
+    this.out = new GainNode(ctx, { gain: 0.89 });
     this.master = new GainNode(ctx, { gain: 0 });
     this.mix = new GainNode(ctx);
     this.echo = new GainNode(ctx, { gain: 0 });
@@ -130,7 +136,7 @@ export class Sound {
     this.panel.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: PANEL, Q: 0.4 })).connect(this.mix);
     this.music = new GainNode(ctx, { gain: 0 });
     this.music.connect(this.limiter);
-    this.master.connect(this.limiter).connect(ctx.destination);
+    this.master.connect(this.limiter).connect(this.out).connect(ctx.destination);
     this.noise = samples.get('noise', ctx.sampleRate);
     // 차 안에서 듣는 소리: 철판과 흡음재가 높은 음을 걸러요.
     this.engineTone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 500, Q: 0.5 });
@@ -170,10 +176,19 @@ export class Sound {
 
   /** 지금 들리는 소리를 녹화에 넘겨요. */
   tap(): MediaStream {
-    const out = new MediaStreamAudioDestinationNode(this.ctx as AudioContext);
-    this.limiter.connect(out);
-    return out.stream;
+    if (!this.tape) this.out.connect(this.tape = new MediaStreamAudioDestinationNode(this.ctx as AudioContext));
+    return this.tape.stream;
   }
+
+  private leave(to: AudioNode, gain = 1): GainNode {
+    const node = new GainNode(this.ctx, { gain });
+    node.connect(to);
+    this.fading = [...this.fading.slice(-7), node];
+    return node;
+  }
+
+  /** 새로 출발할 때 지난 장면에서 울리던 소리를 끊어요. */
+  cut(): void { for (const { gain } of this.fading.splice(0)) gain.setTargetAtTime(0, this.ctx.currentTime, 0.02); }
 
   /** 말소리가 나오는 동안 다른 소리를 살짝 낮춰요. */
   duck(isSpeaking: boolean): void { this.quiet = isSpeaking ? 0.62 : 1; }
@@ -275,7 +290,8 @@ export class Sound {
 
   /** 옆 차의 배기음과 눈길 긁는 소리. 스쳐 갈 때 높았다가 낮아져요. */
   private hearOther(neighbour: Neighbour | null, tunnel: number): void {
-    if (!neighbour && !this.other) return;
+    // 엔진 소리를 못 만드는 브라우저에서는 옆 차의 것도 못 만들어요.
+    if (!this.engine || (!neighbour && !this.other)) return;
     const now = this.ctx.currentTime, set = (param: AudioParam, value: number, time = 0.05) => param.setTargetAtTime(value, now, time);
     const other = this.other ??= this.createOther();
     if (!neighbour) { set(other.gain.gain, 0, 0.1); set(other.tyre.gain.gain, 0, 0.1); return; }
@@ -336,13 +352,13 @@ export class Sound {
     clod.start(now, which * CLOD.length, CLOD.length);
   }
 
-  /** 부딪힌 자리가 차의 어느 쪽인지에 맞춰 그쪽 귀에 크게 들려요. */
-  hit({ what, speed, x, z, isFatal }: Impact, car: Car): void {
-    const { ctx } = this;
+  /** 부딪힌 자리가 차의 어느 쪽인지에 맞춰 그쪽 귀에 크게 들려요. 길가에서 보고 있으면 far(m)만큼 떨어져서 작게 들려요. */
+  hit({ what, speed, x, z, isFatal }: Impact, car: Car, far = 0): void {
+    const { ctx } = this, into = this.leave(this.mix, far ? 0.9 / (1 + (far / 9) ** 1.4) : 1);
     const right = (x - car.x) * Math.cos(car.psi) + (z - car.z) * Math.sin(car.psi);
-    const pan = clamp(right / CAR.halfWidth, -1, 1) * DOOR;
-    if (what === 'post') return this.knock(speed, pan);
-    const out = this.aside(pan);
+    const pan = far ? 0 : clamp(right / CAR.halfWidth, -1, 1) * DOOR;
+    if (what === 'post') return this.knock(speed, pan, into);
+    const out = this.aside(pan, into);
     const now = ctx.currentTime, power = clamp(speed / 12, 0.08, 1);
     const burst = new AudioBufferSourceNode(ctx, { buffer: this.noise, playbackRate: what === 'rail' ? 1.5 : 0.7 });
     const envelope = new GainNode(ctx);
@@ -355,9 +371,9 @@ export class Sound {
     const body = new GainNode(ctx);
     body.gain.setValueAtTime(power, now);
     body.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-    thud.connect(body).connect(this.mix);
+    thud.connect(body).connect(into);
     thud.start(now); thud.stop(now + 0.32);
-    if (isFatal) this.crumple(now);
+    if (isFatal) this.crumple(now, into, far ? 0.5 : 1);
     if (what !== 'rail') return;
     // 철판이 우는 소리: 배음이 어긋난 울림 몇 개
     for (const f of [417, 683, 1132, 1770]) {
@@ -371,15 +387,16 @@ export class Sound {
   }
 
   /** 판을 끝낸 충돌: 차체가 찌그러지며 한 번 더 내려앉고, 앞 유리에 금이 가요. */
-  private crumple(now: number): void {
+  private crumple(now: number, into: AudioNode, shatter: number): void {
     const { ctx } = this;
     const fold = new AudioBufferSourceNode(ctx, { buffer: this.noise, playbackRate: 0.5 });
     const g = new GainNode(ctx, { gain: 0 });
     for (const [at, size] of [[0.03, 1.1], [0.11, 0.35], [0.16, 0.7], [0.3, 0.16], [0.7, 0.001]]) g.gain.exponentialRampToValueAtTime(size, now + at);
-    fold.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 520, Q: 0.6 })).connect(g).connect(this.mix);
+    fold.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 520, Q: 0.6 })).connect(g).connect(into);
     fold.start(now, 0.4, 0.8);
-    const glass = new AudioBufferSourceNode(ctx, { buffer: this.glass });
-    glass.connect(new GainNode(ctx, { gain: 0.5 })).connect(this.mix);
+    // 거듭 들어도 귀가 따갑지 않게 차체 소리보다 낮추고, 깨질 때마다 조금씩 다르게 울려요.
+    const glass = new AudioBufferSourceNode(ctx, { buffer: this.glass, playbackRate: 0.94 + Math.random() * 0.12 });
+    glass.connect(new GainNode(ctx, { gain: 0.35 * shatter })).connect(into);
     glass.start(now + 0.015);
   }
 
@@ -392,7 +409,7 @@ export class Sound {
 
   /** 와이퍼가 stroke초 동안 쓸고 갔다가 되돌아와요. 고무가 젖은 유리를 스치고, 끝에서 날이 뒤집히며 "톡" 해요. */
   wipe(stroke: number): void {
-    const { ctx } = this, now = ctx.currentTime;
+    const { ctx } = this, now = ctx.currentTime, tap = this.leave(this.mix);
     const rub = new AudioBufferSourceNode(ctx, { buffer: this.noise }), tone = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 620, Q: 0.9 }), gain = new GainNode(ctx, { gain: 0 }), side = new StereoPannerNode(ctx, { pan: -DOOR });
     side.pan.setValueAtTime(-DOOR, now);
     side.pan.linearRampToValueAtTime(DOOR, now + stroke);
@@ -405,15 +422,15 @@ export class Sound {
       gain.gain.linearRampToValueAtTime(size * 0.8, from + stroke * 0.8);
       gain.gain.linearRampToValueAtTime(0, from + stroke);
     }
-    rub.connect(tone).connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 1500 })).connect(gain).connect(side).connect(this.road);
+    rub.connect(tone).connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 1500 })).connect(gain).connect(side).connect(this.leave(this.road));
     rub.start(now, Math.random(), stroke * 2);
-    this.pop(now + stroke, this.levels.road, [[340, 2, 0.42, 0.05], [1200, 2, 0.12, 0.02]], DOOR);
-    this.pop(now + stroke * 2, this.levels.road, [[230, 2, 0.5, 0.07]], -DOOR);
+    this.pop(now + stroke, this.levels.road, [[340, 2, 0.42, 0.05], [1200, 2, 0.12, 0.02]], DOOR, tap);
+    this.pop(now + stroke * 2, this.levels.road, [[230, 2, 0.5, 0.07]], -DOOR, tap);
   }
 
   /** 플라스틱 봉이 범퍼에 눌리는 짧은 "툭" */
-  private knock(speed: number, pan: number): void {
-    this.pop(this.ctx.currentTime, clamp(speed / 20, 0.3, 1), [[190, 2.5, 2.2, 0.11], [760, 3, 1.6, 0.05]], pan);
+  private knock(speed: number, pan: number, into: AudioNode): void {
+    this.pop(this.ctx.currentTime, clamp(speed / 20, 0.3, 1), [[190, 2.5, 2.2, 0.11], [760, 3, 1.6, 0.05]], pan, into);
   }
 
   /** 시동 모터를 켜거나, 돌고 있으면 꺼요. */

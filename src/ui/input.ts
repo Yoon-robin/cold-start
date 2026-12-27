@@ -148,7 +148,8 @@ export class Input {
     const pad = findPad();
     if (!pad) return controls;
     const x = pad.axes[0];
-    if (Math.abs(x) > 0.08) controls.steer = clamp(Math.sign(x) * ((Math.abs(x) - 0.08) / 0.92) ** 1.4, -1, 1);
+    // 오래된 패드는 놓아도 스틱이 한쪽으로 쏠려 있어서, 키나 화면으로 꺾는 동안에는 보지 않아요.
+    if (!controls.steer && Math.abs(x) > 0.08) controls.steer = clamp(Math.sign(x) * ((Math.abs(x) - 0.08) / 0.92) ** 1.4, -1, 1);
     controls.throttle = Math.max(controls.throttle, pad.buttons[7].value);
     controls.brake = Math.max(controls.brake, pad.buttons[6].value);
     return controls;

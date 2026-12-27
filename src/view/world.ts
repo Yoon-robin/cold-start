@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
 import { gazeAlong, turnHead, type Drive, type Impact } from '../sim/drive.ts';
 import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
+import type { Note } from '../sim/road.ts';
 import type { Tape } from '../sim/tape.ts';
 import { Burst } from './burst.ts';
 import type { Neighbour } from '../audio/other.ts';
@@ -27,6 +28,7 @@ import { Stormfront } from './stormfront.ts';
 import { Terrain } from './terrain.ts';
 import { paintBeam } from './textures.ts';
 import { Trees } from './trees.ts';
+import { CURB } from './tunnel.ts';
 import { Wreck } from './wreck.ts';
 
 type View = 'cabin' | 'hood';
@@ -52,18 +54,20 @@ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replac
   'getDistanceAttenuation( spotLight.distance > 100. ? length( vec2( lightDistance, 18. ) ) : lightDistance, spotLight.distance');
 
 const PRESET = {
-  low: { trees: 105, land: 125, ahead: 200, shadow: 1024, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3 },
-  high: { trees: 165, land: 190, ahead: 300, shadow: 2048, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2 },
+  low: { trees: 105, land: 125, ahead: 200, shadow: 1024, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3, taps: 24 },
+  high: { trees: 165, land: 190, ahead: 300, shadow: 2048, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2, taps: 48 },
 } as const;
 
 /** 주행 상태를 읽어 화면을 그려요. 주행을 바꾸지는 않아요. */
 export class World {
-  view: View = 'cabin';
   shake = 1;
   /** 세로 시야(도). 빠르면 여기서 조금 더 넓어져요. */
   sight = 58;
   /** 밖에서 본 차를 담을 자리. 메뉴나 결과 창이 가리지 않는 곳이에요. */
   room: Room = { x: 0, y: 0, w: 1, h: 1 };
+  /** 다시 보는 장면에서 부딪힐 때마다 불러요. 되풀이할 때는 처음 한 번만이에요. */
+  onReplayHit: ((impact: Impact) => void) | null = null;
+  private seat: View = 'cabin';
   private readonly renderer: THREE.WebGLRenderer;
   private readonly preset: (typeof PRESET)[Quality];
   readonly scene = new THREE.Scene();
@@ -116,7 +120,7 @@ export class World {
   private buried = 0;
   private readonly sharpness = new Sharpness();
   /** 길가에서 다시 보여 주는 중인 테이프와 지금 자리(초). 달리는 동안에는 null */
-  private replay: { readonly tape: Tape; readonly shots: readonly Shot[]; at: number; shot: number } | null = null;
+  private replay: { readonly tape: Tape; readonly shots: readonly Shot[]; at: number; shot: number; isAgain: boolean } | null = null;
   /** 찍고 있는 기념사진 */
   private portrait: Portrait | null = null;
   /** 메뉴에서 밖에 서 있거나, 차에 타는 중. 자리에 앉으면 null */
@@ -175,6 +179,7 @@ export class World {
     this.trees = new Trees(this.preset.trees);
     this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.flares.group, this.wreck.group, this.sky.mesh);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples);
+    this.post.taps = this.preset.taps;
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
     this.body.add(this.rearCamera);
@@ -195,6 +200,13 @@ export class World {
     // 메뉴는 차 밖을 비춰서, 운전석은 타는 순간에 처음 보여요. 금 간 유리도 여기에 있어요.
     this.renderer.compile(this.cabin.group, this.camera, this.scene);
     this.renderer.setRenderTarget(null);
+  }
+
+  get view(): View { return this.seat; }
+  set view(view: View) {
+    // 멈춘 화면은 한 장만 다시 그려서, 눈이 옮겨 간 것이 번진 채로 남아요.
+    if (view !== this.seat) this.post.isCut = true;
+    this.seat = view;
   }
 
   /** 새 주행을 보여 줘요. 길이 바뀌었을 때만 풍경을 비우고 다시 채워요. trace는 함께 달릴 차의 자취이고, isGuide면 그 차가 앞에서 길을 보여 줘요. farthest(m)에는 지난번에 묻힌 내 차가 서 있어요. crew는 같은 방에서 함께 달리는 친구들이에요. */
@@ -248,7 +260,7 @@ export class World {
   /** 카메라가 있는 자리에서 듣는 귀 */
   get ear(): Ear {
     if (!this.replay) return this.isOutside ? 'parked' : 'seat';
-    const { car } = this.drive, { position } = this.camera, x = position.x - car.x, z = position.z - car.z, far = Math.hypot(x, z), s = Math.sin(car.psi), c = Math.cos(car.psi);
+    const { car } = this.drive, position = this.replay.shots[this.replay.shot], x = position.x - car.x, z = position.z - car.z, far = Math.hypot(x, z), s = Math.sin(car.psi), c = Math.cos(car.psi);
     return { far, closing: ((car.vx * s + car.vy * c) * x + (car.vy * s - car.vx * c) * z) / Math.max(far, 1) };
   }
   /** 들릴 만큼 가까이 있는 친구의 차 */
@@ -261,7 +273,7 @@ export class World {
 
   /** 테이프를 길가에서 본 모습으로 되풀이해 보여 줘요. 새 주행을 show하면 끝나요. */
   play(tape: Tape): void {
-    this.replay = { tape, shots: planShots(tape), at: 0, shot: 0 };
+    this.replay = { tape, shots: planShots(tape), at: 0, shot: 0, isAgain: false };
     this.isOutside = true;
     this.rewind();
   }
@@ -320,10 +332,10 @@ export class World {
   private wind(dt: number): void {
     const replay = this.replay!, from = replay.at;
     replay.at += dt;
-    if (replay.at > Math.max(replay.tape.length, SHORTEST)) { this.fade = 0; return this.rewind(); }
+    if (replay.at > Math.max(replay.tape.length, SHORTEST)) { this.fade = 0; replay.isAgain = true; return this.rewind(); }
     this.drive = replay.tape.at(replay.at);
-    for (const impact of replay.tape.impactsIn(from, replay.at)) this.strike(impact);
     if (replay.at > replay.shots[replay.shot].until && replay.shot + 1 < replay.shots.length) { replay.shot++; this.post.isCut = true; }
+    for (const impact of replay.tape.impactsIn(from, replay.at)) { this.strike(impact); if (!replay.isAgain) this.onReplayHit?.(impact); }
   }
 
   set hasWipers(isOn: boolean) { this.cabin.hasWipers = isOn; }
@@ -441,7 +453,7 @@ export class World {
     this.burst.update(dt, velocity);
     this.spray.update(dt, velocity);
     this.snowfall.update(dt, eye, carInverse, velocity,
-      this.lamps, this.fog.density, tunnel, storm,
+      this.lamps, this.fog.density, this.findDoor(), storm,
       new THREE.Vector3(s, 0, -c).multiplyScalar(this.drive.gust * 34));
 
     const light = new THREE.Color(0.006, 0.0075, 0.0095);
@@ -456,6 +468,7 @@ export class World {
     this.tint.lerp(tint.multiplyScalar(1 / (0.3 * tint.r + 0.59 * tint.g + 0.11 * tint.b)), ease);
     this.lit += (lit - this.lit) * ease;
     this.post.gain = this.replay ? lerp(OPEN, 1, Math.max(this.lit, storm, drive.chase)) : 1;
+    this.own.driver.visible = !this.stand && !this.portrait;
     if (this.isOutside) this.own.update(drive, beam, this.lit, this.tint, dt);
     if (!this.replay) {
       this.cabin.isInside = this.view === 'cabin';
@@ -467,7 +480,7 @@ export class World {
 
     this.scene.updateMatrixWorld();
     this.renderer.shadowMap.needsUpdate = true;
-    if (!this.isOutside && this.view === 'cabin' && this.frame % this.preset.mirrorEvery === 0) this.renderRear();
+    if (!this.isOutside && this.view === 'cabin' && (this.post.isCut || this.frame % this.preset.mirrorEvery === 0)) this.renderRear();
     this.post.render(dt, this.fade * (this.stand?.light ?? 1), this.isOutside ? [this.own.group] : this.rival.group.visible ? [this.rival.group, ...this.friends.sharp] : this.friends.sharp, this.findIce(), !this.isOutside && this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
   }
 
@@ -567,18 +580,35 @@ export class World {
     }
   }
 
+  private findTunnel(): Note | undefined {
+    const { road, spot: { s } } = this.drive;
+    return road.notes.find((n) => n.kind === 'tunnel' && n.end > s - 60 && n.s < s + 60);
+  }
+
   private tunnelDepth(): number {
-    const s = this.drive.spot.s;
-    for (const n of this.drive.road.notes) if (n.kind === 'tunnel' && n.end > s - 40 && n.s < s + 40) return Math.min(s - n.s, n.end - s);
-    return -40;
+    const { s } = this.drive.spot, tunnel = this.findTunnel();
+    return tunnel ? Math.min(s - tunnel.s, tunnel.end - s) : -60;
+  }
+
+  /** 가까운 터널의 두 문 가운데 더 가까운 쪽(snowfall.ts의 door) */
+  private findDoor(): THREE.Vector3 {
+    const { road, spot: { s } } = this.drive, tunnel = this.findTunnel();
+    if (!tunnel) return new THREE.Vector3(0, 0, 1);
+    const isEntry = s - tunnel.s < tunnel.end - s, { x, z, psi } = road.at(isEntry ? tunnel.s : tunnel.end), side = isEntry ? 1 : -1;
+    const dx = Math.sin(psi) * side, dz = -Math.cos(psi) * side;
+    return new THREE.Vector3(dx, dz, x * dx + z * dz);
   }
 
   private moveBody(dt: number, speed: number): void {
     const { car } = this.drive;
     const b = this.suspension;
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
-    const h = (f: number, r: number) => this.drive.height(car.x + s * f + c * r, car.z - c * f + s * r);
-    const fl = h(CAR.front, -0.7), fr = h(CAR.front, 0.7), rl = h(-CAR.rear, -0.7), rr = h(-CAR.rear, 0.7);
+    const h = (f: number, r: number) => {
+      const { road, spot } = this.drive, x = car.x + s * f + c * r, z = car.z - c * f + s * r, at = road.locate(x, z, spot.index), y = road.height(x, z, at), p = road.at(at.s);
+      // 달리는 셈에는 터널의 연석이 없어서, 보이는 차만 올려 세워요. 안 그러면 바퀴가 묻혀요.
+      return p.tunnel > 0.5 ? Math.max(y, lerp(y, p.y + CURB.top, clamp((Math.abs(at.lat) - CURB.from) / (CURB.to - CURB.from), 0, 1))) : y;
+    };
+    const fl = h(CAR.front, -0.78), fr = h(CAR.front, 0.78), rl = h(-CAR.rear, -0.78), rr = h(-CAR.rear, 0.78);
     const rough = this.shake * (clamp(speed / 26, 0, 1) * (0.35 + 1.5 * smoothstep(3.6, 5.2, Math.abs(this.drive.spot.lat)) + this.drive.gust * 1.4 + this.drive.scrape.force * 1.6) + Number(this.drive.isCranking) * 0.7);
     const bump = (seed: number) => noise1(this.now * 9 + speed * 0.01, seed) * rough;
     // 눈길의 잔 요철은 달린 거리를 따라와요. 그래서 빠를수록 잦아져요.
@@ -589,7 +619,7 @@ export class World {
     const target = {
       y: (fl + fr + rl + rr) / 4 + bump(1) * 0.012,
       pitch: Math.atan(rise) + clamp(car.ax, -8, 5) * 0.0042 + bump(2) * 0.004,
-      roll: Math.atan2(fr + rr - fl - rl, 2.8) + clamp(car.ay, -8, 8) * 0.0075 + bump(3) * 0.007,
+      roll: Math.atan2(fr + rr - fl - rl, 3.12) + clamp(car.ay, -8, 8) * 0.0075 + bump(3) * 0.007,
     };
     settle(b, target, rise, car.vx, dt);
     this.body.position.set(car.x, b.y + grit(1.7, 21) * 0.0021 + grit(5.3, 22) * 0.0035, car.z);

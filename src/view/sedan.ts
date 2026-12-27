@@ -302,6 +302,22 @@ function buildInterior() {
   return parts;
 }
 
+/** 운전석에 앉은 사람. 창 너머로 어둡게 비치기만 해서 머리와 몸, 핸들을 쥔 팔이면 돼요. */
+export function buildDriver(): THREE.BufferGeometry {
+  const coat = 0x15191f, x = -.347;
+  const lump = (w: number, h: number, l: number, y: number, z: number, hue: Hue) => tint(new THREE.SphereGeometry(1, 14, 10).scale(w, h, l).translate(x, y, z), hue);
+  const arm = (side: number, from: Point, to: Point) => {
+    const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to), turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    return tint(new THREE.CylinderGeometry(.034, .05, a.distanceTo(b), 7).applyQuaternion(turn).translate(x + side * (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), coat);
+  };
+  return mergeGeometries([
+    // 얼굴은 앞쪽 아래, 나머지는 머리카락이에요.
+    lump(.077, .115, .097, 1.17, -.075, (_x, y, z) => mix(0x0c0b0b, 0x59402f, smoothstep(-.09, -.12, z) * smoothstep(1.24, 1.2, y))),
+    lump(.05, .08, .055, 1.06, -.05, 0x3a2a20), lump(.205, .1, .115, .985, -.02, coat), lump(.17, .24, .12, .83, 0, coat),
+    ...[-1, 1].flatMap((side) => [arm(side, [.175, .98, -.03], [.205, .87, -.21]), arm(side, [.205, .87, -.21], [.15, .985, -.39])]),
+  ]);
+}
+
 function buildDoors(side: number): THREE.BufferGeometry[] {
   const parts: THREE.BufferGeometry[] = [];
   const strip = (from: number, to: number, y: number, h: number, lift: number, hue: Hue) =>

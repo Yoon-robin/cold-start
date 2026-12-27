@@ -46,8 +46,9 @@ export class Cabin {
   private readonly hood: { mesh: THREE.Mesh; whole: THREE.BufferGeometry }[];
   private readonly screens = displays();
   private minute = -1;
-  /** 끄면 앞유리에 눈이 쌓여요. */
-  hasWipers = true;
+  private isWiping = true;
+  /** 막 켜서 바로 쓸 차례인지 */
+  private isDue = false;
   /** 와이퍼가 쓸기 시작할 때마다 불러요. stroke는 한 번 가는 데 걸리는 시간(초)이고, 바로 되돌아와요. */
   onWipe: ((stroke: number) => void) | null = null;
   private cycle = 0;
@@ -109,8 +110,17 @@ export class Cabin {
   settle(gear: number): void {
     Object.assign(this.shift, { gear, reach: 0, since: Infinity });
     this.spin.rotation.z = 0;
-    this.cycle = 0;
+    // 막 한 번 쓸고 멈춘 때예요. 처음부터 두면 꺼 둔 와이퍼도 한 번 움직여요.
+    this.cycle = 2 * STROKE;
+    this.isDue = false;
     this.turnLever(1);
+  }
+
+  /** 끄면 앞유리에 눈이 쌓여요. 다시 켜면 곧바로 한 번 쓸어요. */
+  get hasWipers(): boolean { return this.isWiping; }
+  set hasWipers(isOn: boolean) {
+    if (isOn && !this.isWiping) this.isDue = this.cycle >= 2 * STROKE;
+    this.isWiping = isOn;
   }
 
   /** 앞뒤와 옆으로 놓인 1~5단과 후진의 자리로 기어봉을 k만큼 옮겨요. */
@@ -149,10 +159,9 @@ export class Cabin {
     }
     this.charm.rotation.set(-s.z, 0, s.x);
     this.cycle += dt;
-    if (this.hasWipers && this.cycle >= CYCLE) { this.cycle %= CYCLE; this.onWipe?.(STROKE); }
+    if (this.isWiping && (this.isDue || this.cycle >= CYCLE)) { this.glass.uniforms.uPeriod.value = this.cycle; this.cycle = 0; this.isDue = false; this.onWipe?.(STROKE); }
     for (const blade of this.wipers) blade.rotation.z = wiperAngle(this.cycle);
     this.cracks.update(dt);
-    this.glass.uniforms.uTime.value = state.now;
     this.glass.uniforms.uCycle.value = this.cycle;
     this.glass.uniforms.uWet.value = state.wetness;
     // 터널에 들어가도 맺힌 방울은 천천히 말라요.

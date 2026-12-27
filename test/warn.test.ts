@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Controls } from '../src/sim/car.ts';
 import { Course, Drive } from '../src/sim/drive.ts';
-import { findNext, isTooFast } from '../src/sim/notes.ts';
+import { findFast, findNext } from '../src/sim/notes.ts';
 
 /** 늘 끝까지 밟다가 표지판이 빨개질 때만 브레이크를 밟는 초보. 키보드로, 0.25초 늦게 반응해요. usesBrake가 false면 가속만 떼요. */
 function driveByWarning(seed: number, usesBrake = true): Drive {
@@ -13,8 +13,7 @@ function driveByWarning(seed: number, usesBrake = true): Drive {
     const ahead = road.at(spot.s + 6 + speed * 0.7);
     const want = Math.atan2(ahead.x - car.x, car.z - ahead.z) - car.psi;
     const aim = Math.atan2(Math.sin(want), Math.cos(want)) - car.r * 0.25;
-    const [note] = findNext(road, spot.s, 1);
-    const brake = Number(isTooFast(note, note.s - spot.s, speed));
+    const brake = Number(findFast(findNext(road, spot.s, 2, drive.end), spot.s, speed) !== undefined);
     late.push({ steer: Math.abs(aim) < 0.05 ? 0 : Math.sign(aim), throttle: 1 - brake, brake: usesBrake ? brake : 0 });
     drive.step(late.length > 15 ? late.shift()! : { steer: 0, throttle: 1, brake: 0 }, 1 / 60);
   }

@@ -120,7 +120,7 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 .note .word { display: block; font-size: 1.375rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
 .note .gap { font-size: 1.0625rem; font-weight: 800; } .note .pace { font-size: 1.0625rem; margin-left: .75rem; color: var(--dim); }
 .note.small { position: absolute; left: calc(100% + .875rem); top: 0; opacity: .8; padding: .25rem .875rem .25rem .5625rem; gap: .375rem; }
-.note.small svg { width: 1.75rem; height: 1.75rem; stroke-width: 8; } .note.small .word { font-size: 1rem; }
+.note.small svg { width: 1.75rem; height: 1.75rem; stroke-width: 8; } .note.small .word { font-size: 1rem; } .note.small .pace { font-size: 1rem; margin: 0 .25rem; } .note .pace:empty { display: none; } .note.small.fast { opacity: 1; }
 .note[data-kind=ice]:not(.small) { --face: var(--ice); color: var(--night); } .note[data-kind=ice]:not(.small) .pace { color: var(--slate); }
 /* 빨강은 여기서만 뜻이 있어요: 지금 브레이크 */
 .note.fast { --face: var(--tail) !important; color: #fff; }
@@ -338,16 +338,18 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
 /* 낮은 화면에서는 길 그림이 차를 가로지르고 "설정"이 화면 밖으로 밀려요. */
 @media (max-height: 46em) and (orientation: portrait) {
   #menu { gap: .5rem; padding-bottom: max(.375rem, env(safe-area-inset-bottom)); }
-  .road { display: none; }
-  .way { padding-block: .1875rem; line-height: 1.2; }
+  .choose { position: relative; } .road { position: absolute; right: 0; bottom: 100%; margin: 0; } #map { display: none; }
+  .way { padding-block: .1875rem; line-height: 1.2; } #menu .keys { display: none; }
   #week::before { display: none; }
   .under { margin-top: .25rem; }
 }
+/* 길 그림이 빠진 작은 화면에서는 길 번호만 한 줄로 남겨요. */
+@media (max-height: 46em) and (orientation: portrait), (max-height: 35em) and (orientation: landscape) { #menu .route { padding: .375rem .5625rem .3125rem; } #menu .route :is(small, b) { display: inline; margin: 0 .25rem 0 0; font-size: .8125rem; } #menu .route b { margin: 0; } }
 @media (max-width: 22em) {
   #week { margin-inline: calc((100% - 308px) / 2); }
   .under { column-gap: .625rem; margin-right: -.75rem; }
 }
-@media (max-width: 24em) { .panel .row { column-gap: .5625rem; } }
+@media (max-width: 24em) { .panel .row { column-gap: .5625rem; } #resultMore div { gap: .5rem; } }
 @media (max-width: 47.5em) and (orientation: portrait) {
   /* 왼쪽에 두면 다음 코너가 지금 코너보다 먼저 읽혀요. 좁은 화면에서는 나란히 들어가지도 못해요. */
   .note.small { right: 0; top: calc(100% + .375rem); }
@@ -357,6 +359,8 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
   #rank span { min-width: 0; margin-left: 1.375rem; }
   .trip:has(#rank:not([hidden])) + .notes { margin-top: 1.75rem; }
   #count { top: 2vh; font-size: 17vh; }
+  /* 결과가 길어도 다시 보는 차가 위에 남고, 단추는 넘겨 보는 동안에도 아래에 있어요. */
+  #result { max-height: 82dvh; } #result .row { position: sticky; bottom: calc(-1 * var(--foot)); margin-bottom: calc(-1 * var(--foot)); padding: .75rem 0 var(--foot); background: linear-gradient(#0a101a00, #0a101a .75rem); }
   /* 핸들 바로 위에 속도를 놓으면 그 위로 안내 세 줄이 앞유리 아래에 들어가요. */
   .touch .speed { bottom: calc(var(--foot) + 5.625rem); }
   .touch #hint { bottom: calc(var(--foot) + 10rem); }
@@ -386,8 +390,8 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
   .way .to { font-size: 2rem; } .way { align-content: start; }
 }
 @media (max-height: 35em) and (orientation: landscape) {
-  #menu { gap: .375rem; padding-block: max(.75rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-bottom)); } h1, .title { font-size: min(21vh, 5.25rem); } #menu:has(#week:not([hidden])) h1 { font-size: min(18vh, 4.5rem); } .road { display: none; }
-  .choose { width: min(31rem, 100%); }
+  #menu { gap: .375rem; padding-block: max(.75rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-bottom)); } h1, .title { font-size: min(21vh, 5.25rem); } #menu:has(#week:not([hidden])) h1 { font-size: min(18vh, 4.5rem); }
+  .choose { position: relative; width: min(31rem, 100%); } .road { position: absolute; right: 0; bottom: .5rem; margin: 0; } #map { display: none; }
   .way { padding-block: .4375rem; } .way .to { font-size: 1.5rem; } .way .km { font-size: 1.25rem; } .keys { display: none; }
   #week { margin: 0; grid-template-columns: auto repeat(7, 1fr); align-items: center; }
   #week::before { grid-column: auto; margin-right: 1rem; }
@@ -401,8 +405,8 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
   dialog { width: min(56rem, 100vw); padding: .75rem 4rem .75rem var(--left); background: linear-gradient(90deg, #070d17f2, #070d17e6 calc(100% - 5rem), #070d1700); } #pauseRow { flex-direction: row; gap: .5rem; margin-block: .25rem 0 !important; } #pauseRow button { font-size: 1.3125rem; padding-right: 1.25rem; } dialog .row { margin-top: .5rem; } .tabs { margin-top: .375rem; } .tabs button { padding-block: .625rem .5625rem; }
   .pages section { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.75rem; align-content: start; } form > .pages > section > label { padding-block: .4375rem; } .pick { padding-block: .1875rem; } input[type=range] { width: 10rem; } #homeNote { grid-column: 1 / -1; }
   .panel { inset: 0 auto 0 0; width: min(39rem, 100vw); padding: .9375rem max(4rem, var(--right)) var(--foot) var(--left); background: linear-gradient(90deg, #070d17f0, #070d17d9 calc(100% - 6rem), #070d1700); } #resultMain { font-size: 3.125rem; margin-block: .5rem .625rem; } #resultMore div { padding-block: .3125rem .25rem; }
-  #result:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.75rem; align-content: safe center; align-items: center; }
-  #resultMore { border-top: 0; } #bends { margin-top: .5rem; } #bends figcaption { font-size: .8125rem; } #steps { margin-bottom: .5rem; } #steps i { height: calc(.375rem + .25rem * var(--rise, 0)); } #result .row { grid-column: 1 / -1; grid-template-columns: repeat(4, auto); column-gap: 1rem; } #result .go { grid-column: auto; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
+  #result:not([hidden]) { width: min(39rem, 80vw); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.75rem; align-content: safe center; align-items: center; }
+  #resultMore { border-top: 0; } #bends { margin-top: .5rem; } #bends figcaption { font-size: .8125rem; } #steps { margin-bottom: .5rem; } #steps i { height: calc(.375rem + .25rem * var(--rise, 0)); } #result .row { grid-column: 1 / -1; grid-template-columns: repeat(4, auto); column-gap: 1rem; } #result .go { grid-column: auto; } #carryOn span { display: block; } #carryOn span:first-child { display: none; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
 }
 /* 가장 작은 눕힌 화면에서는 안내 글이 두 엄지 단추 사이에 딱 들어가야 해요. */
 @media (max-width: 47.5em) and (min-aspect-ratio: 3/2) { .touch #hint { padding-inline: .5625rem; letter-spacing: -.03em; } }

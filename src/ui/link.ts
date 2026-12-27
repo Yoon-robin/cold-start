@@ -1,4 +1,5 @@
 import { isRoom } from '../net/protocol.ts';
+import { toHundredths } from '../sim/goal.ts';
 
 /** 주소 끝의 `#길` 또는 `#길-시간`. 시간은 보낸 사람의 "정상" 기록을 100분의 1초로 적은 거예요. 그 밖의 것은 담지 않아요. */
 interface Link { code: number; time?: number }
@@ -16,4 +17,4 @@ export function parseRoomLink(hash: string): string | null {
 }
 
 /** 시간은 화면에 보이는 숫자와 같게 버림해요. */
-export const buildLink = ({ code, time }: Link): string => `#${code}${time === undefined ? '' : `-${Math.floor(time * 100)}`}`;
+export const buildLink = ({ code, time }: Link): string => `#${code}${time === undefined ? '' : `-${toHundredths(time)}`}`;

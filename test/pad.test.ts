@@ -4,6 +4,7 @@ import type { Action, Input as InputType } from '../src/ui/input.ts';
 
 const names = new Set<string>();
 const effects: object[] = [];
+const listeners = new Map<string, (e: object) => void>();
 let resets = 0;
 const buildPad = () => ({
   connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
@@ -12,7 +13,8 @@ const buildPad = () => ({
 let pad = buildPad();
 const area = { addEventListener() {}, querySelectorAll: () => [] } as unknown as HTMLElement;
 Object.assign(globalThis, {
-  matchMedia: () => ({ matches: false }), addEventListener() {},
+  matchMedia: () => ({ matches: false }), HTMLInputElement: class {},
+  addEventListener: (type: string, listener: (e: object) => void) => { listeners.set(type, listener); },
   document: { addEventListener() {}, documentElement: { classList: { toggle: (name: string, isOn: boolean) => { if (isOn) names.add(name); else names.delete(name); }, contains: (name: string) => names.has(name) } } },
 });
 Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => [pad] }, configurable: true });
@@ -66,4 +68,13 @@ test('둘러보던 패드의 연결이 끊기면 다시 앞을 본다', () => {
   pad.connected = false;
   input.pollPad();
   assert.deepEqual({ ...input.glance }, { x: 0, y: 0 });
+});
+
+test('놓아도 쏠려 있는 스틱이 키로 꺾는 것을 덮지 않는다', () => {
+  push(0.15, 0);
+  assert.ok(input.read().steer > 0);
+  listeners.get('keydown')!({ code: 'ArrowLeft', preventDefault() {} });
+  assert.equal(input.read().steer, -1);
+  listeners.get('keyup')!({ code: 'ArrowLeft' });
+  assert.ok(input.read().steer > 0);
 });

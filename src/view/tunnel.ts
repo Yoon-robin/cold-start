@@ -5,6 +5,8 @@ import { font } from './roadPaint.ts';
 import { paint } from './textures.ts';
 
 const wall = TUNNEL_WALL;
+/** 벽 아래 연석: 길 가운데에서 from(m)부터 올라가 to부터 평평하고, 높이는 top(m)이에요. */
+export const CURB = { from: wall - 0.81, to: wall - 0.767, top: 0.142 } as const;
 const spring = 2.7, rise = 3.2, segments = 24;
 
 function arch(i: number, width = 0) {
@@ -36,7 +38,7 @@ function lining(parts: Parts, rows: Sample[]) {
     const q = rows[j - 1], prev = frame(q);
     for (const side of sides) {
       const x = (d: number) => side * (wall - d);
-      const curb = [[0.81, -0.12], [0.81, 0.097], [0.767, 0.142], [0, 0.142]];
+      const curb = [[wall - CURB.from, -0.12], [wall - CURB.from, 0.097], [wall - CURB.to, CURB.top], [0, CURB.top]];
       for (let i = 1; i < curb.length; i++) {
         const [a, b] = curb[i - 1], [c, d] = curb[i];
         concrete.quad(prev(x(a), b), f(x(a), b), f(x(c), d), prev(x(c), d), i === 2 ? 0xfffbdf : 0xb6aba1, q.s / 4, 0, (p.s - q.s) / 4, (d - b + a - c) / 4);

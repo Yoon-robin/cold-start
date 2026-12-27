@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive, SPLIT, SPRINT } from '../src/sim/drive.ts';
 import { buildGoals, buildMatch, buildSteps, chooseTarget, findGoal, gapOver, gapTo, GUIDE } from '../src/sim/goal.ts';
-import { findNext, isTooFast, paceOf, type Corner } from '../src/sim/notes.ts';
+import { findFast, findNext, paceOf, type Corner } from '../src/sim/notes.ts';
 import { findMark, findPull, isBraking, stayAhead, TRACE_STEP } from '../src/sim/trace.ts';
 import { isNewcomer, loadBest, saveReach, saveResult } from '../src/ui/store.ts';
 import { botInput } from './bot.ts';
@@ -77,8 +77,8 @@ test('길을 보여 주는 앞차는 권장 속도를 넘지 않고, 앞차만�
     }
     let odd = 0, all = 0;
     for (let t = 1; findMark(trace, t)!.s < SPRINT - 30; t += 0.05, all++) {
-      const { s } = findMark(trace, t)!, [note] = findNext(road, s, 1);
-      if (note && isTooFast(note, note.s - s, findPull(trace, t).speed) && !isBraking(trace, t)) odd++;
+      const { s } = findMark(trace, t)!;
+      if (findFast(findNext(road, s, 2, SPRINT), s, findPull(trace, t).speed) && !isBraking(trace, t)) odd++;
     }
     assert.ok(odd / all < 0.01, `${seed}: ${((odd / all) * 100).toFixed(1)}%`);
   }

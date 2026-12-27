@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { hasUnsavedRecords, loadBest, loadSettings, saveReach, saveResult, saveSettings, saveSlide, type Settings } from '../src/ui/store.ts';
+import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveResult, saveSettings, saveSlide, type Settings } from '../src/ui/store.ts';
 
 const kept = new Map<string, string>();
 let isFull = false;
@@ -93,4 +93,16 @@ test('자취만 저장하지 못하면, 시간이 비슷해도 지난 기록의 
   // 새로 연 창
   const again = await import(`../src/ui/store.ts?${'again'}`) as typeof import('../src/ui/store.ts');
   assert.deepEqual([again.loadBest(1).sprint!.at(-1), again.loadBest(1).trace.length], [179.6, 0]);
+});
+
+test('망가진 기록은 버리고, 나머지 기록은 그대로 읽는다', () => {
+  // JSON의 1e999는 Infinity로 읽혀요.
+  kept.set('cold-start.records', '{"1":{"sprint":[30,60,90,120,150,1e999],"endless":1e999,"reach":1e300,"slide":-3},"2":{"sprint":null,"endless":4200,"reach":900,"slide":51}}');
+  const { sprint, endless, reach, slide } = loadBest(1);
+  assert.deepEqual([sprint, endless, reach, slide], [null, 0, 0, 0]);
+  assert.deepEqual([loadBest(2).endless, loadBest(2).reach, loadBest(2).slide], [4200, 900, 51]);
+  assert.equal(isNewcomer(), false);
+  // 버린 기록 때문에 처음 온 사람의 안내까지 사라지지 않아요.
+  kept.set('cold-start.records', '{"1":{"endless":1e12}}');
+  assert.equal(isNewcomer(), true);
 });

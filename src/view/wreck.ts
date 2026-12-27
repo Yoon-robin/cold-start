@@ -26,6 +26,8 @@ function mound(x: number, y: number, z: number, w: number, h: number, l: number)
 export class Wreck {
   readonly group = new THREE.Group();
   private s = 0;
+  /** 아직 거기까지 놓이지 않은 길 */
+  private road: Road | null = null;
   private readonly shell = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
   private readonly snow = new THREE.MeshLambertMaterial({ color: DRIFT, transparent: true });
   private readonly lamp = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true });
@@ -45,8 +47,14 @@ export class Wreck {
   /** distance(m)는 지난번에 간 거리. 0이면 아무것도 세우지 않아요. */
   place(road: Road, distance: number): void {
     this.s = distance;
-    if (!distance) return;
-    const { s, lat } = findRest(road, distance), p = road.at(s);
+    this.road = distance ? road : null;
+    this.group.visible = false;
+  }
+
+  /** 길이 그 자리까지 놓인 뒤에 세워요. 출발하기 전에 먼 길을 한꺼번에 놓으면 오래 멈춰요. */
+  private settle(road: Road): void {
+    const { s, lat } = findRest(road, this.s), p = road.at(s);
+    this.road = null;
     this.s = s;
     const x = p.x + Math.cos(p.psi) * lat, z = p.z + Math.sin(p.psi) * lat;
     const y = (ahead: number) => road.height(x + Math.sin(p.psi) * ahead, z - Math.cos(p.psi) * ahead, { s: s + ahead, lat, index: 0 });
@@ -58,6 +66,8 @@ export class Wreck {
 
   /** 비상등이 내는 빛. 흔들림을 끈 사람에게는 깜박이지 않아요. */
   update(now: number, eye: THREE.Vector3, s: number, shake: number): Lamp[] {
+    if (this.road && this.road.end > this.s + 20) this.settle(this.road);
+    if (this.road) return [];
     const gap = this.group.position.distanceTo(eye), shown = smoothstep(2.5, 5, gap);
     this.group.visible = this.s > 0 && Math.abs(this.s - s) < 260 && shown > 0;
     if (!this.group.visible) return [];

@@ -22,6 +22,9 @@ export const INSETS = { wide: { top: 0, left: 59, right: 59, bottom: 21 } };
 export async function visit({ size = 'pc', code = 1234, quality, url = process.env.URL ?? 'http://localhost:5183' }, work) {
   const profile = mkdtempSync(join(tmpdir(), 'cold-start-'));
   const child = spawn(BRAVE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--mute-audio', '--use-angle=d3d11', '--window-size=1920,1167', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // 함께 연 다른 화면이 틀려서 도구가 먼저 끝나도 브라우저가 남지 않게 해요.
+  const close = () => child.kill();
+  process.once('exit', close);
   try {
     const port = await new Promise((done, fail) => {
       let text = '';
@@ -89,6 +92,7 @@ export async function visit({ size = 'pc', code = 1234, quality, url = process.e
     return value;
   } finally {
     const gone = new Promise((done) => child.once('exit', done));
+    process.off('exit', close);
     child.kill();
     await Promise.race([gone, sleep(3000)]);
     await sleep(300);

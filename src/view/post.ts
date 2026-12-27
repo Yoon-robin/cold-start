@@ -30,12 +30,12 @@ const Rush = {
         if (max(at.x, max(at.y, at.z)) < 1.) { was = uHullBack[i] * seen; break; }
       }
       vec2 flow = (vUv - (was.xy / was.w * .5 + .5)) * uOpen;
-      flow *= min(1., .12 / max(length(flow), 1e-5));
+      flow *= min(1., (uMost > 12. ? min(.12, uMost * 4. / float(max(textureSize(tDiffuse, 0).x, textureSize(tDiffuse, 0).y))) : .12) / max(length(flow), 1e-5));
       vec4 sum = vec4(own.rgb, 1.) * .001;
       // 표본 사이가 줄무늬로 보이지 않게 점마다 조금씩 어긋나게 찍어요. 장마다 자리를 바꿔야 눈송이가 점선이나 바둑판으로 굳지 않아요.
       float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy + uTurn, vec2(.06711056, .00583715)))) - .5;
       // 길게 번질수록 여러 번 찍어요. 성기면 눈에 반짝이는 알갱이가 점선으로 끊겨 보여요.
-      int taps = int(clamp(length(flow * vec2(textureSize(tDiffuse, 0))) / 9., 2., uMost));
+      int taps = int(clamp(length(flow * vec2(textureSize(tDiffuse, 0))) / (uMost > 12. ? 4. : 9.), 2., uMost));
       for (int i = -taps; i <= taps; i++) {
         vec4 s = texture2D(tDiffuse, vUv + flow * (float(i) + shift) / float(2 * taps + 1));
         sum += vec4(s.rgb, 1.) * smoothstep(.4, .9, s.a);
@@ -150,6 +150,8 @@ export class Post {
   private isFirst = true;
   /** 시점이 막 건너뛰었는지. 지난 프레임과 이어지지 않으니 흐름을 넣지 않아요. */
   isCut = true;
+  /** 길가의 카메라에서 한쪽으로 가장 많이 찍는 수. 번짐은 표본이 2점마다 놓일 만큼까지만 길어져요. */
+  taps = 24;
   private shutter: (typeof SHUTTER)[keyof typeof SHUTTER] = SHUTTER.seat;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number) {
@@ -223,7 +225,7 @@ export class Post {
     this.rush.uniforms.uOpen.value = this.isCut ? 0 : move / Math.max(dt, 0.004);
     this.rush.uniforms.uTurn.value = (this.rush.uniforms.uTurn.value + 5.588) % 357.7;
     // 길가의 카메라는 배경을 길게 흘려요. 화면에 차가 한 대뿐이라 더 촘촘히 찍을 여유가 있어요.
-    this.rush.uniforms.uMost.value = this.shutter === SHUTTER.roadside ? 24 : 12;
+    this.rush.uniforms.uMost.value = this.shutter === SHUTTER.roadside ? this.taps : 12;
     this.isCut = false;
     this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 10;
     this.grade.uniforms.uFade.value = fade;

@@ -63,8 +63,10 @@ export function buildMatch(road: Road, time: number): Goal | null {
   return { ...buildGoal(road, findSpeeds(bends, fast)), time };
 }
 
+/** 화면에 보이는 1/100초의 수. 150.14 × 100은 15013.999…라서, 그냥 버림하면 링크를 오갈 때마다 0.01초씩 빨라져요. */
+export const toHundredths = (seconds: number) => Math.floor(seconds * 100 + 1e-6);
 /** 화면에 보이는 1/100초까지만 견줘요. 2:38.00으로 보이는데 2:38을 못 넘었다고 하지 않게요. */
-export const gapTo = (goal: Goal, time: number) => Math.floor(time * 100) / 100 - goal.time;
+export const gapTo = (goal: Goal, time: number) => toHundredths(time) / 100 - goal.time;
 
 /** 마지막으로 지난 구간까지 target보다 몇 초 늦은지. 정상에서는 결과 창과 같은 셈을 써서, 깬 목표보다 늦었다고 하지 않아요. */
 export function gapOver(target: Target, splits: readonly number[]): number {

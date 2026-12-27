@@ -920,3 +920,29 @@ test('길이 아무리 길어져도 z로 찾은 자리는 처음부터 훑어 �
     }
   }
 });
+
+test('화면이 느리든 빠르든 같은 곳을 같은 시간에 지난 기록이 된다', () => {
+  const times = [20, 30, 60, 120].map((fps) => {
+    const drive = placeAt(new Course(1234), SPLIT - 6, 0, 22, 'sprint');
+    for (let i = 0; i < fps && !drive.splits.length; i++) drive.step({ steer: 0, throttle: 1, brake: 0 }, 1 / fps);
+    return drive.splits[0]?.toFixed(4);
+  });
+  assert.ok(Number(times[0]) > 0.2, String(times));
+  assert.equal(new Set(times).size, 1, times.join(' '));
+});
+
+test('결승선은 넘은 순간으로 재서, 걸음의 길이가 다른 90 Hz 화면에서도 기록이 같다', () => {
+  // 1/240초의 걸음이 끝난 때로 재면 30 Hz와 90 Hz가 0.0005초까지 벌어져서, 그 사이에 걸린 기록이 0.01초 갈려요.
+  const times = [30, 60, 90, 144].map((fps) => {
+    const drive = placeAt(new Course(1234), SPRINT - 6, 0, 22, 'sprint');
+    for (let i = 0; i < fps && !drive.outcome; i++) drive.step({ steer: 0, throttle: 1, brake: 0 }, 1 / fps);
+    assert.equal(drive.outcome?.kind, 'finish');
+    return drive.time;
+  });
+  assert.ok(Math.max(...times) - Math.min(...times) < 0.0001, times.join(' '));
+  // 선 바로 앞까지 갔다가 물러난 뒤에 넘어도, 멀리 갔던 자리가 아니라 방금 있던 자리에서부터 재요.
+  const dt = 1 / 240, drive = placeAt(new Course(1234), SPRINT - 0.04, 0, 20, 'sprint'), from = drive.spot.s;
+  drive.distance = SPRINT - 0.001;
+  drive.step({ steer: 0, throttle: 1, brake: 0 }, dt);
+  assert.ok(Math.abs(drive.time - (dt * (SPRINT - from)) / (drive.spot.s - from)) < 1e-9, `${drive.time}`);
+});

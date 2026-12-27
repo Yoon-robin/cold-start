@@ -80,11 +80,13 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Settings): void { save(SETTINGS, { ...settings }); }
 
+/** 저장된 글이 망가졌어도 화면과 셈이 견딜 수 있는 가장 큰 값(m, 초) */
+const MOST = 1e6;
 function parseScore(value: unknown): Score {
   if (!isObject(value)) return { sprint: null, endless: 0, reach: 0, slide: 0 };
   const { sprint, endless, reach, slide } = value;
-  const distance = (v: unknown) => (typeof v === 'number' && v > 0 ? v : 0);
-  const isValid = Array.isArray(sprint) && sprint.length === SPRINT / SPLIT && sprint.every((t) => typeof t === 'number' && t > 0);
+  const distance = (v: unknown) => (typeof v === 'number' && v > 0 && v < MOST ? v : 0);
+  const isValid = Array.isArray(sprint) && sprint.length === SPRINT / SPLIT && sprint.every((t) => distance(t) > 0);
   return { sprint: isValid ? (sprint as number[]) : null, endless: distance(endless), reach: distance(reach), slide: distance(slide) };
 }
 
@@ -111,7 +113,7 @@ function loadTrace(code: number, sprint: number): number[] {
 
 /** 정상에 가 본 적도, 무한 주행을 이만큼(m) 달려 본 적도 없으면 처음 온 사람이에요. 100 m에서 박은 기록 하나로 앞차와 안내가 사라지면 안 돼요. */
 const LEARNED = 1000;
-export const isNewcomer = () => ![...Object.values(read(RECORDS)), ...unsavedScores.values()].some((best) => isObject(best) && (best.sprint || Number(best.endless) >= LEARNED));
+export const isNewcomer = () => ![...Object.values(read(RECORDS)).map(parseScore), ...unsavedScores.values()].some((best) => best.sprint || best.endless >= LEARNED);
 
 /** 자취만 빼고 기록을 고쳐 저장해요. */
 function saveBest(code: number, { trace: _, ...best }: Best): void {

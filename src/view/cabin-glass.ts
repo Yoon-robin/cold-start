@@ -215,7 +215,7 @@ export function windscreen(parent: THREE.Group, light: THREE.Color) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.FrontSide,
     uniforms: {
-      uTime: { value: 0 }, uCycle: { value: 0 }, uWet: { value: 0.3 }, uLight: { value: light }, uFilm: { value: film() },
+      uCycle: { value: 0 }, uPeriod: { value: CYCLE }, uWet: { value: 0.3 }, uLight: { value: light }, uFilm: { value: film() },
       uSpan: { value: SPAN / 1000 }, uOffset: { value: OFFSET / 1000 },
       uPivot: { value: new THREE.Vector2(...PIVOTS.map(x => x * 0.001)) }, uPark: { value: PARK }, uArc: { value: ARC }, uRadius: { value: LENGTH / 1000 },
     },
@@ -227,7 +227,7 @@ export function windscreen(parent: THREE.Group, light: THREE.Color) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uCycle, uWet, uArc, uRadius, uPark, uSpan, uOffset;
+      uniform float uCycle, uPeriod, uWet, uArc, uRadius, uPark, uSpan, uOffset;
       uniform vec3 uLight;
       uniform vec2 uPivot;
       uniform sampler2D uFilm;
@@ -244,7 +244,7 @@ export function windscreen(parent: THREE.Group, light: THREE.Color) {
           float r = length(d), q = (atan(d.y, d.x) - uPark) / uArc;
           if (r < uRadius && r > .08 && q > 0. && q < 1.) {
             float up = q * ${STROKE.toFixed(3)}, down = (2. - q) * ${STROKE.toFixed(3)};
-            float since = uCycle > down ? uCycle - down : uCycle > up ? uCycle - up : uCycle + ${CYCLE.toFixed(3)} - down;
+            float since = uCycle > down ? uCycle - down : uCycle > up ? uCycle - up : uCycle + uPeriod - down;
             age = min(age, since);
           }
         }
@@ -254,7 +254,7 @@ export function windscreen(parent: THREE.Group, light: THREE.Color) {
         float age = dryFor(vPane), a = 0.;
         for (float k = 0.; k < 2.; k++) {
           vec2 g = vPane * (k == 0. ? 46. : 88.);
-          vec3 h = hash(floor(g) + k * 57. + floor(uTime / 15.));
+          vec3 h = hash(floor(g) + k * 57.);
           float isOn = step(h.z, uWet * age * .055);
           vec2 d = fract(g) - .25 - h.xy * .5;
           a += isOn * (1. - smoothstep(.05,.2,length(d * vec2(1., .8 + h.x * .5)))) * (.35 + h.y * .5);

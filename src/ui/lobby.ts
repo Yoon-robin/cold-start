@@ -2,7 +2,8 @@ import { Follower, toMark } from '../net/follow.ts';
 import { PAINTS } from '../net/paints.ts';
 import { findServer, Party, type Lost } from '../net/party.ts';
 import { BEAT, fromRow, toRow, type Member } from '../net/protocol.ts';
-import type { Drive } from '../sim/drive.ts';
+import { gridSpot, type Drive } from '../sim/drive.ts';
+import { toHundredths } from '../sim/goal.ts';
 import type { Crew, Friend } from '../view/friends.ts';
 import { formatTime, type Race as Standing } from './hud.ts';
 import { buildRoomLink } from './link.ts';
@@ -50,7 +51,8 @@ export class Lobby {
   private invited: string | null = null;
   /** 메뉴에서 고른 길. 새로 만드는 방은 이 길에서 시작해요. */
   private code = 0;
-  private isDone = false;
+  /** 이번 판에서 정상에 닿은 시간(초). 아직이면 null */
+  private arrivedAt: number | null = null;
   /** 지금 화면에 세워 둔 사람들 */
   private gathered = '';
   private sentAt = 0;
@@ -105,7 +107,7 @@ export class Lobby {
   }
 
   arrive(time: number): void {
-    this.isDone = true;
+    this.arrivedAt = time;
     this.party?.say({ kind: 'end', time });
   }
 
@@ -117,7 +119,8 @@ export class Lobby {
       return at ? [{ name: friend.name, ahead: times.get(friend.id) != null ? Infinity : at.s - drive.spot.s }] : [];
     });
     const before = spots.filter((spot) => spot.ahead > 0).sort((a, b) => a.ahead - b.ahead), next = before.find((spot) => spot.ahead < Infinity);
-    return { wait: Math.max(0, -clock), place: before.length + 1, count: (this.race?.friends.length ?? 0) + 1, next };
+    const count = this.party?.view?.members.filter((member) => member.isIn).length ?? 0;
+    return { wait: Math.max(0, -clock), place: before.length + 1, count: Math.max(count, before.length + 1), next };
   }
 
   private enter(): void {
@@ -137,11 +140,14 @@ export class Lobby {
     const { view } = party;
     if (!view) return;
     if (location.hash !== buildRoomLink(view.room)) history.replaceState(null, '', buildRoomLink(view.room));
-    for (const { id, follower } of this.race?.friends ?? []) if (!view.members.some((member) => member.id === id)) follower.lose();
+    for (const { id, follower } of this.race?.friends ?? []) if (!view.members.some((member) => member.id === id && member.isIn)) follower.lose();
     if (this.race && !view.isRacing) {
       this.race = null;
-      if (!this.isDone) this.hooks.onOver();
+      if (this.arrivedAt === null) this.hooks.onOver();
     }
+    // 끊긴 사이에 정상에 닿았으면 서버는 아직 몰라요.
+    const mine = view.members.find((member) => member.id === party.you);
+    if (this.race && this.arrivedAt !== null && mine?.isIn && mine.time === null) party.say({ kind: 'end', time: this.arrivedAt });
     if (!this.race) {
       this.hooks.onRoad(view.code);
       this.gather(view.members, party.you);
@@ -163,9 +169,14 @@ export class Lobby {
 
   private go(party: Party, wait: number, grid: readonly number[]): void {
     const names = new Map(party.view!.members.map((member) => [member.id, member.name]));
-    const friends = grid.filter((id) => id !== party.you).map((id) => ({ id, name: names.get(id) ?? '손님', follower: new Follower() }));
+    const friends = grid.flatMap((id, slot) => {
+      const follower = new Follower();
+      // 출발 전에는 아무도 자리를 알리지 않으니, 정해진 자리에 세워 둬요.
+      follower.hear({ t: -1, ...gridSpot(slot), turn: 0, along: 0, side: 0, brake: 0 }, 0);
+      return id === party.you ? [] : [{ id, name: names.get(id) ?? '손님', follower }];
+    });
     this.race = { goAt: performance.now() + wait * 1000, friends };
-    this.isDone = false;
+    this.arrivedAt = null;
     this.hooks.onGo(grid.indexOf(party.you), { friends, clock: () => this.clock });
   }
 
@@ -244,7 +255,7 @@ function buildRow({ id, name, time, isIn, isAway }: Member, place: number, first
   if (isAway) state.append(part('small', '', '연결 끊김'));
   else if (time !== null && first !== null) {
     // 화면에 나온 두 기록을 빼도 같은 차이가 나야 해요.
-    const gap = (Math.floor(time * 100) - Math.floor(first * 100)) / 100;
+    const gap = (toHundredths(time) - toHundredths(first)) / 100;
     state.append(part('small', '', place === 1 ? '우승' : `+${gap.toFixed(2)}`));
   }
   if (first !== null) row.append(part('b', 'place', time === null ? '' : String(place)));

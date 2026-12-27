@@ -49,7 +49,7 @@ export class Snowfall {
     uFront: { value: new THREE.Vector3() },
     uDrift: { value: new THREE.Vector3() },
     uFlow: { value: new THREE.Vector3() },
-    uCover: { value: 0 },
+    uDoor: { value: new THREE.Vector3(0, 0, 1) },
     uClose: { value: 1.4 },
   };
   private readonly geometry: THREE.InstancedBufferGeometry;
@@ -66,7 +66,7 @@ export class Snowfall {
       transparent: true, depthWrite: false, ...SHINE, side: THREE.DoubleSide, uniforms: this.uniforms,
       vertexShader: /* glsl */ `
         attribute vec4 seed;
-        uniform vec3 uEye, uFront, uBox, uDrift, uFlow; uniform float uTime, uCover, uClose;
+        uniform vec3 uEye, uFront, uBox, uDrift, uFlow; uniform vec3 uDoor; uniform float uTime, uClose;
         varying vec2 vShape; varying float vLong; varying vec3 vLight;
         ${SNOW_LIGHT}
         // 등 두 개의 하향등. 등에 가까운 눈이 훨씬 밝고, 등보다 높은 눈은 거의 빛을 못 받아요.
@@ -110,7 +110,7 @@ export class Snowfall {
           float near = length(p - uEye);
           vec3 rim = abs(p - middle) / box;
           float edge = (1. - smoothstep(.4, .5, max(rim.x, max(rim.y, rim.z))));
-          vLight *= smoothstep(uClose * .35, uClose, near) * (isNear ? edge : smoothstep(uBox.z * .5, uBox.z * .3, near)) * (1. - uCover);
+          vLight *= smoothstep(uClose * .35, uClose, near) * (isNear ? edge : smoothstep(uBox.z * .5, uBox.z * .3, near)) * (1. - smoothstep(0., 1.5, dot(p.xz, uDoor.xy) - uDoor.z));
           if (inside) gl_Position = vec4(2., 2., 2., 1.);
         }`,
       fragmentShader: /* glsl */ `
@@ -130,8 +130,8 @@ export class Snowfall {
   /** 이보다(m) 가까운 눈은 옅어져요. 멀리 당겨 찍는 렌즈에서는 코앞의 눈이 종잇조각처럼 커져요. */
   set close(distance: number) { this.uniforms.uClose.value = distance; }
 
-  /** velocity는 카메라의 빠르기. null이면 눈을 둥근 점으로 그려요. 고개를 돌리는 카메라는 화면 전체를 한 번 더 번지게 해서(post.ts), 줄로 그린 눈이 네모난 종잇조각이 돼요. */
-  update(dt: number, eye: THREE.Vector3, carInverse: THREE.Matrix4, velocity: THREE.Vector3 | null, lamps: THREE.PointLight[], fog: number, cover: number, storm: number, gust: THREE.Vector3): void {
+  /** door는 가까운 터널의 문. 문에서 안쪽을 보는 쪽(x, z)과, 그쪽으로 잰 문의 자리(m)예요. 그 너머에는 눈이 내리지 않아요. velocity는 카메라의 빠르기. null이면 눈을 둥근 점으로 그려요. 고개를 돌리는 카메라는 화면 전체를 한 번 더 번지게 해서(post.ts), 줄로 그린 눈이 네모난 종잇조각이 돼요. */
+  update(dt: number, eye: THREE.Vector3, carInverse: THREE.Matrix4, velocity: THREE.Vector3 | null, lamps: THREE.PointLight[], fog: number, door: THREE.Vector3, storm: number, gust: THREE.Vector3): void {
     const u = this.uniforms;
     const wind = new THREE.Vector3(1.4 + storm * 6, -1.7 - storm * 1.6, 0.8 + storm * 2).add(gust);
     u.uTime.value += dt;
@@ -146,7 +146,7 @@ export class Snowfall {
       u.uHaze.value[i] = l.intensity * fog;
       u.uTints.value[i].copy(l.color).multiplyScalar(l.intensity ? 1 : 0);
     });
-    u.uCover.value = cover;
+    u.uDoor.value.copy(door);
     u.uStorm.value = storm;
     this.geometry.instanceCount = Math.floor(this.most * (0.55 + storm * 0.45));
   }

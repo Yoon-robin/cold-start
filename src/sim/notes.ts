@@ -40,6 +40,9 @@ export function isTooFast(note: Note, gap: number, speed: number): boolean {
   return speed ** 2 > limitOf(note) + 2 * BRAKING * Math.max(0, gap - speed * 0.5);
 }
 
+/** 앞의 노트들 가운데 지금 브레이크를 밟아야 할 첫 굽이. 빙판에서는 못 줄이니 그 너머의 굽이까지 봐요. */
+export const findFast = (notes: readonly (Note | undefined)[], s: number, speed: number): Corner | undefined => notes.find((note): note is Corner => note !== undefined && isTooFast(note, note.s - s, speed));
+
 /** 굽이에 들어선 순간의 빠르기(m/s) */
 export interface Entry { corner: Corner; speed: number }
 
@@ -49,11 +52,14 @@ export const isCornerOf = ({ corner }: Entry, s: number): boolean => s >= corner
 /** 그 굽이에 너무 빨리 들어간 탓인지 */
 export const wasTooFast = (entry: Entry, s: number): boolean => entry.speed * 3.6 > paceOf(entry.corner) * 1.1 && isCornerOf(entry, s);
 
-/** 다음에 올 노트들. 이미 지난 것은 빼요. */
-export function findNext(road: Road, s: number, count: number): Note[] {
+const isPast = (note: Note, s: number) => (note.kind === 'corner' ? (note.s + note.end) / 2 : note.s) < s;
+
+/** 다음에 올 노트들. 이미 지난 것과, 달릴 길의 끝(end, m)을 넘어선 것은 빼요. */
+export function findNext(road: Road, s: number, count: number, end = Infinity): Note[] {
   const next: Note[] = [];
   for (const note of road.notes) {
-    if ((note.kind === 'corner' ? (note.s + note.end) / 2 : note.s) < s) continue;
+    if (note.s >= end) break;
+    if (isPast(note, s)) continue;
     next.push(note);
     if (next.length === count) break;
   }
@@ -76,16 +82,16 @@ export class Caller {
     return '눈보라 바로 뒤';
   }
 
-  next(road: Road, s: number, speed: number): string | null {
+  next(road: Road, s: number, speed: number, end = Infinity): string | null {
+    while (road.notes[this.index] && isPast(road.notes[this.index], s)) this.index++;
     const first = road.notes[this.index];
     const lead = Math.max(55, speed * 4.2);
-    if (!first || first.s - s > lead) return null;
+    if (!first || first.s >= end || first.s - s > lead) return null;
     this.index++;
-    if (first.end < s) return null;
     const gap = first.s - s;
     const words = [gap > 35 ? `${speakNumber(gap)}, ${speakNote(first)}` : speakNote(first)];
     const second = road.notes[this.index];
-    if (second && second.s - first.end < 24) {
+    if (second && second.s < end && second.s - first.end < 24) {
       words.push(`이어서 ${speakNote(second)}`);
       this.index++;
     }

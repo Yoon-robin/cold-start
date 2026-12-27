@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
 import type { Drive } from '../sim/drive.ts';
-import { hash, lerp } from '../sim/random.ts';
-import { buildHeadlamps, buildShade, buildOwnShell, buildTails, buildWheel, dent, MOST_ROLL, poseWheel, repaint } from './sedan.ts';
+import { hash, lerp, smoothstep } from '../sim/random.ts';
+import { buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildTails, buildWheel, dent, MOST_ROLL, poseWheel, repaint } from './sedan.ts';
 
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
 const DUSK = 0.3;
@@ -40,6 +40,10 @@ const REFLECTION = /* glsl */ `
     if (melt < .06) discard;
     outgoingLight *= (.49 + .51 * melt) * (.65 + .47 * grainy + .23 * clump);
   }
+  // 빨리 구르는 휠은 셔터가 열린 동안 홈이 여러 번 지나가서, 홈과 살이 한 빛으로 섞여요.
+  float spokes = abs(vBody.x) < .12 && abs(vBody.z) < .2 && vBody.y < .2 ? length(vBody.yz) : 0.;
+  spokes = spin * smoothstep(.09, .112, spokes) * (1. - smoothstep(.165, .18, spokes));
+  outgoingLight = mix(outgoingLight, outgoingLight / max(diffuseColor.rgb, .002) * vec3(.11, .126, .137), spokes);
   if (vGloss > 0.) {
     vec3 ray = reflect(-geometryViewDir, normal);
     vec3 r = ray * mat3(viewMatrix);
@@ -144,7 +148,7 @@ const REFLECTION = /* glsl */ `
       outgoingLight += air * salt * vec3(.036, .04, .045) * (.08 + .67 * speck + .29 * dust);
       coat *= 1. - .88 * salt;
     }
-    outgoingLight += coat * fresnel * (night + glint);
+    outgoingLight += coat * (1. - .85 * spokes) * fresnel * (night + glint);
   }
   #ifdef FLIP_SIDED
     outgoingLight = vec3(.0006, .0011, .0013);
@@ -182,7 +186,7 @@ function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'glass'
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = varying + 'attribute float gloss;\n' + shader.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\n vPanel = uv; vBody = position; vAxleHeight = (mat3(modelMatrix) * position).y; vGloss = gloss;');
-      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform vec3 tail; uniform vec3 air;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
+      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform vec3 tail; uniform vec3 air; uniform float spin;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
     }
     const shadow = kind === 'shade' ? 'if (gl_FragColor.a < .01) discard; gl_FragColor.rgb = vec3(gl_FragColor.a);' : '';
     if (kind !== 'glass') shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>',
@@ -214,12 +218,15 @@ export class Own {
   private readonly front: { mesh: THREE.Mesh; whole: THREE.BufferGeometry; readonly bare: THREE.BufferGeometry }[];
   private hue: number | null = null;
   private roll = 0;
+  /** 휠의 홈이 구르며 번져 보이는 정도 0..1 */
+  private readonly spin = { value: 0 };
+  readonly driver: THREE.Mesh;
   /** 둘레에서 차에 고르게 닿는 빛 */
   private readonly air = { value: new THREE.Color() };
 
   constructor() {
     const { body, cabin, glass } = buildOwnShell(), wheel = buildWheel();
-    const uniforms = { tail: { value: this.red.color }, air: this.air, grain: { value: createGrain() } };
+    const uniforms = { tail: { value: this.red.color }, air: this.air, spin: this.spin, grain: { value: createGrain() } };
     const shell = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true }), 'coat', uniforms);
     const frame = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'coat', uniforms);
     // 반대편 창부터 깊이를 써요. 투과율은 배경색에만 곱하고 후처리가 읽는 알파는 두 번 모두 0으로 남겨요.
@@ -234,7 +241,8 @@ export class Own {
     for (const each of this.wheels) each.matrixAutoUpdate = false;
     this.shade.matrixAutoUpdate = false;
     this.front = [new THREE.Mesh(body, shell), new THREE.Mesh(cabin, frame), windows, new THREE.Mesh(buildHeadlamps(), this.white)].map((mesh) => ({ mesh, whole: mesh.geometry, bare: mesh.geometry }));
-    this.group.add(...this.front.map(({ mesh }) => mesh), new THREE.Mesh(buildTails(), this.red), this.shade, ...this.wheels);
+    this.driver = new THREE.Mesh(buildDriver(), frame);
+    this.group.add(this.driver, ...this.front.map(({ mesh }) => mesh), new THREE.Mesh(buildTails(), this.red), this.shade, ...this.wheels);
     this.group.visible = false;
   }
 
@@ -274,6 +282,9 @@ export class Own {
     this.air.value.copy(tint).multiplyScalar(lerp(DUSK, 1, lit));
     this.placeShade(drive);
     this.roll = (this.roll + Math.min(MOST_ROLL, (car.vx * dt) / CAR.wheelRadius)) % (2 * Math.PI);
+    // 화면이 느리면 덜 빨라도 바퀴가 다 돌지 못해요(MOST_ROLL). 그만큼 번져 보이게 해요.
+    // 화면이 고르지 않아도 깜박이지 않게 또렷해질 때는 서서히 해요.
+    this.spin.value = Math.max(this.spin.value - dt * 10, smoothstep(6, 15, Math.abs(car.vx)), smoothstep(0.8, 1.5, (Math.abs(car.vx) * dt) / (CAR.wheelRadius * MOST_ROLL)));
     for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, car.steer, this.roll);
     this.red.color.copy(TAIL).multiplyScalar(lerp(0.3, 3, car.brake));
     this.white.color.copy(HEADLAMP).multiplyScalar(beam);

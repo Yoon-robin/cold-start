@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Follower, toMark } from '../src/net/follow.ts';
 import { fromRow, toRow, type Mark } from '../src/net/protocol.ts';
-import { Course, Drive } from '../src/sim/drive.ts';
+import { Course, Drive, gridSpot, PENALTY } from '../src/sim/drive.ts';
 import { buildRoomLink, parseLink, parseRoomLink } from '../src/ui/link.ts';
 import { botInput } from './bot.ts';
 
@@ -67,4 +67,21 @@ test('방 링크는 방 번호만 읽고, 길 링크와 섞이지 않는다', ()
   assert.equal(parseRoomLink('#room-abcde'), 'ABCDE');
   assert.equal(parseLink('#room-23456'), null);
   for (const hash of ['#23456', '#room-ABC', '#room-ABCD0', '#room-<b>ab', '']) assert.equal(parseRoomLink(hash), null, hash);
+});
+
+test('벌점 없이 이어 간 판은 혼자 달린 기록과 견주지 않는다', () => {
+  const alone = new Drive('sprint', new Course(42)), together = Drive.lineUp(new Course(42), 0);
+  alone.recover();
+  assert.deepEqual([alone.isRanked, alone.fined], [true, PENALTY]);
+  assert.equal(together.isRanked, true);
+  together.recover(0);
+  assert.equal(together.isRanked, false);
+});
+
+test('출발 전에 세워 둔 친구 차는 그 사람이 서 있는 자리와 같다', () => {
+  const course = new Course(42);
+  for (let slot = 0; slot < 8; slot++) {
+    const { spot } = Drive.lineUp(course, slot), { s, lat } = gridSpot(slot);
+    assert.ok(Math.hypot(spot.s - s, spot.lat - lat) < 0.05, `${slot}번째 자리가 ${Math.hypot(spot.s - s, spot.lat - lat).toFixed(2)} m 어긋나요`);
+  }
 });

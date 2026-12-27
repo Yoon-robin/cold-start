@@ -48,7 +48,8 @@ export function mirrors(body: THREE.Group, moving: THREE.Group, m: Finishes, rea
     part(wing, m.enamel, taper(shell(210, 119, 35, [[44, -76], [28, -70], [11, -54], [3, -34], [0, -13], [0, 1], [2, 5], [6, 6], [9, 5], [12, 0]], 6)), 0x435362);
     part(wing, m.rubber, taper(shell(196, 106, 29, [[1, -13], [0, 6], [2, 10], [5, 10], [8, 7], [9, -6]], 6)), 0x222328);
     part(wing, m.trim, taper(pad(187, 99, 16, 26, 4).translate(0, 0, -11)), 0x101114);
-    const u0 = s < 0 ? 0.42 : 1;
+    // 왼쪽 거울은 룸미러의 왼쪽과 같은 곳을 비춰요.
+    const u0 = s < 0 ? 1 : 0.42;
     part(wing, reflection, taper(face(179, 90, 20, u0, 0.12, u0 - 0.42, 0.88).translate(0, 0, 3)));
     part(body, m.trim, skin([[782, 887, -672, 38, 54], [813, 887, -675, 32, 48], [848, 892, -679, 20, 31],
       [885, 901, -682, 19, 29], [919, 919, -685, 25, 38], [937, 939, -686, 31, 46]].map(([x, y, z, h, d]) =>

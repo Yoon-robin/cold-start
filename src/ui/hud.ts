@@ -1,6 +1,6 @@
 import { SPRINT, type Drive, type Catch } from '../sim/drive.ts';
-import { gapOver, type Goal, type Target } from '../sim/goal.ts';
-import { callCorner, findNext, isTooFast, nameCorner, paceOf, STORM_NEAR } from '../sim/notes.ts';
+import { gapOver, toHundredths, type Goal, type Target } from '../sim/goal.ts';
+import { callCorner, findFast, findNext, nameCorner, paceOf, STORM_NEAR } from '../sim/notes.ts';
 import { clamp } from '../sim/random.ts';
 import { GATE, type Note } from '../sim/road.ts';
 import { Coach } from './coach.ts';
@@ -18,7 +18,7 @@ export function write(element: Pick<Element, 'textContent'>, text: string): void
 }
 
 export function formatTime(seconds: number): string {
-  const c = Math.floor(seconds * 100);
+  const c = toHundredths(seconds);
   return `${Math.floor(c / 6000)}:${String(Math.floor(c / 100) % 60).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}`;
 }
 /** 목표는 딱 떨어지는 초라서 소수점 아래를 빼요. */
@@ -161,8 +161,8 @@ export class Hud {
   private readonly hint = get('hint');
   private shown: Note | undefined;
   private shownAfter: Note | undefined;
-  /** 이번 굽이에서 이미 빨개진 적이 있는지. 빠르기가 경계에서 오르내려도 표지가 거듭 튀지 않게 해요. */
-  private wasFast = false;
+  /** 이미 빨개진 적이 있는 굽이. 빠르기가 경계에서 오르내려도 표지가 거듭 튀지 않게 해요. */
+  private warned: Note | undefined;
   private splits = 0;
   private deltaUntil = 0;
   private hasPassedBest = false;
@@ -186,6 +186,7 @@ export class Hud {
     this.splits = splits;
     this.stuck = this.deltaUntil = this.toBeat = 0;
     this.caught = null;
+    this.warned = undefined;
     this.waited = REST;
     this.coach.restart();
     this.hasPassedBest = this.isDone = false;
@@ -220,7 +221,7 @@ export class Hud {
     write(this.slideText, `드리프트 ${!isRecent && drive.isSliding ? `${Math.round(drive.slideAngle * 57.3)}°  ` : ''}${Math.round(length)} m`);
     this.slideLine.hidden = !hasTarget;
     this.slideLine.style.setProperty('--full', Math.min(1, length / this.toBeat).toFixed(3));
-    write(this.slideNote, isLost ? '실패' : isBeaten ? (best.slide ? '새 기록' : '이번 주행 최고') : hasTarget ? `최고 ${Math.round(this.toBeat)} m` : '');
+    write(this.slideNote, isLost ? '실패' : isBeaten && isRecent ? (best.slide ? '새 기록' : '이번 주행 최고') : hasTarget ? `최고 ${Math.round(this.toBeat)} m` : '');
   }
 
   /** target은 "정상"에서 함께 달리며 견주는 상대, goal은 다음에 넘을 목표예요. */
@@ -250,11 +251,10 @@ export class Hud {
     this.rev.style.setProperty('--rev', Math.min(1, drive.rpm / 7000).toFixed(3));
 
     // 끝난 뒤의 굽이는 달릴 일이 없으니 알리지 않아요. 출발 간판을 지나기 전에는 간판을 가려요.
-    const [next, after] = drive.outcome || drive.spot.s < GATE ? [] : findNext(drive.road, drive.spot.s, 2);
+    const [next, after] = drive.outcome || drive.spot.s < GATE ? [] : findNext(drive.road, drive.spot.s, 2, drive.end);
     if (next !== this.shown) {
       const from = next && next === this.shownAfter ? this.after.getBoundingClientRect() : undefined;
       this.shown = next;
-      this.wasFast = false;
       this.paint(this.note, next);
       if (next) move(this.note, from ? { transform: toPlace(from, this.note.getBoundingClientRect()) } : { opacity: 0 }, 340);
     }
@@ -263,10 +263,13 @@ export class Hud {
       this.paint(this.after, after);
       if (after) move(this.after, { opacity: 0 }, 200, 180);
     }
-    // 앞에 알릴 것이 없을 때 지난 굽이의 빨간 불이 남지 않게 해요.
-    const isFast = next !== undefined && isTooFast(next, next.s - drive.spot.s, v);
-    this.note.classList.toggle('fast', isFast);
-    if (isFast && !this.wasFast) { this.wasFast = true; move(this.note, { transform: 'scale(1.12)' }, 360); }
+    // 앞에 알릴 것이 없을 때 지난 굽이의 빨간 불이 남지 않게 해요. 빙판 바로 뒤의 굽이는 작은 표지가 빨개져요.
+    const fast = findFast([next, after], drive.spot.s, v), isFast = fast !== undefined;
+    for (const [sign, note] of [[this.note, next], [this.after, after]] as const) {
+      sign.classList.toggle('fast', isFast && fast === note);
+      if (isFast && fast === note && fast !== this.warned) { this.warned = fast; move(sign, { transform: 'scale(1.12)' }, 360); }
+    }
+    write(this.after.querySelector('.pace')!, isFast && fast === after ? `${paceOf(fast)} km/h` : '');
     if (next) {
       const gap = next.s - drive.spot.s;
       write(this.note.querySelector('.gap')!, gap > 5 ? `${Math.round(gap / 5) * 5} m` : '지금');

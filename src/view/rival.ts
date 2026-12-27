@@ -29,6 +29,7 @@ export class Rival {
 
   update(dt: number, drive: Drive, burst: Burst, snow: number): void {
     const { road, time: clock, distance, spot, speed } = drive;
+    const before = this.ahead;
     if (this.isGuide && this.trace.length) this.ahead = stayAhead(this.trace, this.ahead, distance, dt);
     const time = this.isGuide ? this.ahead : clock;
     const mark = findMark(this.trace, time);
@@ -37,11 +38,11 @@ export class Rival {
     const shown = smoothstep(3.5, 8, gap) * (mark ? smoothstep(SPRINT - 2, SPRINT - 22, mark.s) : 0);
     this.beam.intensity = 0;
     if (!mark || !shown || mark.s >= road.end) return this.car.hide();
-    // 앞차는 내가 멈추면 같이 멈춰요.
-    const pace = findPull(this.trace, time), isWaiting = this.isGuide && speed < 1;
+    // 앞차는 내가 멈추거나 후진하면 그 자리에 서요.
+    const pace = findPull(this.trace, time), rate = !this.isGuide ? 1 : before && Math.min(1, (this.ahead - before) / Math.max(dt, 1e-4)), isWaiting = this.isGuide && (speed < 1 || rate < 0.01);
     // 앞에 있을 때만 비춰요. 뒤에서 비추면 내 차를 뚫고 계기판까지 밝아지고 거울이 온통 뿌예져요.
     const lit = mark.s > spot.s ? shown : 0;
-    this.car.show(dt, { ...mark, ...pace, ...(isWaiting && { speed: 0, pull: 0 }), isBraking: isWaiting || isBraking(this.trace, time) }, { shown, shade: shadeAt(gap), lit }, drive, burst, snow);
+    this.car.show(dt, { ...mark, ...pace, speed: pace.speed * rate, ...(isWaiting && { pull: 0 }), isBraking: isWaiting || isBraking(this.trace, time) }, { shown, shade: shadeAt(gap), lit }, drive, burst, snow);
     this.car.shine(this.beam, lit);
   }
 }

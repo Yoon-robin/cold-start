@@ -18,7 +18,7 @@ export class Voice {
   get isSpeaking(): boolean { return 'speechSynthesis' in window && speechSynthesis.speaking; }
 
   say(text: string): void {
-    if (!this.isOn || !this.korean) return;
+    if (!this.isOn || !this.volume || !this.korean) return;
     const line = new SpeechSynthesisUtterance(text);
     line.voice = this.korean;
     line.lang = 'ko-KR';

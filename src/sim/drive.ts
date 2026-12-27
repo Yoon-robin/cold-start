@@ -129,6 +129,9 @@ const PRACTICE = { runup: 180, after: 20 } as const;
 /** "정상"에서 사고가 난 뒤 이어 달리면 더하는 시간(초). 더하지 않으면 브레이크를 안 밟고 박으며 달려도 서툴게나마 조심해서 달린 것과 시간이 같아요. */
 export const PENALTY = 10;
 
+/** 여럿이 출발할 때 앞에서부터 slot번째 자리 */
+export const gridSpot = (slot: number) => ({ s: -GRID.long * Math.floor(slot / 2), lat: slot % 2 ? -GRID.lat : GRID.lat });
+
 const SMOOTH = { force: 0, fx: 0, fy: 0 } as const;
 
 /** 한 번의 주행: 길, 숲, 차, 기록. 화면과 소리는 이걸 읽기만 해요. */
@@ -150,6 +153,8 @@ export class Drive {
   topSpeed = 0;
   /** "정상"에서 사고 뒤에 이어 달린 횟수 */
   rescues = 0;
+  /** 이어 달리며 더한 시간(초) */
+  fined = 0;
   /** 이어지고 있는 드리프트로 나아간 길(m). 굽이 사이에서 잠깐 펴지는 틈은 이어진 것으로 쳐요. */
   slide = 0;
   /** 부딪히거나 돌아 버리지 않고 끝까지 잡은 드리프트: 마지막 것과 그때의 시간, 가장 긴 것 */
@@ -200,9 +205,13 @@ export class Drive {
   static practise(course: Course, corner: Corner): Drive { return new Drive('free', course, Math.max(0, corner.s - PRACTICE.runup), corner); }
 
   /** 여럿이 두 줄로 서서 "정상"을 출발해요. 앞에서부터 slot번째 자리예요. */
-  static lineUp(course: Course, slot: number): Drive { return new Drive('sprint', course, -GRID.long * Math.floor(slot / 2), null, slot, slot % 2 ? -GRID.lat : GRID.lat); }
+  static lineUp(course: Course, slot: number): Drive { const { s, lat } = gridSpot(slot); return new Drive('sprint', course, s, null, slot, lat); }
 
   get road(): Road { return this.course.road; }
+  /** 기록으로 남길 수 있는 판인지. 친구와 달리다 벌점 없이 이어 간 판은 혼자 달릴 때보다 덜 잃어서 견줄 수 없어요. */
+  get isRanked(): boolean { return this.fined === this.rescues * PENALTY; }
+  /** 이 판에서 달리는 길의 끝(m) */
+  get end(): number { return this.mode === 'sprint' ? SPRINT : Infinity; }
   /** 추운 밤에 시동을 걸어요. 그동안에도 밟으면 바로 걸려서, 늦게 출발하지 않아요. */
   ignite(): void { this.crank = CRANK.time; }
   get isCranking(): boolean { return this.crank > 0; }
@@ -238,7 +247,6 @@ export class Drive {
     const dt = elapsed / count;
     for (let i = 0; i < count && !this.outcome; i++) this.advance(input, dt);
     this.topSpeed = Math.max(this.topSpeed, this.speed);
-    this.distance = Math.max(this.distance, this.spot.s);
   }
 
   private warm(elapsed: number): void {
@@ -292,6 +300,7 @@ export class Drive {
   recover(penalty = PENALTY): void {
     if (this.mode === 'sprint') {
       this.rescues++;
+      this.fined += penalty;
       this.pass(penalty);
     }
     Object.assign(this.car, createCarOn(this.road, Math.max(0, this.spot.s)));
@@ -304,6 +313,7 @@ export class Drive {
 
   private advance(input: Controls, dt: number): void {
     const { car, road } = this;
+    const from = this.spot.s;
     this.move(input, dt);
     if (this.started) this.time += dt;
     if (this.started && this.mode === 'sprint' && this.time >= (this.trace.length / 3) * TRACE_STEP) addMark(this.trace, road, this.spot, car.psi);
@@ -316,7 +326,9 @@ export class Drive {
     this.grind(dt);
     this.astray = this.started && this.isOff ? this.astray + dt : 0;
     this.sunk = this.astray && this.speed < 0.8 ? this.sunk + dt : 0;
-    this.judge();
+    // 화면이 바뀔 때 재면 느린 휴대폰의 구간 기록이 한 장만큼 늦어요.
+    this.distance = Math.max(this.distance, this.spot.s);
+    this.judge(from, dt);
     this.trackSlide(dt);
   }
 
@@ -542,7 +554,8 @@ export class Drive {
     if (isFatal) this.outcome = { kind: 'crash', cause: what };
   }
 
-  private judge(): void {
+  /** 방금 dt초 동안 길의 from(m)에서 지금 자리까지 왔어요. */
+  private judge(from: number, dt: number): void {
     if (this.outcome) return;
     const { s, lat } = this.spot;
     if (Math.abs(lat) > 26 || (Math.abs(lat) > YARD.wall && this.road.inYard(s, lat) > 0.5) || s < START + 15) {
@@ -561,7 +574,10 @@ export class Drive {
       if (this.practice && this.spot.s > this.practice.end + PRACTICE.after && Math.abs(this.spot.lat) < RAIL_LAT) this.outcome = { kind: 'finish' };
       return;
     }
-    if (this.distance >= (this.splits.length + 1) * SPLIT) this.splits.push(this.time);
-    if (this.distance >= SPRINT) this.outcome = { kind: 'finish' };
+    // 선을 넘은 순간은 두 걸음 사이예요. 걸음의 길이는 화면마다 달라서, 걸음이 끝난 때로 재면 0.01초가 갈려요.
+    const passedAt = (line: number) => (this.started && from < line && this.spot.s > line ? this.time - (dt * (this.spot.s - line)) / (this.spot.s - from) : this.time);
+    const line = (this.splits.length + 1) * SPLIT;
+    if (this.distance >= line) this.splits.push(passedAt(line));
+    if (this.distance >= SPRINT) { this.time = passedAt(SPRINT); this.outcome = { kind: 'finish' }; }
   }
 }

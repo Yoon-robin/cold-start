@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive, gazeAlong, steerAlong, turnHead } from '../src/sim/drive.ts';
-import { Caller, findNext, isCornerOf, paceOf, wasTooFast } from '../src/sim/notes.ts';
+import { Caller, findFast, findNext, isCornerOf, paceOf, wasTooFast } from '../src/sim/notes.ts';
 import { CELL } from '../src/sim/forest.ts';
 import { coverHeight, type Note, type Road } from '../src/sim/road.ts';
 import { botInput } from './bot.ts';
@@ -284,4 +284,27 @@ test('미끄러지는 동안 옆을 둘러봐도 고개가 앉은 채로 돌 수
   // 화면을 끄는 쪽으로 늘 고개가 따라와야 해요.
   for (let glance = -most; glance <= most; glance += 0.05) { const now = turnHead(glance, 0.6); assert.ok(now > last); last = now; }
   assert.equal(turnHead(0, 0.6), -0.6);
+});
+
+test('"정상"에서는 결승선 너머의 굽이를 표지로도 말로도 알리지 않는다', () => {
+  const road = roadWith(corner(2900, 1), corner(2990, -1), corner(3010, 1));
+  assert.deepEqual(findNext(road, 2850, 3, 3000).map((n) => n.s), [2900, 2990]);
+  assert.deepEqual(findNext(road, 2850, 3).map((n) => n.s), [2900, 2990, 3010]);
+  const caller = new Caller();
+  assert.equal(caller.next(road, 2850, 20, 3000), '오십, 우 이');
+  assert.equal(caller.next(road, 2950, 20, 3000), '사십, 좌 이');
+  assert.equal(caller.next(road, 2992, 20, 3000), null);
+});
+
+test('사고 뒤 길 한가운데에서 다시 서도 바로 앞 굽이부터 부른다', () => {
+  // 지난 굽이가 여럿이어도 한 번에 하나씩 건너뛰느라 앞 굽이를 늦게 부르지 않아요.
+  const road = roadWith(corner(50, 1), corner(120, -1), corner(200, 1), corner(400, -1));
+  assert.equal(new Caller().next(road, 340, 20), '육십, 좌 이');
+});
+
+test('빙판 앞에서는 그 너머의 급한 굽이를 보고 브레이크를 알린다', () => {
+  const ice: Note = { kind: 'ice', s: 100, end: 130 }, hairpin = { ...corner(140, 1), grade: 0 } as Note;
+  assert.equal(findFast([ice, hairpin], 90, 25), hairpin);
+  assert.equal(findFast([ice, hairpin], 90, 10), undefined);
+  assert.equal(findFast([ice, undefined], 90, 25), undefined);
 });
