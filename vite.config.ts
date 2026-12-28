@@ -23,6 +23,11 @@ const UNUSED = {
   SkinnedMesh: ['SKINNING'], BatchedMesh: ['BATCHING'], morphAttributes: ['MORPHTARGETS'], reversedDepthBuffer: ['REVERSED_DEPTH_BUFFER'],
 };
 const DEAD = new Set(Object.values(UNUSED).flat().map((name) => `USE_${name}`));
+/** 하나도 켜지 않는 등과 그림자. `#if NUM_… > 0` 묶음을 걷어요. */
+const NONE = /^#if NUM_(SUN_LIGHTS|RECT_AREA_LIGHTS|LIGHT_PROBE_GRIDS|CLIPPING_PLANES|(DIR|SUN|POINT)_LIGHT_SHADOWS) > 0$/;
+/** 쓰는 재질의 셰이더. 나머지 재질(툰, 점, 배경…)의 글은 비워요. 여기 없는 재질을 쓰면 화면에 안 나오니 이름을 더해 주세요. */
+const KEPT = /^(meshbasic|meshlambert|meshphysical|depth|sprite)_/;
+const LOST = /\b(Mesh(Phong|Toon|Matcap|Normal|Distance)Material|Points|PointsMaterial|Line\w*Material|ShadowMaterial|RectAreaLight|SunLight|CubeTexture|PMREMGenerator|VSMShadowMap)\b/;
 const USED = new RegExp(`\\b(${Object.keys(UNUSED).join('|')})\\b`);
 
 /** 줄바꿈이 글자(\\n)로 적힌 셰이더에서 `#ifdef 안 쓰는 효과` 묶음을 걷어요. */
@@ -31,7 +36,7 @@ function dropDead(text: string): string {
   for (const line of text.slice(1, -1).split('\\n')) {
     const code = line.replaceAll('\\t', '').trim(), top = stack.at(-1);
     if (code.startsWith('#if')) {
-      const [, not, name] = /^#if(n?)def (\w+)$/.exec(code) ?? [], isDead = DEAD.has(name);
+      const [, not, name] = /^#if(n?)def (\w+)$/.exec(code) ?? [], isDead = DEAD.has(name) || NONE.test(code);
       stack.push({ isDead, isOn: !isDead || not === 'n' });
       if (isDead) continue;
     } else if (/^#e/.test(code)) {
@@ -47,15 +52,34 @@ function dropDead(text: string): string {
   return stack.length ? text : `"${kept.join('\\n')}"`;
 }
 
+/** 안경(XR)을 안 쓰는 우리에게 남는 빈 껍데기 */
+const NO_XR = `class WebXRManager extends EventDispatcher {
+  enabled = false; isPresenting = false;
+  setAnimationLoop() {} dispose() {} getEnvironmentBlendMode() { return 'opaque'; }
+}
+`;
+
+/** 우리가 안 부르는 three의 큰 덩어리를 걷어요. three의 모양이 바뀌어 못 찾으면 빌드가 멈춰요. */
+function dropParts(code: string): string {
+  const names = [...code.matchAll(/^\t(\w+_(?:vert|frag)): ((?:vertex|fragment)\$\w+)/gm)].filter(([, name]) => !KEPT.test(name));
+  const xr = /^class WebXRManager extends EventDispatcher \{[^]*?^\}\n/m;
+  if (names.length < 20 || !xr.test(code)) throw new Error('three의 모양이 바뀌었어요. vite.config.ts의 dropParts를 고쳐 주세요.');
+  for (const [, , name] of names) code = code.replace(new RegExp(`^(const ${name.replace('$', '\\$')} = )".*"`, 'm'), '$1""');
+  // 둘레를 비추는 그림(환경 맵)을 만드는 셰이더
+  code = code.replace(/^function _get\w*Material\$?\w*\([^]*?^\}\n/gm, (body) => body.replace(/\/\* glsl \*\/`[^`]*`/g, '""'));
+  return code.replace(xr, NO_XR);
+}
+
 const dropUnused: Plugin = {
   name: 'drop-unused',
   apply: 'build',
   enforce: 'pre',
   transform(code, id) {
     if (/\/src\/view\//.test(id)) {
-      const used = USED.exec(code);
-      if (used) this.error(`${used[1]}: 빌드에서 걷어 낸 효과예요. vite.config.ts의 UNUSED에서 빼 주세요.`);
+      const used = USED.exec(code) ?? LOST.exec(code);
+      if (used) this.error(`${used[1]}: 빌드에서 걷어 낸 효과예요. vite.config.ts의 UNUSED나 LOST에서 빼 주세요.`);
     }
+    if (/\/three\.module\.js$/.test(id)) code = dropParts(code);
     return /\/three\/build\//.test(id) ? { code: code.replace(/"(?:[^"\\\n]|\\.)*#ifn?def(?:[^"\\\n]|\\.)*"/g, dropDead), map: null } : null;
   },
 };

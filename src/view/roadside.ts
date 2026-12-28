@@ -150,7 +150,9 @@ export class Roadside {
   buildSamples(): THREE.Group {
     const group = new THREE.Group();
     const plate = new THREE.PlaneGeometry();
-    for (const material of Object.values(this.materials)) group.add(new THREE.Mesh(plate, material));
+    // 터널 이름표와 출발·거리 표지는 저마다 그림이 달라서 재질을 그때 만들어요.
+    const board = () => retro({ map: sheeting() }, 1, this.uCar);
+    for (const material of [...Object.values(this.materials), board(), yieldTo(board(), this.uCar)]) group.add(new THREE.Mesh(plate, material));
     return group;
   }
 

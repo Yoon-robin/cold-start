@@ -7,6 +7,7 @@
 //   node tools/look.mjs walk 이름 [글씨 배율]  사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로·좁은 세로로. 잘리거나 겹친 글과 단추를 적어요. 개발 서버에서만
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
 //   node tools/look.mjs press               단추를 누른 순간 화면이 멈추는 시간(느린 휴대폰 흉내)
+//   node tools/look.mjs late [길 번호] [출발 자리] [끝 자리]   달리는 동안 뒤늦게 만들어지는 셰이더와 그때 걸린 시간. 0개여야 처음 보는 순간에 안 멈칫해요
 //   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { INSETS, sleep, visit } from './browser.mjs';
@@ -177,6 +178,15 @@ const jobs = {
       console.log(size, await run(`location.host + ' 속도 ' + document.getElementById('kmh').textContent + ' 시간 ' + document.getElementById('time').textContent`), '페이지 오류', errors.length);
       return stitch(pictures, 2);
     }))));
+  },
+  async late(code = 1234, from = 0, to = 700) {
+    const late = await visit({ size: 'pc', quality: 'high', code: +code }, async ({ run }) => {
+      await run(STILL);
+      return run(`(() => { rally.start('sprint'); const { renderer } = rally.world, gl = renderer.getContext(), px = new Uint8Array(4), out = []; rally.place(${+from}, 18); rally.ride(); let was = renderer.info.programs.slice();
+        for (let i = 0; i < 1500 && rally.drive.spot.s < ${+to}; i++) { const t = performance.now(); rally.frame(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const ms = Math.round(performance.now() - t);
+          for (const p of renderer.info.programs) if (!was.includes(p)) out.push(Math.round(rally.drive.spot.s) + ' m ' + ms + ' ms ' + p.cacheKey.split(',')[0] + ' ' + p.cacheKey.slice(-80).replace(/\\s+/g, ' ')); was = renderer.info.programs.slice(); } return out; })()`);
+    });
+    console.log(late.length ? late.join('\n') : '뒤늦은 셰이더 없음');
   },
   async press() {
     await visit({ size: 'tall', quality: 'low' }, async ({ call, run }) => {

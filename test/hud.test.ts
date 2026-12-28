@@ -43,7 +43,7 @@ test('"끝까지"의 결과는 최고 기록까지 얼마나 모자랐는지, �
 });
 
 test('완주하지 못한 "정상"에서는 늘어난 거리를 최장 거리처럼 적지 않는다', () => {
-  assert.deepEqual(describeFarthest(629, 34), ['이전 최장 거리 34 m', '595 m 더 멀리']);
+  assert.deepEqual(describeFarthest(629, 34), ['이전 기록 34 m', '595 m 더 멀리']);
   assert.deepEqual(describeFarthest(120, 629), ['최장 거리', '629 m']);
   assert.deepEqual([describeFarthest(34.6, 34), describeFarthest(300, 0)], [null, null]);
 });

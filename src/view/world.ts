@@ -16,6 +16,7 @@ import { Friends, type Crew } from './friends.ts';
 import { buildParts } from './other.ts';
 import { Rival } from './rival.ts';
 import { Flares } from './flares.ts';
+import { Deer } from './deer.ts';
 import { Stops } from './stops.ts';
 import { Summit, type Portrait } from './summit.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
@@ -96,6 +97,7 @@ export class World {
   private readonly flares = new Flares();
   private readonly summit = new Summit();
   private readonly stops = new Stops();
+  private readonly deer = new Deer();
   private readonly wreck = new Wreck();
   private readonly sky = new Sky();
   private drive!: Drive;
@@ -177,7 +179,7 @@ export class World {
     this.terrain = new Terrain(this.preset.land);
     this.roadside = new Roadside(this.preset.ahead);
     this.trees = new Trees(this.preset.trees);
-    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.flares.group, this.wreck.group, this.sky.mesh);
+    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.deer.group, this.flares.group, this.wreck.group, this.sky.mesh);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples);
     this.post.taps = this.preset.taps;
     this.rearCamera.position.set(0, 1.2, 2.4);
@@ -194,11 +196,17 @@ export class World {
     this.renderer.compile(this.flares.group, this.camera, this.scene);
     this.renderer.compile(this.summit.group, this.camera, this.scene);
     this.renderer.compile(this.stops.group, this.camera, this.scene);
+    this.renderer.compile(this.deer.group, this.camera, this.scene);
     this.renderer.compile(this.wreck.group, this.camera, this.scene);
     this.renderer.compile(this.front.mesh, this.camera, this.scene);
     this.renderer.compile(this.burst.mesh, this.camera, this.scene);
     // 메뉴는 차 밖을 비춰서, 운전석은 타는 순간에 처음 보여요. 금 간 유리도 여기에 있어요.
     this.renderer.compile(this.cabin.group, this.camera, this.scene);
+    // 그림자를 그릴 때는 안개가 없어요.
+    const { fog } = this.scene;
+    this.scene.fog = null;
+    this.renderer.compile(this.deer.buildSample(), this.camera, this.scene);
+    this.scene.fog = fog;
     this.renderer.setRenderTarget(null);
   }
 
@@ -449,6 +457,7 @@ export class World {
     // 길가의 카메라가 전조등을 마주 보면 젖은 길에 되비친 빛이 번져 차를 하얗게 덮어요. 카메라가 노출을 줄이듯 덜어요.
     const facing = this.isOutside ? smoothstep(0, 0.8, ((eye.x - car.x) * s - (eye.z - car.z) * c) / Math.hypot(eye.x - car.x, eye.z - car.z)) : 0;
     this.headlight.intensity = BEAM * beam * lerp(1, FACED, facing);
+    this.deer.update(dt, this.now, drive.course, spot.s, speed, this.isOutside ? 0 : beam, eye, [this.rival.group, ...this.friends.group.children].filter((car) => car.visible), this.burst);
     this.snowfall.light.uBeam.value = beam;
     this.burst.update(dt, velocity);
     this.spray.update(dt, velocity);

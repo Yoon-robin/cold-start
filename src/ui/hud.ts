@@ -38,7 +38,7 @@ export function describeGap(seconds: number, rival: string) {
 export function describeFarthest(distance: number, before: number): [string, string] | null {
   const gain = distance - before;
   if (!before || Math.abs(gain) <= 1) return null;
-  return gain < 0 ? ['최장 거리', formatDistance(before)] : [`이전 최장 거리 ${formatDistance(before)}`, `${formatDistance(gain)} 더 멀리`];
+  return gain < 0 ? ['최장 거리', formatDistance(before)] : [`이전 기록 ${formatDistance(before)}`, `${formatDistance(gain)} 더 멀리`];
 }
 
 /** "끝까지"의 결과 한 줄: 최고 기록과 얼마나 차이 나는지 [이름, 값] */
