@@ -14,6 +14,9 @@ export const LAMPS = 3;
 
 export interface SnowLight { [name: string]: THREE.IUniform; uCar: { value: THREE.Matrix4 }; uLamps: { value: THREE.Vector3[] }; uTints: { value: THREE.Color[] }; uHaze: { value: number[] } }
 
+/** 줄로 늘어난 눈에서 눈에 가장 가까운 곳까지의 거리. a와 b는 눈에서 본 두 끝이에요. */
+export const NEAREST = /* glsl */ `float nearest(vec3 a, vec3 b) { vec3 way = b - a; return length(a + way * clamp(-dot(a, way) / max(dot(way, way), 1e-6), 0., 1.)); }`;
+
 /** 날리는 눈이 전조등과 가로등에서 받는 빛. car는 차에서 본 자리예요. */
 export const SNOW_LIGHT = /* glsl */ `
   uniform mat4 uCar; uniform vec3 uLamps[${LAMPS}], uTints[${LAMPS}]; uniform float uStorm, uBeam;
@@ -79,6 +82,8 @@ export class Snowfall {
           }
           return sum;
         }
+        ${NEAREST}
+        bool isIndoor(vec3 car) { return abs(car.x) < 1.05 && car.y < 1.6 && car.z > -2.3 && car.z < 2.4; }
         void main() {
           bool isNear = fract(seed.w * 37.) < mix(${NEAR_SHARE}, ${STORM_SHARE}, uStorm);
           vec3 box = isNear ? vec3(${NEAR.toArray().map((n) => n.toFixed(1)).join(', ')}) : uBox, middle = isNear ? uFront : uEye;
@@ -86,8 +91,9 @@ export class Snowfall {
           p += vec3(sin(uTime * 1.3 + seed.w * 40.), 0., cos(uTime * 1.1 + seed.x * 40.)) * .3;
           p = mod(p - middle, box) - box * .5 + middle;
           vec3 car = (uCar * vec4(p, 1.)).xyz;
-          bool inside = abs(car.x) < 1.05 && car.y < 1.6 && car.z > -2.3 && car.z < 2.4;
           vec3 tail = p + uFlow * ${TRAIL};
+          // 옆으로 미끄러질 때는 줄의 한끝만 차 안이나 눈앞에 걸려요. 그 끝이 천장과 기둥 앞으로 넓게 번지니 줄 전체를 봐요.
+          bool inside = isIndoor(car) || isIndoor((uCar * vec4(tail, 1.)).xyz) || isIndoor((uCar * vec4(mix(p, tail, .5), 1.)).xyz);
           vec4 a = viewMatrix * vec4(p, 1.), b = viewMatrix * vec4(tail, 1.);
           float grain = isNear ? fract(seed.w * 91.) : seed.w;
           grain *= grain;
@@ -107,7 +113,7 @@ export class Snowfall {
           vLight /= 1. + vLight.r * .2;
           // 길게 늘어나거나 번진 만큼 옅어져요.
           vLight *= size / (size + length(tail - p) * .16) * 1.5 * size * (size + streak) / (width * (width + streak));
-          float near = length(p - uEye);
+          float near = nearest(p - uEye, tail - uEye);
           vec3 rim = abs(p - middle) / box;
           float edge = (1. - smoothstep(.4, .5, max(rim.x, max(rim.y, rim.z))));
           vLight *= smoothstep(uClose * .35, uClose, near) * (isNear ? edge : smoothstep(uBox.z * .5, uBox.z * .3, near)) * (1. - smoothstep(0., 1.5, dot(p.xz, uDoor.xy) - uDoor.z));

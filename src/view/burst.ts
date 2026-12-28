@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Impact } from '../sim/drive.ts';
 import { LAMP_HAZE } from './haze.ts';
-import { LAMPS, SNOW_LIGHT, TRAIL, type SnowLight } from './snowfall.ts';
+import { LAMPS, NEAREST, SNOW_LIGHT, TRAIL, type SnowLight } from './snowfall.ts';
 
 /** 가루: 퍼지며 떠 있는 눈. 땅눈: 바람을 따라 길고 옅게 깔리는 가루. 덩이: 튀어서 떨어지는 눈. 불티: 쇠가 긁힌 자국. 연기: 가루와 같지만 떠올라요. */
 const SMOKE = -1, POWDER = 0, DRIFT = 0.25, CHUNK = 1, SPARK = 2;
@@ -49,6 +49,9 @@ export class Burst {
         uniform float uHaze[${LAMPS}];
         ${SNOW_LIGHT}
         ${LAMP_HAZE}
+        ${NEAREST}
+        // 앞유리와 옆 창의 안쪽
+        bool isIndoor(vec3 car) { return abs(car.x) < .9 && car.y < 1.5 && car.z < 1.7 && car.z > max(0., car.y - .9) * 1.256 - 1.1; }
         void main() {
           float t = uNow - start.w, life = motion.w, kind = look.y;
           gl_Position = vec4(2., 2., 2., 1.);
@@ -58,16 +61,25 @@ export class Burst {
           vec3 fall = kind < -.5 ? vec3(.7, 1.1, .4) : kind < .5 ? vec3(.5, -.45, .3) : vec3(0., -9.8 / drag, 0.);
           vec3 p = start.xyz + (motion.xyz - fall) * (1. - exp(-drag * t)) / drag + fall * t;
           vec3 car = (uCar * vec4(p, 1.)).xyz;
-          // 앞유리 안쪽으로는 들어오지 않아요.
-          if (abs(car.x) < .9 && car.y < 1.5 && car.z < 1.7 && car.z > max(0., car.y - .9) * 1.256 - 1.1) return;
+          if (isIndoor(car)) return;
           vec4 at = viewMatrix * vec4(p, 1.);
           float age = t / life, near = length(p - cameraPosition); // 거울의 카메라 코앞도 옅어져야 해서, 운전자의 눈이 아니라 그리는 카메라로 재요.
           if (kind < 1.5) {
             // 코앞의 덩이는 초점이 나가 크고 옅어요.
             float blur = kind < .5 ? 0. : uTrail * .2 * (1. - smoothstep(.5, 2.2, near)), size = look.x * (kind < .5 ? 1. + 2.6 * (1. - exp(-2.2 * t)) : 1.) + blur;
             float turn = vSeed * 6.28 + t * (kind < .5 ? .3 : 5.);
-            vec4 tail = viewMatrix * vec4(p - ((motion.xyz - fall) * exp(-drag * t) + fall - uFlow) * uTrail, 1.);
-            tail.z = min(tail.z, -.2);
+            vec3 from = p - ((motion.xyz - fall) * exp(-drag * t) + fall - uFlow) * uTrail;
+            vec4 tail = viewMatrix * vec4(from, 1.);
+            if (kind > .5) {
+              // 덩이는 창밖에 있어도 줄의 꼬리가 차 안을 지나면 천장과 기둥 앞에 커다란 원뿔로 번져요.
+              if (isIndoor((uCar * vec4(from, 1.)).xyz) || isIndoor((uCar * vec4(mix(p, from, .5), 1.)).xyz)) return;
+              if (min(at.z, tail.z) > -.2) return;
+              near = nearest(at.xyz, tail.xyz);
+              // 카메라 옆을 지나 뒤로 간 쪽은 앞에 남은 데까지만 그려요.
+              vec4 cut = mix(at, tail, (-.2 - at.z) / (tail.z - at.z + 1e-6));
+              if (tail.z > -.2) tail = cut;
+              else if (at.z > -.2) at = cut;
+            }
             float streak = kind < .5 ? 0. : length(at.xy - tail.xy) * .5;
             if (streak > size) {
               // 창 바로 밖을 스치는 덩이는 셔터가 열린 동안 줄이 돼요.
