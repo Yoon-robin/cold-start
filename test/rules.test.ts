@@ -80,6 +80,35 @@ test('운전 보조를 끄면 같은 조작에 뒤가 더 크게 흐른다', () 
   assert.ok(off > on * 1.15, `켬 ${on.toFixed(2)}, 끔 ${off.toFixed(2)}`);
 });
 
+test('운전 보조를 높이면 가속을 늘 밟고 있어도 굽이 앞에서 차가 줄여 정상까지 간다', () => {
+  const run = (code: number, assist: 'normal' | 'high') => {
+    const drive = new Drive('sprint', new Course(code));
+    drive.assist = assist;
+    for (let i = 0; i < 60 * 260 && !drive.outcome; i++) drive.step({ steer: steerAlong(drive.road, drive.car, drive.spot.s), throttle: 1, brake: 0 }, TICK);
+    return drive.outcome?.kind;
+  };
+  const codes = [1234, 77, 4242, 5150, 8080, 42];
+  assert.deepEqual(codes.map((code) => run(code, 'high')), codes.map(() => 'finish'));
+  assert.ok(codes.filter((code) => run(code, 'normal') === 'finish').length <= 2, '보통에서는 직접 줄여야 해요');
+});
+
+test('대신 줄일 때도 직접 더 세게 밟은 브레이크가 이기고, 굽이가 멀면 가속을 그대로 둔다', () => {
+  const course = new Course(42);
+  course.road.extend(2500);
+  const bend = course.road.notes.find((note) => note.kind === 'corner' && note.grade < 4 && note.s > 300)!;
+  const press = (s: number, kmh: number, brake: number) => {
+    const drive = placeAt(course, s, 0, kmh / 3.6);
+    drive.assist = 'high';
+    drive.step({ steer: 0, throttle: Number(!brake), brake }, TICK);
+    return drive.car;
+  };
+  assert.ok(press(bend.s - 10, 110, 0).brake >= 0.59);
+  assert.equal(press(bend.s - 10, 110, 0).throttle, 0);
+  assert.equal(press(bend.s - 10, 110, 1).brake, 1);
+  assert.equal(press(bend.s - 10, 20, 0).brake, 0);
+  assert.ok(press(bend.s - 10, 20, 0).throttle > 0);
+});
+
 test('터널을 나온 쪽에서 돌아와도 입구 옆의 벽은 뚫고 지나갈 수 없다', () => {
   const course = new Course(42);
   course.road.extend(2500);

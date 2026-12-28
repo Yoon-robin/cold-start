@@ -650,17 +650,14 @@ function paintMore(rows: [string, string][]): void {
   }));
 }
 
-/**
- * 제 속도로 들어가고도 차를 놓쳐서 난 사고의 수. 완주하면 다시 0부터 세고, 이만큼 이어지면 결과 창에서 운전 보조를 권해요.
- * 너무 빨라서 난 사고(paintWhy)에는 권하지 않아요. 옆으로 덜 눕는 만큼 덜 느려져서, 브레이크를 안 밟는 사람은 더 일찍 박아요.
- */
+/** 눈보라에 덮인 것을 뺀, 이어서 난 사고의 수. 완주하면 다시 0부터 세고, 이만큼 이어지면 결과 창에서 운전 보조를 권해요. */
 let spills = 0;
 const STRUGGLE = 2;
 
 /** 결과의 첫 줄에서 운전 보조를 권해요. 누르면 그 자리가 고른 값으로 바뀌어요. */
 function offerAssist(): void {
   const { outcome } = drive;
-  if (spills < STRUGGLE || !get('resultWhy').hidden || settings.assist !== 'normal' || best.sprint || outcome?.kind !== 'crash' || outcome.cause === 'storm') return;
+  if (spills < STRUGGLE || settings.assist !== 'normal' || best.sprint || outcome?.kind !== 'crash' || outcome.cause === 'storm') return;
   const row = document.createElement('div'), value = document.createElement('dd'), raise = document.createElement('button');
   raise.textContent = '높이기';
   raise.setAttribute('aria-label', '운전 보조 높이기');
@@ -749,7 +746,7 @@ function finish(): void {
     get('steps').querySelectorAll('.new').forEach((step) => sound?.notch(0.45 + 0.13 * [...step.parentElement!.children].indexOf(step), 0.8));
   }
   paintWhy();
-  spills = isFinish ? 0 : spills + Number(outcome.cause !== 'storm' && get('resultWhy').hidden);
+  spills = isFinish ? 0 : spills + Number(outcome.cause !== 'storm');
   offerAssist();
   paintBends();
   paintButtons('다시 달리기', failedCorner() ? '이 코너 연습' : '');

@@ -1,8 +1,8 @@
-// 여섯 운전자의 완주와 시간을 견줘요: node tools/drivers.ts 300 12 (첫 길, 길 수. 다른 판과 견주려면 ROOT=그 판의 폴더)
+// 여섯 운전자의 완주와 시간을 견줘요: node tools/drivers.ts 300 12 (첫 길, 길 수. 다른 판과 견주려면 ROOT=그 판의 폴더, 운전 보조는 ASSIST=off|normal|high)
 const root = process.env.ROOT ? `file:///${process.env.ROOT}` : new URL('..', import.meta.url).href.slice(0, -1); const { Course, Drive } = await import(root + '/src/sim/drive.ts'); const { findNext, isTooFast } = await import(root + '/src/sim/notes.ts');
 const [from, count] = process.argv.slice(2).map(Number); const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)); const out: any = {};
 const add = (name: string, d: any) => { const o = (out[name] ??= { n: 0, done: 0, time: 0 }); o.n++; if (d.outcome?.kind === 'finish') { o.done++; o.time += d.time; } };
-const drive = (course: any, wait: number, think: (d: any) => any) => { const d = new Drive('sprint', course), late: any[] = []; while (!d.outcome && d.time < 600) { late.push(think(d)); d.step(late.length > wait ? late.shift() : { steer: 0, throttle: 1, brake: 0 }, 1 / 60); } return d; };
+const drive = (course: any, wait: number, think: (d: any) => any) => { const d = new Drive('sprint', course), late: any[] = []; if (process.env.ASSIST) d.assist = process.env.ASSIST; while (!d.outcome && d.time < 600) { late.push(think(d)); d.step(late.length > wait ? late.shift() : { steer: 0, throttle: 1, brake: 0 }, 1 / 60); } return d; };
 for (let i = from; i < from + count; i++) {
   const course = new Course(i * 137 + 11);
   const clumsy = (look: number, gas: (b: number) => any) => (d: any) => { const { car, spot, speed, road } = d, ahead = road.at(spot.s + 6 + speed * look), aim = wrap(Math.atan2(ahead.x - car.x, car.z - ahead.z) - car.psi) - car.r * 0.25; const [note] = findNext(road, spot.s, 1), b = note ? Number(isTooFast(note, note.s - spot.s, speed)) : 0; return { steer: Math.abs(aim) < 0.05 ? 0 : Math.sign(aim), ...gas(b) }; };

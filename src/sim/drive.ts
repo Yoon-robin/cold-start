@@ -1,6 +1,6 @@
 import { CAR, clutchSlip, createCar, hit, stepCar, type Assist, type Car, type Controls } from './car.ts';
 import { CELL, Forest } from './forest.ts';
-import type { Corner, Entry } from './notes.ts';
+import { findExcess, findNext, type Corner, type Entry } from './notes.ts';
 import { clamp, lerp, smoothstep } from './random.ts';
 import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, RAIL_LAT, railAt, Road, START, STEP, TUNNEL_WALL, YARD, type Sample, type Spot } from './road.ts';
 import { STOP, STOP_POSTS, stopAt, type StopKind } from './stops.ts';
@@ -108,6 +108,12 @@ const BANK = { from: 3.9, to: 4.9, stiff: 4, most: 5, scrape: 1.6, slip: 0.35, h
  * 철판은 튕기며 닿았다 떨어졌다 해서, 떨어진 뒤에도 fade(초)에 걸쳐 놓아줘요.
  */
 const SCRAPE = { slow: 0.12, fade: 0.1 } as const;
+
+/**
+ * 운전 보조가 "높음"이면 굽이에 너무 빨리 다가갈 때 대신 줄여요. 표지가 빨개지기 lift(m/s) 전부터 가속을 빼고, 빨개진 뒤에는 넘친 빠르기가 full(m/s)까지 느는 동안 brake까지 밟아요.
+ * 한 번에 다 떼고 밟으면 브레이크등이 1분에 70번 깜빡여요. 이보다 일찍 줄이면 느려지기만 하고 완주는 그대로예요.
+ */
+const EASE = { lift: 0.5, full: 1.5, brake: 0.6 } as const;
 
 /** 기어갈 때 빙판을 무는 힘. 달릴 때는 0.3이에요. */
 const ICE_CRAWL = 0.4;
@@ -311,10 +317,17 @@ export class Drive {
     this.started = false;
   }
 
+  /** 굽이에 너무 빨리 다가가면 대신 줄인 페달. 직접 더 세게 밟은 브레이크는 그대로 둬요. */
+  private calm(input: Controls): Controls {
+    if (this.assist !== 'high' || !this.started) return input;
+    const excess = findExcess(findNext(this.road, this.spot.s, 2, this.end), this.spot.s, this.speed);
+    return { ...input, throttle: input.throttle * clamp(-excess / EASE.lift, 0, 1), brake: Math.max(input.brake, EASE.brake * clamp(excess / EASE.full, 0, 1)) };
+  }
+
   private advance(input: Controls, dt: number): void {
     const { car, road } = this;
     const from = this.spot.s;
-    this.move(input, dt);
+    this.move(this.calm(input), dt);
     if (this.started) this.time += dt;
     if (this.started && this.mode === 'sprint' && this.time >= (this.trace.length / 3) * TRACE_STEP) addMark(this.trace, road, this.spot, car.psi);
     if (this.started && this.mode === 'endless') this.front = Math.max(this.front + (CHASE.speed + CHASE.gain * Math.max(0, this.front / 1000)) * dt, this.spot.s - longestLead(this.distance));

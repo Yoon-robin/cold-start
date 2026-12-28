@@ -34,14 +34,17 @@ const limitOf = (note: Corner) => GRIP[note.grade] * 9.81 * GRADE_RADIUS[note.gr
 /** 그 굽이를 도는 권장 속도(km/h). 이 속도면 표지판이 빨개지지 않게 내려서 맞춰요. */
 export const paceOf = (note: Corner) => Math.floor((Math.sqrt(limitOf(note)) * 3.6) / 5) * 5;
 
-/** 지금 브레이크를 밟아야 굽이에 맞는 속도로 들어갈 수 있으면 true. 반응하는 0.5초도 셈에 넣어요. */
-export function isTooFast(note: Note, gap: number, speed: number): boolean {
-  if (note.kind !== 'corner') return false;
-  return speed ** 2 > limitOf(note) + 2 * BRAKING * Math.max(0, gap - speed * 0.5);
-}
+/** 굽이에 맞는 속도로 들어가려면 지금 넘지 말아야 할 빠르기(m/s). 반응하는 0.5초도 셈에 넣어요. */
+const capOf = (note: Corner, gap: number, speed: number) => Math.sqrt(limitOf(note) + 2 * BRAKING * Math.max(0, gap - speed * 0.5));
+
+/** 지금 브레이크를 밟아야 굽이에 맞는 속도로 들어갈 수 있으면 true */
+export const isTooFast = (note: Note, gap: number, speed: number): boolean => note.kind === 'corner' && speed > capOf(note, gap, speed);
 
 /** 앞의 노트들 가운데 지금 브레이크를 밟아야 할 첫 굽이. 빙판에서는 못 줄이니 그 너머의 굽이까지 봐요. */
 export const findFast = (notes: readonly (Note | undefined)[], s: number, speed: number): Corner | undefined => notes.find((note): note is Corner => note !== undefined && isTooFast(note, note.s - s, speed));
+
+/** 앞의 굽이들에 맞춰 지금 줄여야 할 빠르기(m/s). 아직 여유가 있으면 0보다 작아요. */
+export const findExcess = (notes: readonly Note[], s: number, speed: number): number => Math.max(...notes.map((note) => (note.kind === 'corner' ? speed - capOf(note, note.s - s, speed) : -Infinity)));
 
 /** 굽이에 들어선 순간의 빠르기(m/s) */
 export interface Entry { corner: Corner; speed: number }
