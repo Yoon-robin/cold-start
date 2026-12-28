@@ -158,8 +158,8 @@ function paintSliders(): void {
 }
 
 function applySettings(): void {
-  for (const name of ['quality', 'view', 'light', 'sight', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
-  for (const name of ['hasCalls', 'hasAutoGas', 'hasAssist', 'hasShake', 'hasLens'] as const) field(name).checked = settings[name];
+  for (const name of ['quality', 'view', 'assist', 'light', 'sight', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
+  for (const name of ['hasCalls', 'hasAutoGas', 'hasShake', 'hasLens'] as const) field(name).checked = settings[name];
   paintSliders();
   isStale = true;
   world.view = settings.view;
@@ -167,7 +167,7 @@ function applySettings(): void {
   world.setLight(settings.light);
   world.shake = settings.hasShake ? 1 : 0;
   world.setLens(settings.hasLens);
-  drive.hasAssist = settings.hasAssist;
+  drive.assist = settings.assist;
   document.documentElement.classList.toggle('autoGas', settings.hasAutoGas);
   voice.isOn = settings.hasCalls;
   voice.volume = settings.volume;
@@ -648,6 +648,32 @@ function paintMore(rows: [string, string][]): void {
   }));
 }
 
+/**
+ * 제 속도로 들어가고도 차를 놓쳐서 난 사고의 수. 완주하면 다시 0부터 세고, 이만큼 이어지면 결과 창에서 운전 보조를 권해요.
+ * 너무 빨라서 난 사고(paintWhy)에는 권하지 않아요. 옆으로 덜 눕는 만큼 덜 느려져서, 브레이크를 안 밟는 사람은 더 일찍 박아요.
+ */
+let spills = 0;
+const STRUGGLE = 2;
+
+/** 결과의 첫 줄에서 운전 보조를 권해요. 누르면 그 자리가 고른 값으로 바뀌어요. */
+function offerAssist(): void {
+  const { outcome } = drive;
+  if (spills < STRUGGLE || !get('resultWhy').hidden || settings.assist !== 'normal' || best.sprint || outcome?.kind !== 'crash' || outcome.cause === 'storm') return;
+  const row = document.createElement('div'), value = document.createElement('dd'), raise = document.createElement('button');
+  raise.textContent = '높이기';
+  raise.setAttribute('aria-label', '운전 보조 높이기');
+  raise.onclick = () => {
+    settings.assist = 'high';
+    saveSettings(settings);
+    applySettings();
+    value.textContent = '높음';
+    get('result').querySelector<HTMLElement>('.go')!.focus();
+  };
+  value.append(raise);
+  row.append(Object.assign(document.createElement('dt'), { textContent: '운전 보조' }), value);
+  get('resultMore').prepend(row);
+}
+
 function paintButtons(again: string, repeat: string): void {
   get('again').querySelector('span')!.textContent = again;
   get('practise').textContent = repeat;
@@ -721,6 +747,8 @@ function finish(): void {
     get('steps').querySelectorAll('.new').forEach((step) => sound?.notch(0.45 + 0.13 * [...step.parentElement!.children].indexOf(step), 0.8));
   }
   paintWhy();
+  spills = isFinish ? 0 : spills + Number(outcome.cause !== 'storm' && get('resultWhy').hidden);
+  offerAssist();
   paintBends();
   paintButtons('다시 달리기', failedCorner() ? '이 코너 연습' : '');
   get('send').hidden = !isFinish || !loadBest(code).sprint;
@@ -933,7 +961,7 @@ function bind(): void {
       volume: Number(field('volume').value), engine: Number(field('engine').value), road: Number(field('road').value), music: Number(field('music').value),
       hasCalls: field('hasCalls').checked,
       hasAutoGas: field('hasAutoGas').checked,
-      hasAssist: field('hasAssist').checked,
+      assist: field('assist').value,
       hasShake: field('hasShake').checked,
       hasLens: field('hasLens').checked,
     });

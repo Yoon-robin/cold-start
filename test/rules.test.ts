@@ -70,9 +70,9 @@ test('같은 브레이크에도 빙판에서는 덜 서고, 눈이 안 쌓인 �
 });
 
 test('운전 보조를 끄면 같은 조작에 뒤가 더 크게 흐른다', () => {
-  const [on, off] = [true, false].map((hasAssist) => {
+  const [on, off] = (['normal', 'off'] as const).map((assist) => {
     const drive = placeAt(new Course(42), 100, 0, 17);
-    drive.hasAssist = hasAssist;
+    drive.assist = assist;
     let most = 0;
     for (let i = 0; i < 150; i++) { drive.step({ steer: 1, throttle: 1, brake: 0 }, TICK); most = Math.max(most, drive.slideAngle); }
     return most;

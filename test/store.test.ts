@@ -38,7 +38,7 @@ test('저장소에 다시 자리가 나면 못 남긴 기록까지 저장하고,
 });
 
 test('바꾼 설정은 하나도 빠짐없이 다시 읽힌다', () => {
-  const changed: Settings = { quality: 'low', view: 'hood', light: 1.4, sight: 70, volume: 0.2, engine: 0.3, road: 0.4, music: 0.5, hasCalls: true, hasAutoGas: true, hasAssist: false, hasShake: false, hasLens: false };
+  const changed: Settings = { quality: 'low', view: 'hood', light: 1.4, sight: 70, volume: 0.2, engine: 0.3, road: 0.4, music: 0.5, hasCalls: true, hasAutoGas: true, assist: 'high', hasShake: false, hasLens: false };
   assert.deepEqual(Object.keys(changed).sort(), Object.keys(loadSettings()).sort());
   saveSettings(changed);
   assert.deepEqual(loadSettings(), changed);
@@ -51,10 +51,17 @@ test('기계 목소리는 스스로 켠 사람에게만 들린다. 예전에 저
   assert.deepEqual([loadSettings().hasCalls, loadSettings().volume], [false, 0.4]);
 });
 
+test('켜고 끄기뿐이던 때 저장한 운전 보조를 그대로 잇는다', () => {
+  for (const [hasAssist, assist] of [[false, 'off'], [true, 'normal']] as const) {
+    kept.set('cold-start.settings', JSON.stringify({ hasAssist }));
+    assert.equal(loadSettings().assist, assist);
+  }
+});
+
 test('설정에 이상한 값이 있으면 그것만 기본값으로 읽는다', () => {
-  kept.set('cold-start.settings', JSON.stringify({ volume: 9, engine: 0.3, road: -1, sight: '넓게', light: 0, view: 'roof', hasAssist: 'no', hasCalls: true }));
-  const { volume, engine, road, sight, light, view, hasAssist, hasCalls } = loadSettings();
-  assert.deepEqual({ volume, engine, road, sight, light, view, hasAssist, hasCalls }, { volume: 0.8, engine: 0.3, road: 1, sight: 58, light: 1, view: 'cabin', hasAssist: true, hasCalls: true });
+  kept.set('cold-start.settings', JSON.stringify({ volume: 9, engine: 0.3, road: -1, sight: '넓게', light: 0, view: 'roof', assist: 'most', hasCalls: true }));
+  const { volume, engine, road, sight, light, view, assist, hasCalls } = loadSettings();
+  assert.deepEqual({ volume, engine, road, sight, light, view, assist, hasCalls }, { volume: 0.8, engine: 0.3, road: 1, sight: 58, light: 1, view: 'cabin', assist: 'normal', hasCalls: true });
   kept.set('cold-start.settings', '{깨진 글');
   assert.equal(loadSettings().volume, 0.8);
 });

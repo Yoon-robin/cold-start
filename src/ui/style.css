@@ -183,6 +183,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 #resultMore { border-top: 2px solid #eef3f766; } #resultMore:empty { display: none; }
 #resultMore div { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .5625rem 0 .5rem; border-bottom: 1px solid #eef3f73d; font-weight: 600; font-size: .9375rem; }
 #resultMore dd { font-size: 1.125rem; font-weight: 700; white-space: nowrap; }
+#resultMore button { margin: -.5625rem 0 -.5rem; padding: .5625rem 0 .5rem; min-height: 44px; font: 700 1rem var(--korean); color: var(--lamp); text-decoration: underline 1px; text-underline-offset: .3em; }
 /* 목표 다섯 칸. 넘을수록 정상에 가까워지는 계단이에요. 색을 못 가려도 채운 칸과 빈 칸으로 알아요. */
 #steps { display: flex; align-items: end; gap: .375rem; margin: 0 .1875rem .625rem; } #steps span { flex: 1; text-align: center; font-size: .9375rem; line-height: 1; color: var(--dim); }
 #steps i { display: block; height: calc(.625rem + .4375rem * var(--rise, 0)); margin-bottom: .4375rem; border-radius: 2px; transform: skewX(var(--lean)); transform-origin: bottom; box-shadow: inset 0 0 0 2px #eef3f73d; }

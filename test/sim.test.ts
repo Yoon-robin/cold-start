@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadBest, saveResult } from '../src/ui/store.ts';
-import { createCar, stepCar, type Car, type Controls, type Surface } from '../src/sim/car.ts';
+import { createCar, stepCar, type Assist, type Car, type Controls, type Surface } from '../src/sim/car.ts';
 import { placeAt } from './place.ts';
 import { Course, Drive, PENALTY, SPLIT, SPRINT, steerAlong } from '../src/sim/drive.ts';
 import { Caller, isTooFast, paceOf, speakNote, speakNumber } from '../src/sim/notes.ts';
@@ -53,24 +53,24 @@ test('헤어핀, 터널, 빙판이 모두 나온다', () => {
 test('직선 가속과 제동이 눈길답다', () => {
   const car = createCar(0, 0, 0);
   let t = 0;
-  while (car.vx < 100 / 3.6 && t < 30) { stepCar(car, { ...idle, throttle: 1 }, flat, true, 1 / 240); t += 1 / 240; }
+  while (car.vx < 100 / 3.6 && t < 30) { stepCar(car, { ...idle, throttle: 1 }, flat, 'normal', 1 / 240); t += 1 / 240; }
   assert.ok(t > 7 && t < 14, `0-100 ${t.toFixed(1)}s`);
   const from = car.z;
-  while (car.vx > 0.5) stepCar(car, { ...idle, brake: 1 }, flat, true, 1 / 240);
+  while (car.vx > 0.5) stepCar(car, { ...idle, brake: 1 }, flat, 'normal', 1 / 240);
   const stopping = from - car.z;
   assert.ok(stopping > 50 && stopping < 95, `제동 ${stopping.toFixed(0)}m`);
 });
 
 test('오른쪽으로 꺾으면 오른쪽으로 돌고, 어떤 조작에도 값이 터지지 않는다', () => {
-  for (const hasAssist of [true, false]) {
+  for (const assist of ['normal', 'off'] as const) {
     const car = createCar(0, 0, 0);
     car.vx = 15;
-    for (let i = 0; i < 240; i++) stepCar(car, { ...idle, steer: 1, throttle: 0.3 }, flat, hasAssist, 1 / 240);
+    for (let i = 0; i < 240; i++) stepCar(car, { ...idle, steer: 1, throttle: 0.3 }, flat, assist, 1 / 240);
     assert.ok(car.psi > 0.3 && car.x > 1);
     let r = 1;
     for (let i = 0; i < 20000; i++) {
       r = (r * 16807) % 2147483647;
-      stepCar(car, { steer: (r % 3) - 1, throttle: r % 2, brake: Number(r % 5 === 0) }, flat, hasAssist, 1 / 240);
+      stepCar(car, { steer: (r % 3) - 1, throttle: r % 2, brake: Number(r % 5 === 0) }, flat, assist, 1 / 240);
     }
     for (const v of Object.values(car)) assert.ok(Number.isFinite(v));
     assert.ok(Math.hypot(car.vx, car.vy) < 70);
@@ -80,24 +80,24 @@ test('오른쪽으로 꺾으면 오른쪽으로 돌고, 어떤 조작에도 값�
 type Keys = [from: number, steer: number, throttle: number][];
 const tick = (seconds: number) => seconds * 240 - 1;
 
-function measureSlide(kmh: number, hasAssist: boolean, seconds: number, keys: Keys, ground = flat) {
+function measureSlide(kmh: number, assist: Assist, seconds: number, keys: Keys, ground = flat) {
   const car = { ...createCar(0, 0, 0), vx: kmh / 3.6, gear: 1 };
   const angles: number[] = [], yaw: number[] = [];
   for (let i = 0; i < seconds * 240; i++) {
     const [, steer, throttle] = keys.findLast(([from]) => i / 240 >= from)!;
-    stepCar(car, { ...idle, steer, throttle }, ground, hasAssist, 1 / 240);
+    stepCar(car, { ...idle, steer, throttle }, ground, assist, 1 / 240);
     angles.push(-Math.atan2(car.vy, car.vx) * (180 / Math.PI));
     yaw.push(car.r * (180 / Math.PI));
   }
   return { angles, yaw };
 }
 
-function slideBy(kmh: number, hasAssist: boolean, seconds: number, keys: Keys): number[] {
-  return measureSlide(kmh, hasAssist, seconds, keys).angles;
+function slideBy(kmh: number, assist: Assist, seconds: number, keys: Keys): number[] {
+  return measureSlide(kmh, assist, seconds, keys).angles;
 }
 
 test('밟고 꺾으면 처음에는 천천히 돌고 뒤늦게 각이 커진다', () => {
-  const { angles, yaw } = measureSlide(60, true, 2, [[0, 1, 1]]);
+  const { angles, yaw } = measureSlide(60, 'normal', 2, [[0, 1, 1]]);
   assert.ok(yaw[tick(0.25)] > 12 && yaw[tick(0.25)] <= 20, `0.25초 회전 속도 ${yaw[tick(0.25)]}`);
   for (const [seconds, min, max] of [[0.5, 2, 6], [1, 14, 22], [1.5, 30, 42], [2, 42, 60]]) {
     const angle = angles[tick(seconds)];
@@ -109,17 +109,32 @@ test('밟고 꺾으면 처음에는 천천히 돌고 뒤늦게 각이 커진다'
 
 test('보조를 켜면 오래 꺾어도 돌아 버리지 않고 끄면 직접 잡아야 한다', () => {
   for (const kmh of [40, 60, 80]) {
-    const held = slideBy(kmh, true, 10, [[0, 1, 1]]), most = Math.max(...held.map(Math.abs));
+    const held = slideBy(kmh, 'normal', 10, [[0, 1, 1]]), most = Math.max(...held.map(Math.abs));
     assert.ok(held[tick(1.5)] > 28, `${kmh} km/h 1.5초 뒤 ${held[tick(1.5)]}`);
     assert.ok(most > 50 && most < 65, `${kmh} km/h 가장 클 때 ${most}`);
   }
-  assert.ok(Math.max(...slideBy(60, false, 6, [[0, 1, 1]])) > 60);
+  assert.ok(Math.max(...slideBy(60, 'off', 6, [[0, 1, 1]])) > 60);
+});
+
+test('보조를 높이면 누르는 동안에는 흐르고, 놓으면 곧 펴지고, 가속만 떼도 더 느려진다', () => {
+  for (const kmh of [50, 70, 90]) {
+    const held = slideBy(kmh, 'high', 10, [[0, 1, 1]]), most = Math.max(...held.map(Math.abs));
+    assert.ok(held[tick(2)] > 15 && most < 65, `${kmh} km/h 2초 뒤 ${held[tick(2)]}°, 가장 클 때 ${most}°`);
+    const [normal, high] = (['normal', 'high'] as const).map((assist) => Math.max(...slideBy(kmh, assist, 4, [[0, 1, 1], [1, 0, 1]]).slice(tick(2)).map(Math.abs)));
+    assert.ok(high < 8 && high < normal * 0.5, `${kmh} km/h 놓고 1초 뒤 보통 ${normal}°, 높음 ${high}°`);
+  }
+  const [normal, high] = (['normal', 'high'] as const).map((assist) => {
+    const car = { ...createCar(0, 0, 0), vx: 80 / 3.6, gear: 2 };
+    for (let i = 0; i < 480; i++) stepCar(car, idle, flat, assist, 1 / 240);
+    return 80 - car.vx * 3.6;
+  });
+  assert.ok(high > normal * 1.6 && high < 25, `가속을 떼고 2초에 줄어든 빠르기: 보통 ${normal}, 높음 ${high} km/h`);
 });
 
 test('빙판과 고갯마루에서도 출발하거나 반대로 넘길 때 돌아 버리지 않는다', () => {
   for (const ground of [{ ...flat, mu: 0.3 }, { ...flat, load: 0.55 }, { ...flat, riseAhead: 0.07, riseRight: 0.06 }]) {
     for (const kmh of [0, 20, 60, 100]) {
-      const { angles, yaw } = measureSlide(kmh, true, 12, [[0, 1, 1], [2, -1, 1]], ground);
+      const { angles, yaw } = measureSlide(kmh, 'normal', 12, [[0, 1, 1], [2, -1, 1]], ground);
       assert.ok(angles.every(Number.isFinite) && yaw.every(Number.isFinite));
       // 오르막에서 출발 직후 바퀴에 힘이 실리기 전에는 잠시 뒤로 밀려요.
       const peak = Math.max(...angles.slice(kmh ? 0 : 60).map(Math.abs));
@@ -131,15 +146,15 @@ test('빙판과 고갯마루에서도 출발하거나 반대로 넘길 때 돌�
 test('하중이 가벼운 빙판에서 저속으로 오래 꺾어도 옆으로 돌아 버리지 않는다', () => {
   const ice = { ...flat, mu: 0.3, load: 0.55 };
   for (const steer of [0.75, 1]) {
-    const { angles } = measureSlide(5, true, 15, [[0, steer, 1]], ice);
+    const { angles } = measureSlide(5, 'normal', 15, [[0, steer, 1]], ice);
     assert.ok(Math.max(...angles.map(Math.abs)) < 80);
   }
 });
 
 test('톡 누르거나 가속을 떼고 꺾으면 뒤가 크게 흐르지 않는다', () => {
   for (const kmh of [40, 60, 80]) {
-    const tap = Math.max(...slideBy(kmh, true, 3, [[0, 1, 1], [0.2, 0, 1]]).map(Math.abs));
-    const coast = Math.max(...slideBy(kmh, true, 3, [[0, 1, 0]]).map(Math.abs));
+    const tap = Math.max(...slideBy(kmh, 'normal', 3, [[0, 1, 1], [0.2, 0, 1]]).map(Math.abs));
+    const coast = Math.max(...slideBy(kmh, 'normal', 3, [[0, 1, 0]]).map(Math.abs));
     assert.ok(tap < 7 && coast < 14, `${kmh} km/h 톡 ${tap}, 떼고 ${coast}`);
   }
 });
@@ -150,7 +165,7 @@ test('브레이크를 밟으며 꺾으면 차가 안쪽으로 던져지고, 계�
   const angleAfter = (brake: number) => {
     const car = createCar(0, 0, 0);
     car.vx = 80 / 3.6;
-    for (let t = 0; t < 1; t += 1 / 240) stepCar(car, t < 0.6 ? { steer: 1, throttle: 0, brake } : { steer: 1, throttle: 1, brake: 0 }, packed, true, 1 / 240);
+    for (let t = 0; t < 1; t += 1 / 240) stepCar(car, t < 0.6 ? { steer: 1, throttle: 0, brake } : { steer: 1, throttle: 1, brake: 0 }, packed, 'normal', 1 / 240);
     return -Math.atan2(car.vy, car.vx);
   };
   assert.ok(angleAfter(1) > angleAfter(0) + 0.04, `${angleAfter(1)} ${angleAfter(0)}`);
@@ -158,7 +173,7 @@ test('브레이크를 밟으며 꺾으면 차가 안쪽으로 던져지고, 계�
     const car = createCar(0, 0, 0);
     car.vx = kmh / 3.6;
     while (car.vx > 15 / 3.6) {
-      stepCar(car, { steer: 1, throttle: 0, brake: 1 }, { ...flat, mu }, true, 1 / 240);
+      stepCar(car, { steer: 1, throttle: 0, brake: 1 }, { ...flat, mu }, 'normal', 1 / 240);
       assert.ok(Math.atan2(-car.vy, car.vx) < 0.62, `${kmh} km/h mu ${mu}: 각 ${Math.atan2(-car.vy, car.vx)}`);
       // 빙판에서는 서기 직전에 조금 되돌아요.
       if (mu === packed.mu) assert.ok(car.r > -0.03, `${kmh} km/h: ${car.vx * 3.6} km/h에서 r ${car.r}`);
@@ -174,7 +189,7 @@ test('브레이크를 꽉 밟아도 핸들이 먹고, 꺾었다고 더 멀리 �
       car.vx = kmh / 3.6;
       let turned = 0, far = 0;
       for (let t = 0; car.vx > 0.6; t += 1 / 240) {
-        stepCar(car, { steer, throttle: 0, brake: 1 }, { ...flat, mu: 0.7 }, true, 1 / 240);
+        stepCar(car, { steer, throttle: 0, brake: 1 }, { ...flat, mu: 0.7 }, 'normal', 1 / 240);
         far += Math.hypot(car.vx, car.vy) / 240;
         if (t < 1) turned = car.psi + Math.atan2(car.vy, car.vx);
       }
@@ -187,33 +202,33 @@ test('브레이크를 꽉 밟아도 핸들이 먹고, 꺾었다고 더 멀리 �
 });
 
 test('가속하며 1초 꺾고 손을 놓으면 1.5초 이상 깊게 흐른다', () => {
-  const { angles, yaw } = measureSlide(60, true, 3, [[0, 1, 1], [1, 0, 1]]);
+  const { angles, yaw } = measureSlide(60, 'normal', 3, [[0, 1, 1], [1, 0, 1]]);
   assert.ok(yaw[tick(1.25)] > 28 && yaw[tick(1.5)] > 18);
   assert.ok(angles.slice(tick(1.25), tick(2.75) + 1).every((a) => a >= 24 && a <= 40));
   assert.ok(Math.max(...angles) < 40 && angles[tick(1.75)] > angles[tick(1.25)] + 4);
-  const slow = slideBy(40, true, 3, [[0, 1, 1], [1, 0, 1]]);
+  const slow = slideBy(40, 'normal', 3, [[0, 1, 1], [1, 0, 1]]);
   assert.ok(slow[tick(2.5)] > 12 && Math.max(...slow) < 40);
 });
 
 test('반 초만 꺾고 가속하면 조금 더 흐르다가 서서히 펴진다', () => {
-  const { angles, yaw } = measureSlide(60, true, 3, [[0, 1, 1], [0.5, 0, 1]]);
+  const { angles, yaw } = measureSlide(60, 'normal', 3, [[0, 1, 1], [0.5, 0, 1]]);
   assert.ok(angles[tick(1)] > angles[tick(0.5)] + 3 && Math.max(...angles) < 14);
   assert.ok(angles[tick(1.5)] > 5 && angles[tick(1.5)] < angles[tick(1)] && Math.abs(angles[tick(3)]) < 2);
   assert.ok(Math.min(...yaw.slice(120)) > -3);
 });
 
 test('가속과 조향을 함께 놓으면 회전이 반전되지 않고 두세 초에 걸쳐 펴진다', () => {
-  const { angles, yaw } = measureSlide(60, true, 4, [[0, 1, 1], [1, 0, 0]]);
+  const { angles, yaw } = measureSlide(60, 'normal', 4, [[0, 1, 1], [1, 0, 0]]);
   assert.ok(yaw[tick(1.25)] > 18 && yaw[tick(1.5)] > 7 && Math.min(...yaw.slice(240)) >= -3);
   for (let i = tick(1.25); i <= tick(2.25); i += 60) assert.ok(yaw[i] < yaw[i - 60]);
   assert.ok(angles[tick(1.25)] > angles[tick(1)] + 4 && angles[tick(2)] > 10 && angles[tick(2.5)] > 6);
   assert.ok(angles.slice(tick(3.5)).every((a) => Math.abs(a) < 6));
-  const slow = slideBy(40, true, 3, [[0, 1, 1], [1, 0, 0]]);
+  const slow = slideBy(40, 'normal', 3, [[0, 1, 1], [1, 0, 0]]);
   assert.ok(slow[tick(2)] > 5 && Math.abs(slow[tick(2.5)]) < 4);
 });
 
 test('1초 뒤 맞대면 관성으로 더 흐르다가 0.8~1.1초 만에 반대쪽으로 넘어간다', () => {
-  const { angles, yaw } = measureSlide(60, true, 2.5, [[0, 1, 1], [1, -1, 1]]);
+  const { angles, yaw } = measureSlide(60, 'normal', 2.5, [[0, 1, 1], [1, -1, 1]]);
   const crossing = angles.findIndex((a, i) => i >= 240 && a <= 0);
   assert.ok(angles[tick(1.25)] > 22 && yaw[tick(1.25)] > 10 && yaw[tick(1.5)] < -10);
   assert.ok(crossing >= tick(1.8) && crossing <= tick(2.1), `${(crossing + 1) / 240 - 1}초`);
@@ -221,16 +236,16 @@ test('1초 뒤 맞대면 관성으로 더 흐르다가 0.8~1.1초 만에 반대�
 });
 
 test('드리프트는 핸들을 반대로 꺾으면 보조가 꺼져 있어도 1초 안에 잡힌다', () => {
-  for (const hasAssist of [true, false]) for (const kmh of [40, 60, 80]) {
-    const angles = slideBy(kmh, hasAssist, 2, [[0, 1, 1], [1, -1, 1]]);
-    assert.ok(angles[240] > 11 && angles[2 * 240 - 1] < 3, `${hasAssist} ${kmh} km/h ${angles[240]} -> ${angles[2 * 240 - 1]}`);
+  for (const assist of ['normal', 'off'] as const) for (const kmh of [40, 60, 80]) {
+    const angles = slideBy(kmh, assist, 2, [[0, 1, 1], [1, -1, 1]]);
+    assert.ok(angles[240] > 11 && angles[2 * 240 - 1] < 3, `${assist} ${kmh} km/h ${angles[240]} -> ${angles[2 * 240 - 1]}`);
   }
 });
 
 test('옆으로 밀리며 저속 경계를 지나도 앞바퀴가 갑자기 꺾이지 않는다', () => {
   const steerAt = (vx: number) => {
     const car = { ...createCar(0, 0, 0), vx, vy: 1, throttle: 0.6, steer: 0.15 };
-    stepCar(car, { ...idle, throttle: 1 }, flat, true, 1 / 240);
+    stepCar(car, { ...idle, throttle: 1 }, flat, 'normal', 1 / 240);
     return car.steer;
   };
   assert.ok(Math.abs(steerAt(2.0001) - steerAt(1.9999)) < 0.001);
@@ -238,9 +253,9 @@ test('옆으로 밀리며 저속 경계를 지나도 앞바퀴가 갑자기 꺾�
 
 test('톡 맞대면 드리프트가 이어지고, 0.3초 맞대면 잡히고, 계속 맞대면 반대로 흐른다', () => {
   for (const kmh of [40, 60, 80]) {
-    const kept = slideBy(kmh, true, 8, [[0, 1, 1], [1, -1, 1], [1.15, 0, 1]]);
-    const caught = slideBy(kmh, true, 3, [[0, 1, 1], [1, -1, 1], [1.3, 0, 1]]);
-    const held = slideBy(kmh, true, 2.5, [[0, 1, 1], [1, -1, 1]]);
+    const kept = slideBy(kmh, 'normal', 8, [[0, 1, 1], [1, -1, 1], [1.15, 0, 1]]);
+    const caught = slideBy(kmh, 'normal', 3, [[0, 1, 1], [1, -1, 1], [1.3, 0, 1]]);
+    const held = slideBy(kmh, 'normal', 2.5, [[0, 1, 1], [1, -1, 1]]);
     // 125차례부터는 밟고 있으면 이어져요. 줄지는 않아도 되지만 끝없이 깊어지면 안 돼요.
     assert.ok(kept[tick(2.5)] > 14 && Math.max(...kept) < 42, `${kmh} km/h 톡 ${kept[tick(2.5)]} ${Math.max(...kept)}`);
     // 처음 온 사람은 이만큼만 맞대요. 밟고 있어도 반대로 넘어가지 않고 천천히 펴져야 해요.
@@ -251,8 +266,8 @@ test('톡 맞대면 드리프트가 이어지고, 0.3초 맞대면 잡히고, �
 
 test('S자에서 반대로 넘긴 드리프트도 더디지 않게 깊어지고, 맞대다 놓으면 가라앉는다', () => {
   for (const kmh of [60, 80]) {
-    const swung = slideBy(kmh, true, 2.6, [[0, 1, 1], [1.2, -1, 1]]);
-    const caught = slideBy(kmh, true, 5, [[0, 1, 1], [1, -1, 1], [1.9, 0, 1]]);
+    const swung = slideBy(kmh, 'normal', 2.6, [[0, 1, 1], [1.2, -1, 1]]);
+    const caught = slideBy(kmh, 'normal', 5, [[0, 1, 1], [1, -1, 1], [1.9, 0, 1]]);
     assert.ok(swung.at(-1)! < -11.5, `${kmh} km/h ${swung.at(-1)}`);
     assert.ok(Math.min(...caught) > -18 && Math.abs(caught.at(-1)!) < 4, `${kmh} km/h ${caught.at(-1)}`);
     for (let i = tick(3); i < tick(5); i += 60) assert.ok(caught[i + 60] > caught[i], '반대로 흐른 것은 계속 가라앉아요');
@@ -261,20 +276,20 @@ test('S자에서 반대로 넘긴 드리프트도 더디지 않게 깊어지고,
 
 test('가속을 떼며 넘기면 반대쪽으로 더 일찍 넘어가고 스핀은 나지 않는다', () => {
   for (const kmh of [50, 60, 80]) {
-    const lifted = slideBy(kmh, true, 6, [[0, -1, 1], [0.5, 1, 0], [0.8, 1, 1]]);
-    const held = slideBy(kmh, true, 1.5, [[0, -1, 1], [0.5, 1, 1]]);
+    const lifted = slideBy(kmh, 'normal', 6, [[0, -1, 1], [0.5, 1, 0], [0.8, 1, 1]]);
+    const held = slideBy(kmh, 'normal', 1.5, [[0, -1, 1], [0.5, 1, 1]]);
     assert.ok(lifted[tick(1)] > held[tick(1)] + 1 && lifted[tick(1.5)] > 12);
     assert.ok(lifted.slice(0, tick(2) + 1).every((a) => Math.abs(a) < 45));
     assert.ok(Math.max(...lifted.map(Math.abs)) < 65, `${kmh} km/h 던지기`);
-    const tap = slideBy(kmh, true, 1.25, [[0, -1, 1], [0.25, 1, 0], [0.55, 1, 1]]);
-    assert.ok(tap[tick(1.25)] < slideBy(kmh, true, 1, [[0, 1, 1]])[tick(1)]);
+    const tap = slideBy(kmh, 'normal', 1.25, [[0, -1, 1], [0.25, 1, 0], [0.55, 1, 1]]);
+    assert.ok(tap[tick(1.25)] < slideBy(kmh, 'normal', 1, [[0, 1, 1]])[tick(1)]);
   }
 });
 
 test('양쪽 페달을 밟아도 조향이 먹고 스틱이 가운데를 스쳐도 튕기지 않는다', () => {
   function run(input: (t: number) => Partial<Controls>): Car {
     const car = { ...createCar(0, 0, 0), vx: 60 / 3.6, gear: 2 };
-    for (let i = 0; i < 240 * 1.5; i++) stepCar(car, { ...idle, ...input(i / 240) }, flat, true, 1 / 240);
+    for (let i = 0; i < 240 * 1.5; i++) stepCar(car, { ...idle, ...input(i / 240) }, flat, 'normal', 1 / 240);
     return car;
   }
   const slide = ({ vx, vy }: Car) => Math.abs(Math.atan2(vy, vx)) * 57.3;
@@ -298,7 +313,7 @@ test('크게 던진 뒤에는 핸들을 놓고 밟고만 있어도 누운 채로
   for (const speed of [60, 85]) {
     const throwFor = (seconds: number, until: number) => {
       const car = createCar(0, 0, 0); car.vx = speed / 3.6; car.gear = speed > 70 ? 2 : 1;
-      for (let i = 0; i < until * 240; i++) stepCar(car, { steer: i < seconds * 240 ? 1 : 0, throttle: 1, brake: 0 }, flat, true, 1 / 240);
+      for (let i = 0; i < until * 240; i++) stepCar(car, { steer: i < seconds * 240 ? 1 : 0, throttle: 1, brake: 0 }, flat, 'normal', 1 / 240);
       return { angle: -Math.atan2(car.vy, car.vx) * 57.3, speed: Math.hypot(car.vx, car.vy) * 3.6 };
     };
     const held = throwFor(1, 4);
@@ -310,18 +325,18 @@ test('크게 던진 뒤에는 핸들을 놓고 밟고만 있어도 누운 채로
 
 test('가속하며 짧게 여러 번 꺾어도 각이 쌓이지 않는다', () => {
   const taps = Array.from({ length: 16 }, (_, i): Keys[number] => [i * 0.2, i % 2 ? 0 : 1, 1]);
-  const tapped = slideBy(50, true, 3.2, taps);
+  const tapped = slideBy(50, 'normal', 3.2, taps);
   assert.ok(Math.max(...tapped.map(Math.abs)) < 7 && tapped.at(-1)! > 1);
 });
 
 test('직선에서 작은 옆 밀림이 좌우 흔들림으로 커지지 않는다', () => {
-  for (const hasAssist of [true, false]) {
-    const { angles, yaw } = measureSlide(60, hasAssist, 10, [[0, 0, 1]]);
+  for (const assist of ['normal', 'off'] as const) {
+    const { angles, yaw } = measureSlide(60, assist, 10, [[0, 0, 1]]);
     assert.ok(angles.every((a) => a === 0) && yaw.every((r) => r === 0));
     for (const mu of [0.3, 0.64]) {
       const car = { ...createCar(0, 0, 0), vx: 16, vy: 0.02 };
       for (let i = 0; i < 10 * 240; i++) {
-        stepCar(car, { ...idle, throttle: 1 }, { ...flat, mu }, hasAssist, 1 / 240);
+        stepCar(car, { ...idle, throttle: 1 }, { ...flat, mu }, assist, 1 / 240);
         assert.ok(Math.abs(car.vy) <= 0.02 && Math.abs(car.r) < 0.005);
       }
     }
@@ -329,8 +344,8 @@ test('직선에서 작은 옆 밀림이 좌우 흔들림으로 커지지 않는�
 });
 
 test('가속을 잠깐 뗐다 다시 밟으면 각이 조금 줄어도 드리프트가 이어진다', () => {
-  const held = slideBy(60, true, 2.5, [[0, 1, 1], [1.3, 0, 1]]);
-  const lifted = slideBy(60, true, 2.5, [[0, 1, 1], [1.3, 0, 0], [1.5, 0, 1]]);
+  const held = slideBy(60, 'normal', 2.5, [[0, 1, 1], [1.3, 0, 1]]);
+  const lifted = slideBy(60, 'normal', 2.5, [[0, 1, 1], [1.3, 0, 0], [1.5, 0, 1]]);
   assert.ok(lifted[tick(2)] < held[tick(2)] - 3 && lifted[tick(2.5)] > 25);
 });
 
@@ -338,14 +353,14 @@ test('깊은 눈에서 가속만 남겨도 옆으로 돌아 버리지 않는다'
   const car = { ...createCar(0, 0, 0), vx: 80 / 3.6, gear: 2 };
   const snow = { ...flat, mu: 0.5, drag: 0.62 };
   for (let i = 0; i < 720; i++) {
-    stepCar(car, { ...idle, steer: Number(i < 240), throttle: 1 }, snow, true, 1 / 240);
+    stepCar(car, { ...idle, steer: Number(i < 240), throttle: 1 }, snow, 'normal', 1 / 240);
     assert.ok(Math.abs(Math.atan2(car.vy, car.vx)) < 1);
   }
 });
 
 test('밟고 있으면 5단까지 올라가고, 천천히 세우면 1단까지 내려오고, 후진은 느리다', () => {
   const car = createCar(0, 0, 0), seen = new Set<number>();
-  const drive = (seconds: number, input: Partial<typeof idle>) => { for (let i = 0; i < seconds * 240; i++) { stepCar(car, { ...idle, ...input }, flat, true, 1 / 240); seen.add(car.gear); } };
+  const drive = (seconds: number, input: Partial<typeof idle>) => { for (let i = 0; i < seconds * 240; i++) { stepCar(car, { ...idle, ...input }, flat, 'normal', 1 / 240); seen.add(car.gear); } };
   drive(40, { throttle: 1 });
   assert.deepEqual([...seen], [0, 1, 2, 3, 4]);
   while (car.vx > 1) drive(1 / 240, { brake: 0.3 });
@@ -358,15 +373,15 @@ test('밟고 있으면 5단까지 올라가고, 천천히 세우면 1단까지 �
 test('보조를 끄고 빙판에서 바퀴가 헛돌아도 엔진 회전수는 한계에서 더 오르지 않는다', () => {
   const car = createCar(0, 0, 0);
   let most = 0;
-  for (let i = 0; i < 40 * 240; i++) { stepCar(car, { ...idle, throttle: 1 }, { ...flat, mu: 0.3 }, false, 1 / 240); most = Math.max(most, car.rpm); }
+  for (let i = 0; i < 40 * 240; i++) { stepCar(car, { ...idle, throttle: 1 }, { ...flat, mu: 0.3 }, 'off', 1 / 240); most = Math.max(most, car.rpm); }
   assert.ok(most > 6600 && most < 6760, `${Math.round(most)} rpm`);
 });
 
 test('손을 놓으면 서 있고, 브레이크를 계속 밟으면 후진한다', () => {
   const car = createCar(0, 0, 0);
-  for (let i = 0; i < 240; i++) stepCar(car, idle, { ...flat, riseAhead: 0.08 }, true, 1 / 240);
+  for (let i = 0; i < 240; i++) stepCar(car, idle, { ...flat, riseAhead: 0.08 }, 'normal', 1 / 240);
   assert.equal(car.vx, 0);
-  for (let i = 0; i < 480; i++) stepCar(car, { ...idle, brake: 1 }, flat, true, 1 / 240);
+  for (let i = 0; i < 480; i++) stepCar(car, { ...idle, brake: 1 }, flat, 'normal', 1 / 240);
   assert.ok(car.vx < -1);
 });
 
@@ -705,9 +720,9 @@ test('빠르게 비스듬히 눈에 빠져도 달리던 속도의 절반은 남�
 
 test('드리프트는 부딪히면 사라지고, 나아간 길보다 길게 쳐주지 않는다', () => {
   let lost = 0, caught = 0;
-  for (const code of [1234, 77, 4242, 5150, 8080]) for (const hasAssist of [true, false]) {
+  for (const code of [1234, 77, 4242, 5150, 8080]) for (const assist of ['normal', 'off'] as const) {
     const drive = new Drive('sprint', new Course(code));
-    drive.hasAssist = hasAssist;
+    drive.assist = assist;
     // 셈의 한 걸음씩 봐요. 화면 한 장으로 보면 잡자마자 부딪힌 것이 한꺼번에 보여요.
     for (let i = 0; i < 240 * 90 && !drive.outcome; i++) {
       const { slide, caught: last } = drive, weave = Math.sign(Math.sin(i / 92));
@@ -726,7 +741,7 @@ test('드리프트는 부딪히면 사라지고, 나아간 길보다 길게 쳐�
 
 test('돌아 버린 것은 잡은 드리프트가 아니다', () => {
   const drive = new Drive('sprint', new Course(1234));
-  drive.hasAssist = false;
+  drive.assist = 'off';
   drive.car.vx = 15;
   let most = 0;
   for (let i = 0; i < 60 * 4 && drive.car.vx > 0; i++) { drive.step({ steer: -1, throttle: 1, brake: 0 }, 1 / 60); most = Math.max(most, drive.slide); assert.equal(drive.impacts.length, 0); }
@@ -851,7 +866,7 @@ test('느릴 때 맞댄 키를 조금 늦게 놓아도 반대쪽으로 넘어간
     const car = createCar(0, 0, 0);
     car.vx = kmh / 3.6;
     car.gear = 1;
-    const run = (seconds: number, steer: number) => { for (let i = 0; i < seconds * 240; i++) stepCar(car, { steer, throttle: 1, brake: 0 }, { ...flat, mu: 0.7 }, true, 1 / 240); };
+    const run = (seconds: number, steer: number) => { for (let i = 0; i < seconds * 240; i++) stepCar(car, { steer, throttle: 1, brake: 0 }, { ...flat, mu: 0.7 }, 'normal', 1 / 240); };
     const drift = () => Math.atan2(car.vy, car.vx) * 180 / Math.PI;
     run(0.8, -1);
     assert.ok(drift() > 5, `${kmh} km/h 첫 각 ${drift()}`);

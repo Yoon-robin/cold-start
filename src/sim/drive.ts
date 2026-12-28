@@ -1,4 +1,4 @@
-import { CAR, clutchSlip, createCar, hit, stepCar, type Car, type Controls } from './car.ts';
+import { CAR, clutchSlip, createCar, hit, stepCar, type Assist, type Car, type Controls } from './car.ts';
 import { CELL, Forest } from './forest.ts';
 import type { Corner, Entry } from './notes.ts';
 import { clamp, lerp, smoothstep } from './random.ts';
@@ -141,7 +141,7 @@ export class Drive {
   /** 연습하는 굽이. 그 굽이만 돌면 끝나요. */
   readonly practice: Corner | null;
   readonly car: Car;
-  hasAssist = true;
+  assist: Assist = 'normal';
   spot: Spot;
   /** 처음 페달을 밟은 때부터 잰 시간(초) */
   time = 0;
@@ -380,7 +380,7 @@ export class Drive {
       riseAhead: rise(s * 1.3, -c * 1.3),
       riseRight: rise(c * 0.75, s * 0.75),
       load: clamp(1 + (crest * car.vx * car.vx) / 9.81, 0.55, 1.35),
-    }, this.hasAssist, dt);
+    }, this.assist, dt);
     if (deep > dig) {
       // 눈둑은 바깥으로 미끄러질수록 세게 받아요. 돌아올 때 미는 힘은 눈의 저항보다 작게 둬요.
       const angle = car.psi - p.psi, side = Math.sign(this.spot.lat);

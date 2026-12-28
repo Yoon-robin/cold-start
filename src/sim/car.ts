@@ -11,6 +11,11 @@ const wheelbase = CAR.front + CAR.rear;
 /** 출발할 때 힘을 셈하려고 붙잡아 두는 회전수(공회전에 보태는 rpm)와, 귀에 들리는 클러치가 물리는 회전수, 다 붙어서 바퀴와 같아지는 회전수 */
 const CLUTCH = { hold: 1500, bite: 1550, free: 3200 } as const;
 
+/** 운전 보조. high는 처음 온 사람이 미끄러짐을 쉽게 잡게 해요. */
+export type Assist = 'off' | 'normal' | 'high';
+/** 보조가 high일 때: 옆으로 흐르는 동안 맞대는 데 더하는, 돌던 기세(초)와 가속을 뗐을 때 엔진이 붙잡는 배율. 둘은 짝이에요. 옆으로 덜 누우면 그만큼 덜 느려져서, 브레이크를 안 밟는 사람은 오히려 더 박아요. */
+const CALM = { lead: 0.25, coast: 3 } as const;
+
 export interface Controls { steer: number; throttle: number; brake: number }
 export interface Surface {
   mu: number;
@@ -65,7 +70,8 @@ const lateral = (slip: number) => Math.sin(1.38 * Math.atan(8.5 * slip));
 
 const approach = (from: number, to: number, step: number) => from + clamp(to - from, -step, step);
 
-function steeringAngle(car: Car, speed: number, drift: number, mu: number, hasAssist: boolean): number {
+function steeringAngle(car: Car, speed: number, drift: number, mu: number, assist: Assist): number {
+  const hasAssist = assist !== 'off';
   const { hand, throttle, brake, r, sway } = car;
   const angle = Math.abs(drift);
   const counter = hand * drift > 0;
@@ -85,7 +91,8 @@ function steeringAngle(car: Car, speed: number, drift: number, mu: number, hasAs
   // 잡은 차가 반대쪽으로 넘어올 때 키를 놓거나 맞대면 돌던 기세를 더 받아요. 아니면 늦게 놓는 사람은 곧은 길에서도 계속 휘청여요.
   // 새로 던진 드리프트나 반대로 누르고 있을 때까지 받으면 관성으로 흐르는 맛이 없어져요. 빠를 때 받으면 이어지는 굽이를 못 돌아요.
   const settle = 0.4 * power * (1 - Math.max(0, hand * Math.sign(r))) * smoothstep(0.02, 0.1, sway * Math.sign(r)) * (1 - smoothstep(15, 22, speed));
-  const caster = (drift - slip - (lead + settle) * r) * follow;
+  const calm = assist === 'high' ? CALM.lead * smoothstep(0.03, 0.12, angle) : 0;
+  const caster = (drift - slip - (lead + Math.max(settle, calm)) * r) * follow;
 
   // 고속 타력 주행에서는 덜 꺾어도 맞대는 쪽은 끝까지 쓸 수 있어요.
   const coast = smoothstep(10, 20, speed) * (1 - throttle) * (1 - brake);
@@ -93,7 +100,8 @@ function steeringAngle(car: Car, speed: number, drift: number, mu: number, hasAs
   return hand * lock * (0.7 + 0.3 * Math.abs(hand)) + caster;
 }
 
-export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: boolean, dt: number): void {
+export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assist, dt: number): void {
+  const hasAssist = assist !== 'off';
   const speed = Math.hypot(car.vx, car.vy);
   const roll = clamp(speed / 4, 0, 1);
 
@@ -121,7 +129,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
   car.brake = stop;
   car.throttle = approach(car.throttle, gas, 8 * dt);
 
-  const wanted = steeringAngle(car, speed, drift, ground.mu, hasAssist);
+  const wanted = steeringAngle(car, speed, drift, ground.mu, assist);
   car.steer = approach(car.steer, clamp(wanted, -1.05, 1.05), 8 * dt);
 
   const ratio = ratioOf(car.gear), wheel = wheelRpm(car);
@@ -147,7 +155,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, hasAssist: b
     drive = Math.min(drive, gripR * (0.99 - 0.33 * (1 - grip) * turn)) * (1 - 0.8 * catching);
   }
   if (car.gear < 0) drive *= car.vx < -7 ? 0 : -0.8;
-  const engineBrake = (1 - car.throttle) * (260 + car.rpm * 0.11) * Math.sign(car.vx) * clamp(Math.abs(car.vx), 0, 1);
+  const engineBrake = (1 - car.throttle) * (260 + car.rpm * 0.11) * (assist === 'high' ? CALM.coast : 1) * Math.sign(car.vx) * clamp(Math.abs(car.vx), 0, 1);
 
   const grab = clamp(car.vx / 0.4, -1, 1);
   // 제동력은 진행을 거슬러 작용하고, 회전은 두 축의 옆힘으로 정해요.

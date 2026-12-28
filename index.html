@@ -155,7 +155,7 @@
       </section>
       <section id="setDrive" role="tabpanel" aria-labelledby="tabDrive">
       <label><span>자동 가속<small>핸들과 브레이크만 조작</small></span><input type="checkbox" name="hasAutoGas"></label>
-      <label><span>운전 보조<small>미끄러질 때 차가 도는 것을 막아 줘요</small></span><input type="checkbox" name="hasAssist"></label>
+      <div class="pick" role="radiogroup" aria-label="운전 보조"><span>운전 보조</span><label><input type="radio" name="assist" value="off"><b>끔</b></label><label><input type="radio" name="assist" value="normal"><b>보통</b></label><label><input type="radio" name="assist" value="high"><b>높음</b></label></div>
       <label><span>흔들림<small>화면과 게임패드 진동</small></span><input type="checkbox" name="hasShake"></label>
       <p class="keys more">
         <span><kbd>드래그</kbd> 둘러보기</span> <span><kbd>H</kbd> 표시 숨기기</span> <span><kbd>F</kbd> 전체 화면</span> <span><kbd>V</kbd> 녹화</span>
