@@ -196,25 +196,38 @@ export function bakeClumps(size: number): THREE.DataTexture {
   return bake({ size, heights: addFbm(heights, size, 24, 70, 4, 2.4), strength: 1, color() {} }, (h) => clamp(0.32 + h / 13, 0, 1)).normalMap;
 }
 
-/** 할로겐 하향등 무늬: 위는 어둡게 잘리고, 가운데 아래가 가장 밝아요. */
+/** 전조등이 닿는 데까지: 가운데에서 옆과 위아래로 벌어진 각의 탄젠트 */
+export const BEAM_REACH = { x: 1.96, y: 0.842 } as const;
+
+/**
+ * 할로겐 하향등이 그쪽으로 내는 세기 0..1. across와 up은 가운데에서 옆(오른쪽이 +)과 위로 벌어진 각의 탄젠트예요.
+ * 위는 어둡게 잘리고, 가운데 아래가 가장 밝아요. 옆으로는 30도에서 가운데의 열에 하나, 45도에서 서른에 하나쯤이 남아요. 이것이 없으면 급한 굽이에서 지금 가려는 쪽 길이 까매요.
+ */
+export function beamAt(across: number, up: number): number {
+  const x = across / BEAM_REACH.y, y = up / BEAM_REACH.y;
+  const spots = Math.exp(-(((x + 0.09) / 0.2) ** 2)) + Math.exp(-(((x - 0.13) / 0.22) ** 2));
+  const wide = Math.exp(-((x / 0.8) ** 2));
+  // 오른쪽 위로 살짝 올라가는 컷오프
+  const below = 0.05 + clamp(x, 0, 1) * 0.16 - y;
+  const upper = smoothstep(-0.07, 0.045, below);
+  const fall = Math.exp(-Math.max(0, below) * 5) + 0.002;
+  // 위로 새는 빛도 차 바로 앞에서는 거두어요. 보닛 시점에서 눈이 하얗게 타요.
+  const near = Math.exp(-Math.max(0, below - 0.13) * 9);
+  const main = (upper * fall * (spots * 0.5 + wide * 0.52) + wide * 0.13 * near * smoothstep(0.95, 0, Math.abs(y - 0.1))) * smoothstep(1, 0.3, Math.hypot(x, y));
+  // 옆으로 퍼진 빛은 컷오프가 무뎌서 나무 밑동까지 조금 새요.
+  const side = 0.13 * Math.exp(-(across ** 2)) * smoothstep(0.25, 0.7, Math.abs(across)) * smoothstep(-0.3, 0.12, below) * Math.exp(-Math.max(0, below) * 2.2);
+  return main * smoothstep(Math.cos(0.7), Math.cos(0.35), 1 / Math.hypot(1, across, up)) + side;
+}
+
 export function paintBeam(): THREE.CanvasTexture {
-  return paint(512, 512, (g) => {
-    const image = g.createImageData(512, 512);
-    for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) {
-      const x = (i - 256) / 256, y = (256 - j) / 256;
-      const spots = Math.exp(-(((x + 0.09) / 0.2) ** 2)) + Math.exp(-(((x - 0.13) / 0.22) ** 2));
-      const wide = Math.exp(-((x / 0.8) ** 2));
-      // 오른쪽 위로 살짝 올라가는 컷오프
-      const cut = 0.05 + Math.max(0, x) * 0.16;
-      const below = cut - y;
-      const upper = smoothstep(-0.07, 0.045, below);
-      const fall = Math.exp(-Math.max(0, below) * 5) + 0.002;
-      // 위로 새는 빛도 차 바로 앞에서는 거두어요. 보닛 시점에서 눈이 하얗게 타요.
-      const near = Math.exp(-Math.max(0, below - 0.13) * 9);
-      const streak = 1 + 0.07 * softNoise(x * 24, y * 5, 3);
-      const light = (upper * fall * (spots * 0.5 + wide * 0.52) + wide * 0.13 * near * smoothstep(0.95, 0, Math.abs(y - 0.1))) * streak * smoothstep(1, 0.3, Math.hypot(x, y));
+  const w = 1024, h = 512;
+  return paint(w, h, (g) => {
+    const image = g.createImageData(w, h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const across = ((i / w) * 2 - 1) * BEAM_REACH.x, up = (1 - (j / h) * 2) * BEAM_REACH.y;
+      const light = beamAt(across, up) * (1 + 0.07 * softNoise((across / BEAM_REACH.y) * 24, (up / BEAM_REACH.y) * 5, 3));
       const v = clamp(light, 0, 1) ** (1 / 2.2) * 255;
-      const o = (j * 512 + i) * 4;
+      const o = (j * w + i) * 4;
       image.data[o] = image.data[o + 1] = image.data[o + 2] = v;
       image.data[o + 3] = 255;
     }

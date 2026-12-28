@@ -27,7 +27,7 @@ import { Stand, type Pose } from './stand.ts';
 import { LAMPS, Snowfall } from './snowfall.ts';
 import { Stormfront } from './stormfront.ts';
 import { Terrain } from './terrain.ts';
-import { paintBeam } from './textures.ts';
+import { BEAM_REACH, paintBeam } from './textures.ts';
 import { Trees } from './trees.ts';
 import { CURB } from './tunnel.ts';
 import { Wreck } from './wreck.ts';
@@ -54,9 +54,14 @@ if (!THREE.ShaderChunk.lights_pars_begin.includes(FALLOFF)) throw new Error('thr
 THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(FALLOFF,
   'getDistanceAttenuation( spotLight.distance > 100. ? length( vec2( lightDistance, 18. ) ) : lightDistance, spotLight.distance');
 
+// 무늬 밖(발밑과 머리 위)에는 빛이 없어요. 그대로 두면 무늬가 끝난 곳부터 가운데만큼 밝아요.
+const UNPAINTED = 'inSpotLightMap ? directLight.color * spotColor.rgb : directLight.color';
+if (!THREE.ShaderChunk.lights_fragment_begin.includes(UNPAINTED)) throw new Error('three.js의 전조등 무늬 셰이더가 바뀌었어요');
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(UNPAINTED, 'inSpotLightMap ? directLight.color * spotColor.rgb : vec3( 0. )');
+
 const PRESET = {
-  low: { trees: 105, land: 125, ahead: 200, shadow: 1024, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3, taps: 24 },
-  high: { trees: 165, land: 190, ahead: 300, shadow: 2048, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2, taps: 48 },
+  low: { trees: 105, land: 125, ahead: 200, shadow: 768, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3, taps: 24 },
+  high: { trees: 165, land: 190, ahead: 300, shadow: 1536, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2, taps: 48 },
 } as const;
 
 /** 주행 상태를 읽어 화면을 그려요. 주행을 바꾸지는 않아요. */
@@ -150,13 +155,16 @@ export class World {
     this.scene.matrixAutoUpdate = this.scene.matrixWorldAutoUpdate = false;
     this.cabin = new Cabin(this.rearTarget.texture);
     this.body.add(this.cabin.group);
-    this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, 190, 0.7, 0.5, 1.45);
+    this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, 190, Math.atan(BEAM_REACH.x), 0.25, 1.45);
     this.headlight.map = paintBeam();
     this.headlight.castShadow = true;
-    this.headlight.shadow.mapSize.setScalar(this.preset.shadow);
-    this.headlight.shadow.camera.near = 0.6;
-    this.headlight.shadow.bias = -0.0006;
-    this.headlight.shadow.normalBias = 0.03;
+    const { shadow, angle } = this.headlight;
+    shadow.mapSize.set(this.preset.shadow * 2, this.preset.shadow);
+    shadow.focus = Math.atan(BEAM_REACH.y) / angle;
+    shadow.aspect = BEAM_REACH.x / BEAM_REACH.y / 2;
+    shadow.camera.near = 0.6;
+    shadow.bias = -0.0006;
+    shadow.normalBias = 0.03;
     this.headlight.position.set(0, 0.72, -2.15);
     this.headlight.target.position.set(0, 0.52, -22);
     this.tail.position.set(0, 0.8, 2.2);
