@@ -21,6 +21,12 @@ const RUMBLE = { every: 50, last: 120 } as const;
 /** 앉은 채로 고개를 돌릴 수 있는 각(rad) */
 const GLANCE = 1.25;
 
+/**
+ * 핸들 단추를 누른 엄지가 미는 거리(px)와 꺾는 세기. 누르면 끝까지 꺾고, 반대쪽으로 밀면 그만큼 풀리다가 옆 단추까지 가면 반대로 끝까지 꺾여요.
+ * slack까지는 누르다 흔들린 것으로 봐요. 바깥으로 더 민 거리는 세지 않아서, 어디서든 되밀면 바로 풀려요.
+ */
+const THUMB = { slack: 8, still: 0.08 } as const;
+
 const findPad = () => navigator.getGamepads?.().find((g) => g?.connected && g.mapping === 'standard');
 
 /** 화면의 조작 안내와 페달을 마지막으로 쓴 것 하나에 맞춰요. 휴대폰에 패드를 붙이면 페달이 비켜나고, 화면을 건드리면 돌아와요. */
@@ -64,6 +70,8 @@ export class Input {
   /** 메뉴를 옮기는 데 쓴 ↑↓. 누른 채 출발해도 페달이 되지 않게, 뗄 때까지 기억해요. */
   private readonly spent = new Set<string>();
   private readonly padHeld = new Set<number>();
+  /** 화면의 핸들 단추로 꺾는 세기(-1..1) */
+  private thumb = 0;
   private isStickLook = false;
   private rumbledAt = -Infinity;
   private isRumbling = false;
@@ -109,20 +117,40 @@ export class Input {
   }
 
   /**
-   * 손가락을 떼지 않고 옆 단추로 밀어도, 단추 사이를 눌러도 가장 가까운 단추가 눌려요.
+   * 페달은 손가락을 떼지 않고 옆 단추로 밀어도, 단추 사이를 눌러도 가장 가까운 단추가 눌려요. 핸들은 민 만큼 꺾여요(THUMB).
    * 아이폰은 통화나 알림이 끼어들면 손가락을 뗐다는 신호를 빠뜨릴 때가 있어요. 누른 손가락을 기억해 두면 단추가 눌린 채 남으니,
    * 사건이 올 때마다 지금 화면에 닿아 있는 손가락만 보고 새로 정해요.
    */
   private follow(touch: HTMLElement): void {
     const groups = [...touch.querySelectorAll<HTMLElement>(':scope > div')].map((area) => ({ area, buttons: [...area.querySelectorAll<HTMLElement>('[data-pedal]')] }));
     // 결과나 멈춤 화면에서는 페달이 숨어서 자리를 잴 수 없어요. 그동안은 손가락마다 마지막에 누르던 단추를 그대로 둬요.
-    const chosen = new Map<number, HTMLElement>();
+    const chosen = new Map<number, HTMLElement>(), thumbs = new Map<number, { x: number; at: number; full: number }>();
     const press = (fingers: readonly Touch[]) => {
-      for (const id of chosen.keys()) if (!fingers.some((f) => f.identifier === id)) chosen.delete(id);
+      for (const past of [chosen, thumbs]) for (const id of past.keys()) if (!fingers.some((f) => f.identifier === id)) past.delete(id);
       for (const { area, buttons } of groups) {
-        const own = fingers.filter((f) => area.contains(f.target as Node));
-        if (area.getClientRects().length) for (const f of own) {
-          const distance = (button: HTMLElement) => { const { left, width } = button.getBoundingClientRect(); return Math.abs(left + width / 2 - f.clientX); };
+        const own = fingers.filter((f) => area.contains(f.target as Node)), isShown = area.getClientRects().length > 0;
+        const middle = (button: HTMLElement) => { const { left, width } = button.getBoundingClientRect(); return left + width / 2; };
+        if (buttons[0].dataset.pedal === 'left') {
+          for (const { identifier: id, clientX: x } of own) {
+            const thumb = thumbs.get(id);
+            if (thumb) {
+              const most = thumb.full + THUMB.slack;
+              thumb.at = clamp(thumb.at + x - thumb.x, -most, most);
+              thumb.x = x;
+            } else if (isShown) {
+              const [left, right] = buttons.map(middle), full = (right - left - THUMB.slack) / 2;
+              thumbs.set(id, { x, full, at: (full + THUMB.slack) * (x < (left + right) / 2 ? -1 : 1) });
+            }
+          }
+          const sum = clamp([...thumbs.values()].reduce((all, { at, full }) => all + clamp(at / full, -1, 1), 0), -1, 1);
+          this.thumb = Math.abs(sum) < THUMB.still ? 0 : sum;
+          area.style.setProperty('--steer', this.thumb.toFixed(2));
+          if (this.thumb && Math.abs(this.thumb) < 0.8) area.classList.add('known');
+          for (const button of buttons) button.classList.toggle('held', this.thumb * (button.dataset.pedal === 'left' ? -1 : 1) > 0);
+          continue;
+        }
+        if (isShown) for (const f of own) {
+          const distance = (button: HTMLElement) => Math.abs(middle(button) - f.clientX);
           chosen.set(f.identifier, buttons.reduce((a, b) => (distance(b) < distance(a) ? b : a)));
         }
         const pressed = new Set(own.map((f) => chosen.get(f.identifier)));
@@ -133,6 +161,8 @@ export class Input {
         }
       }
     };
+    // 뗀 신호가 빠진 채 같은 번호로 새로 댄 손가락이 옛 자리에서 이어지지 않게 해요. 크롬은 번호를 다시 써요.
+    addEventListener('touchstart', (e) => { for (const f of e.changedTouches) thumbs.delete(f.identifier); }, { capture: true, passive: true });
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) addEventListener(type, (e) => press([...e.touches]), { capture: true, passive: true });
     // 빠르게 두 번 눌러도 화면이 커지거나 글자가 골라지지 않게 해요.
     touch.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
@@ -143,7 +173,7 @@ export class Input {
   read(): Controls {
     const is = (pedal: Pedal) => this.held.has(`touch-${pedal}`) || [...this.held].some((code) => KEYS[code] === pedal);
     const controls: Controls = {
-      steer: Number(is('right')) - Number(is('left')), throttle: Number(is('gas')), brake: Number(is('brake')),
+      steer: clamp(Number(is('right')) - Number(is('left')) + this.thumb, -1, 1), throttle: Number(is('gas')), brake: Number(is('brake')),
     };
     const pad = findPad();
     if (!pad) return controls;

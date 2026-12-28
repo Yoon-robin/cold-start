@@ -146,13 +146,17 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 #pauseButton svg { width: 1.875rem; stroke-width: 5; transform: skewX(var(--lean)); filter: drop-shadow(0 1px 4px #070d17); }
 
 /* 휴대폰: 발밑의 고무 페달과 핸들 화살표 */
-#touch { display: none; }
+#touch { --key: 4.875rem; --tall: 5.125rem; display: none; }
 .touch.driving #touch { position: fixed; inset: auto 0 0; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; animation: appear .2s .12s backwards; }
 @keyframes appear { from { opacity: 0; } }
 /* 길을 보며 누르면 엄지가 단추를 벗어나요. 단추 위와 옆, 화면 끝까지 눌러도 가까운 단추가 눌리게 빈 자리까지 받아요. */
-#touch > div { --side: max(1rem, env(safe-area-inset-left)); display: flex; gap: .625rem; align-items: flex-end; width: min(50%, 14rem + var(--side)); padding: 3.5rem 0 var(--foot) var(--side); pointer-events: auto; touch-action: none; }
+#touch > div { --side: max(1rem, env(safe-area-inset-left)); position: relative; display: flex; gap: .625rem; align-items: flex-end; width: min(50%, 14rem + var(--side)); padding: 3.5rem 0 var(--foot) var(--side); pointer-events: auto; touch-action: none; }
 #touch > div + div { --side: max(1rem, env(safe-area-inset-right)); justify-content: flex-end; padding-inline: 0 var(--side); }
-#touch button { position: relative; isolation: isolate; width: 4.875rem; height: 5.125rem; display: grid; place-items: center; font-size: min(.875rem, 4vw); font-weight: 800; }
+/* 엄지가 핸들을 얼마나 꺾고 있는지. 가운데에서 꺾는 쪽으로 차올라요. */
+#touch p { position: absolute; left: var(--side); bottom: calc(var(--foot) + var(--tall) + .4375rem); width: calc(var(--key) * 2 + .625rem); height: 5px; margin: 0; background: linear-gradient(90deg, #0000 calc(50% - 1px), var(--snow) 0 calc(50% + 1px), #0000 0) #344860e0; }
+#touch i { position: absolute; inset: 0 0 0 50%; background: var(--lamp); transform-origin: 0; transform: scaleX(var(--steer, 0)); }
+#touch small { position: absolute; inset: auto 0 100%; padding-bottom: .375rem; text-align: center; font-size: .8125rem; font-weight: 700; text-shadow: 0 1px 6px #070d17; transition: opacity .4s; } #touch .known small { opacity: 0; }
+#touch button { position: relative; isolation: isolate; width: var(--key); height: var(--tall); display: grid; place-items: center; font-size: min(.875rem, 4vw); font-weight: 800; }
 /* 손가락과 가까운 쪽을 단추 중심으로 재니, 기울이거나 눌러도 판만 움직여요. */
 #touch button::before { content: ''; position: absolute; inset: 5% 4%; z-index: -1; transform: skewX(var(--lean)); border-radius: 4px; background: #1a2a40ed; border-top: 4px solid #899cb1; box-shadow: 0 5px #060c16; transition: .09s; }
 #touch button:has(span)::before { inset: 16% 0 8%; background-image: repeating-linear-gradient(var(--rib, 0deg), #060c1699 0 3px, transparent 3px 8px); }
@@ -327,7 +331,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
   #delta { position: absolute; left: calc(100% + .375rem); top: 0; margin: 0; font-size: .8125rem; padding-inline: .5rem; } #recording { font-size: 0; right: calc(var(--right) + 2.875rem); }
   .touch.driving #toast { left: auto; right: 1.375rem; bottom: calc(var(--foot) + 8rem); transform: none; max-width: 44vw; font-size: .9062rem; padding: .375rem .75rem; }
   #far, #lead { font-size: .8125rem; white-space: nowrap; }
-  #touch button { width: 20.5vw; max-width: 5.5rem; }
+  #touch { --key: min(20.5vw, 5.5rem); }
   .panel { --fade: max(env(safe-area-inset-top), min(4rem, 7vh)); inset: auto 0 0; width: 100%; max-height: 100%; padding: var(--fade) 1.25rem var(--foot); background: linear-gradient(#070d1700, #070d17e0 var(--fade), #070d17f5); animation-name: rise; }
   dialog { inset: auto 0 0; width: 100%; height: auto; max-height: 100dvh; padding: 1.25rem 1.25rem max(1.125rem, env(safe-area-inset-bottom)); background: #070d17f0; } @keyframes slide { from { opacity: 0; translate: 0 2rem; } }
   :is(#resultMain, .flying) { font-size: clamp(3.75rem, min(18vw, 15vh), 7.5rem); }
@@ -362,8 +366,8 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
   /* 결과가 길어도 다시 보는 차가 위에 남고, 단추는 넘겨 보는 동안에도 아래에 있어요. */
   #result { max-height: 82dvh; } #result .row { position: sticky; bottom: calc(-1 * var(--foot)); margin-bottom: calc(-1 * var(--foot)); padding: .75rem 0 var(--foot); background: linear-gradient(#0a101a00, #0a101a .75rem); }
   /* 핸들 바로 위에 속도를 놓으면 그 위로 안내 세 줄이 앞유리 아래에 들어가요. */
-  .touch .speed { bottom: calc(var(--foot) + 5.625rem); }
-  .touch #hint { bottom: calc(var(--foot) + 10rem); }
+  .touch .speed { bottom: calc(var(--foot) + 7.75rem); }
+  .touch #hint { bottom: calc(var(--foot) + 12.25rem); }
   #hint { width: max-content; max-width: 94%; white-space: pre-line; }
   #hint::first-line { font-size: 1.125em; font-weight: 800; color: var(--lamp); }
 }
@@ -396,7 +400,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
   #week { margin: 0; grid-template-columns: auto repeat(7, 1fr); align-items: center; }
   #week::before { grid-column: auto; margin-right: 1rem; }
   .under { margin-top: .375rem; }
-  #touch button { width: 4.375rem; height: 4.25rem; } #touch [data-pedal=gas] { height: 6.125rem; }
+  #touch { --key: 4.375rem; --tall: 4.25rem; } #touch small { inset: 50% auto auto calc(100% + .625rem); translate: 0 -50%; padding: 0; white-space: nowrap; } #touch [data-pedal=gas] { height: 6.125rem; }
   .touch .speed { bottom: auto; top: 11.125rem; } #kmh { font-size: 3.75rem; } #rev { width: 10rem; height: .5625rem; margin-bottom: .625rem; } .touch.driving #toast { left: 50%; right: auto; bottom: 34%; transform: translateX(-50%); max-width: none; }
   /* 속도계 위아래에는 자리가 없어서, 방향 단추와 브레이크 사이에 놓아요. */
   .touch #slide { position: fixed; left: calc(max(1rem, env(safe-area-inset-left)) + 10rem); bottom: max(1.125rem, env(safe-area-inset-bottom)); font-size: 1rem; } .touch #slide i { width: 3.25rem; margin-right: .375rem; } .touch #slide small { font-size: .8125rem; }
