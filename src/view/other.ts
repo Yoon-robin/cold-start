@@ -5,7 +5,7 @@ import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
 import { findSteer } from '../sim/trace.ts';
 import type { Burst } from './burst.ts';
 import { SHINE } from './snowfall.ts';
-import { buildHeadlamps, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, poseWheel, repaint } from './sedan.ts';
+import { buildHeadlamps, buildPlates, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, MY_NUMBER, poseWheel, repaint } from './sedan.ts';
 import { paintGlow } from './textures.ts';
 
 // 미등은 늘 옅게 번지고, 브레이크를 밟으면 확 밝아져요. 번짐이 없으면 멀리 있는 차의 꽁무니가 까맣게 꺼져 보여요.
@@ -59,8 +59,8 @@ export class Other {
   private readonly haze: THREE.Sprite;
   private readonly pool: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
-  /** paint가 없으면 내 차와 같은 색이에요. */
-  constructor(parts: Parts, paint?: number) {
+  /** paint와 number가 없으면 내 차와 같은 차예요. */
+  constructor(parts: Parts, paint?: number, number = MY_NUMBER) {
     this.glow = new THREE.SpriteMaterial({ map: parts.glow, ...SHINE, depthWrite: false, fog: true });
     this.halos = [-1, 1].map((side) => {
       const halo = new THREE.Sprite(this.glow);
@@ -71,7 +71,7 @@ export class Other {
     this.haze.position.set(0, 1, -6);
     this.haze.scale.set(9, 5, 1);
     this.pool = new THREE.Mesh(parts.pool, new THREE.MeshBasicMaterial({ map: parts.glow, ...SHINE, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-    this.body.add(new THREE.Mesh(paint === undefined ? parts.shell : repaint(parts.shell, paint), this.shell), new THREE.Mesh(parts.tails, this.red), new THREE.Mesh(parts.headlamps, this.white), ...this.halos);
+    this.body.add(new THREE.Mesh(paint === undefined ? parts.shell : repaint(parts.shell, paint), this.shell), new THREE.Mesh(buildPlates(number), this.shell), new THREE.Mesh(parts.tails, this.red), new THREE.Mesh(parts.headlamps, this.white), ...this.halos);
     this.wheels = Array.from({ length: 4 }, () => new THREE.Mesh(parts.wheel, this.shell));
     for (const each of this.wheels) each.matrixAutoUpdate = false;
     this.group.add(this.body, this.haze, this.pool, ...this.wheels, new THREE.Mesh(parts.shade, this.shell));

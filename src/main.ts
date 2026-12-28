@@ -10,12 +10,11 @@ import { callCorner, Caller, isCornerOf, paceOf, wasTooFast, type Corner } from 
 import { Tape } from './sim/tape.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
 import { describeGap, describeFarthest, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, nameTarget } from './ui/hud.ts';
-import { PAINTS } from './net/paints.ts';
 import { Lobby } from './ui/lobby.ts';
 import { bindTaps, holdGas, Input, type Action } from './ui/input.ts';
 import { buildLink, parseLink, parseRoomLink } from './ui/link.ts';
 import { drawMap } from './ui/map.ts';
-import { signPhoto } from './ui/photo.ts';
+import { signPhoto, type Driver } from './ui/photo.ts';
 import { Recorder } from './ui/recorder.ts';
 import { Rumble, STILL } from './ui/rumble.ts';
 import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveResult, saveSettings, saveSlide } from './ui/store.ts';
@@ -332,11 +331,12 @@ const lobby = new Lobby({
   },
   onGather(crew, you) {
     crowd = crew;
-    world.paint(PAINTS[you]);
+    world.paint(you);
     if (screen === 'party') world.gather(crew);
   },
   onGo: startRace,
   onOver() { toast('제한 시간이 끝났어요'); showParty(); },
+  hasSummit: () => Boolean(course.road.yard),
   onLeave() { setCode(code); },
   onCut() {
     if (screen === 'driving' || screen === 'paused') { setAddress(code); toast('방 연결이 끊겨 혼자 달려요'); return; }
@@ -522,20 +522,22 @@ function download(file: File): void {
 /** 막 찍은 기념사진 */
 let photo: File | null = null;
 
-/** 완주한 차를 정상석 옆에 세우고 찍어 보여 줘요. */
+/** 완주한 차를 정상석 옆에 세우고 찍어 보여 줘요. 친구와 달렸으면 모두의 차가 함께 서요. */
 async function openPhoto(): Promise<void> {
-  const shot = world.takePhoto(1600, 1000);
+  const from = screen, { drivers, you } = from === 'party' ? lobby.lineup : { drivers: [{ id: 0, name: '', time: drive.time }] as readonly Driver[], you: 0 };
+  const shot = drivers.length > 1 ? world.takePhoto(1600, 1000, drivers.map(({ id }) => id), you) : world.takePhoto(1600, 1000);
   if (!shot) return;
   const day = new Date();
-  signPhoto(shot, { code, time: drive.time, day });
+  signPhoto(shot, { code, day, drivers });
   const blob = await new Promise<Blob | null>((done) => shot.toBlob(done, 'image/jpeg', 0.92));
   // 그새 다시 달리기 시작했으면 띄우지 않아요.
-  if (screen !== 'result') return;
+  if (screen !== from) return;
   if (!blob) return toast('사진을 만들지 못했어요');
   photo = new File([blob], `cold-start-${code}-${day.toLocaleString('sv').replace(/\D/g, '').slice(2)}.jpg`, { type: 'image/jpeg' });
   const picture = album.querySelector('img')!;
   URL.revokeObjectURL(picture.src);
   picture.src = URL.createObjectURL(photo);
+  picture.alt = drivers.length > 1 ? '정상석 양옆에 나란히 세운 차들' : '정상석 옆에 세운 내 차';
   album.showModal();
 }
 
@@ -909,7 +911,7 @@ function bind(): void {
   if (isFile) get('share').textContent = '길 번호 복사';
   get('share').onclick = () => void copyLink();
   get('send').onclick = () => void sendRecord();
-  get('photo').onclick = () => void openPhoto();
+  get('photo').onclick = get('partyPhoto').onclick = () => void openPhoto();
   get('keepPhoto').onclick = () => void keepPhoto();
   get('closePhoto').onclick = () => album.close();
   get('openSettings').onclick = openPause;

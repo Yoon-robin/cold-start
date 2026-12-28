@@ -248,8 +248,8 @@ export class World {
 
   /** 길가에 세운 내 차 앞에 방의 친구들을 세워요. */
   gather(crew: Crew | null): void { this.friends.follow(crew); }
-  /** 밖에서 본 내 차의 색. null이면 본래 색이에요. */
-  paint(hue: number | null): void { this.own.paint(hue); }
+  /** 밖에서 본 내 차를 방의 자리(0..7)에 맞는 색과 번호로 바꿔요. null이면 본래 차예요. */
+  paint(seat: number | null): void { this.own.paint(seat); }
 
   /** 밖에서 보던 차에 타요. 새 주행을 이어서 보여 주고, 카메라가 문을 지나 운전석에 앉아요. */
   board(drive: Drive, company?: Parameters<World['show']>[1]): void {
@@ -286,19 +286,22 @@ export class World {
     this.rewind();
   }
 
-  /** 정상석 옆에 세운 내 차를 찍어요. 보던 화면은 그대로 돌아와요. 휴게소가 없는 길이면 null이에요. */
-  takePhoto(width: number, height: number): HTMLCanvasElement | null {
-    const { portrait } = this.summit, { drive, replay, isOutside, camera } = this;
+  /** 정상석 옆에 세운 차를 찍어요. seats는 함께 설 차들의 자리(0..7)를 닿은 차례로, me는 그 가운데 내 차가 몇 번째인지예요. 보던 화면은 그대로 돌아와요. 휴게소가 없는 길이면 null이에요. */
+  takePhoto(width: number, height: number, seats: readonly number[] = [], me = 0): HTMLCanvasElement | null {
+    const portrait = this.summit.compose(Math.max(1, seats.length)), { drive, replay, stand, isOutside, camera } = this;
     if (!portrait) return null;
-    const { x, z, psi } = portrait, still = drive.copy();
+    const { x, z, psi } = portrait.cars[me], still = drive.copy();
     Object.assign(still.car, { x, z, psi, vx: 0, vy: 0, r: 0, ax: 0, ay: 0, steer: 0, brake: 0 });
-    still.spot = drive.road.locate(x, z, drive.spot.index);
+    still.spot = drive.road.locate(x, z, portrait.near);
     this.portrait = portrait;
+    this.stand = null;
     this.drive = still;
     this.replay = null;
     this.isOutside = true;
     camera.clearViewOffset();
     this.settle();
+    const twins = seats.flatMap((seat, i) => i === me ? [] : [this.own.buildTwin(seat, this.rest(portrait.cars[i], portrait.near), still)]);
+    if (twins.length) this.scene.add(...twins);
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(width, height, false);
     this.post.resize(width, height, 1);
@@ -307,13 +310,24 @@ export class World {
     for (let i = 0; i < 6; i++) { this.post.isCut = true; this.fade = 1; this.render(1 / 60); }
     const photo = Object.assign(document.createElement('canvas'), { width, height });
     photo.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0);
+    this.scene.remove(...twins);
     this.portrait = null;
+    this.stand = stand;
     this.drive = drive;
     this.replay = replay;
     this.isOutside = isOutside;
     this.settle();
     this.resize();
     return photo;
+  }
+
+  /** 길가에 멈춰 세운 차의 자세 */
+  private rest({ x, z, psi }: Portrait['cars'][number], near: number): THREE.Matrix4 {
+    const { road } = this.drive, s = Math.sin(psi), c = Math.cos(psi);
+    const h = (f: number, r: number) => { const a = x + s * f + c * r, b = z - c * f + s * r; return road.height(a, b, road.locate(a, b, near)); };
+    const fl = h(CAR.front, -0.78), fr = h(CAR.front, 0.78), rl = h(-CAR.rear, -0.78), rr = h(-CAR.rear, 0.78);
+    return new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(Math.atan((fl + fr - rl - rr) / (2 * (CAR.front + CAR.rear))), -psi, Math.atan2(fr + rr - fl - rl, 3.12), 'YXZ'))
+      .setPosition(x, (fl + fr + rl + rr) / 4, z);
   }
 
   /** 차를 밖에서 보는지. 차의 겉모습과 차 안을 바꿔 그려요. */

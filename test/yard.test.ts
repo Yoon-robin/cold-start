@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive, SPRINT } from '../src/sim/drive.ts';
 import { CELL } from '../src/sim/forest.ts';
-import { START, STEP, YARD } from '../src/sim/road.ts';
+import { POST_GAP, POST_LAT, START, STEP, YARD } from '../src/sim/road.ts';
 
 const courses = Array.from({ length: 60 }, (_, i) => new Course(i * 37 + 1));
 
@@ -50,4 +50,22 @@ test('빈터로 들어간 차는 휴게소 건물을 뚫고 지나가지 않아�
   };
   assert.equal(put(9), null);
   assert.deepEqual(put(YARD.wall + 0.5), { kind: 'crash', cause: 'lost' });
+});
+
+test('빈터로 드나드는 자리에는 길가의 봉이 없어서 밟히지 않아요', () => {
+  const course = courses.find(({ road }) => road.yard && Math.ceil(road.yard.from / POST_GAP) * POST_GAP <= road.yard.to)!, { road } = course, { from, to, side } = road.yard!;
+  const treads = (s: number, side: number) => {
+    const drive = new Drive('free', course), p = road.at(s);
+    Object.assign(drive.car, { x: p.x + Math.cos(p.psi) * side * POST_LAT, z: p.z + Math.sin(p.psi) * side * POST_LAT, psi: p.psi, vx: 6 });
+    drive.spot = road.locate(drive.car.x, drive.car.z, Math.round((s - START) / STEP));
+    drive.step({ throttle: 0, brake: 0, steer: 0, handbrake: 0 } as never, 1 / 60);
+    return drive.impacts.some((impact) => impact.what === 'post');
+  };
+  const inside = Math.ceil(from / POST_GAP) * POST_GAP;
+  assert.ok(road.isMouth(inside, side) && !road.isMouth(inside, -side));
+  assert.ok(!road.isMouth(from - 2, side) && !road.isMouth(to + 2, side));
+  assert.equal(treads(inside, side), false);
+  // 같은 길이라도 빈터가 아닌 곳의 봉은 그대로 밟혀요.
+  const outside = Array.from({ length: 60 }, (_, i) => 1600 + i * POST_GAP).find((s) => { const p = road.at(s); return !p.tunnel && p.rail !== side && Math.abs(p.k) < 0.004; })!;
+  assert.equal(treads(outside, side), true);
 });

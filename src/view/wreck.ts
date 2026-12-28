@@ -39,7 +39,7 @@ export class Wreck {
     const snow = [mound(0, 1.38, 0.34, 0.66, 0.24, 0.72), mound(0, 0.8, -1.5, 0.95, 0.34, 0.95), mound(0, 0.85, 1.85, 0.9, 0.2, 0.42),
       mound(-1, 0.05, -0.5, 1.15, 0.72, 3), mound(1, 0.05, 0.2, 1.2, 0.85, 3.2), mound(0, 0.05, -2.4, 1.8, 0.85, 1.5), mound(0.25, 0.05, 2.7, 1.5, 0.42, 1.1)];
     this.halos = [-1, 1].map((side) => new THREE.Sprite(this.glow).translateX(side * (CAR.halfWidth - 0.2)).translateY(0.69).translateZ(2.4));
-    this.group.add(new THREE.Mesh(buildShell(), this.shell), new THREE.Mesh(mergeGeometries(snow), this.snow), new THREE.Mesh(buildTails(), this.lamp), ...this.halos);
+    this.group.add(new THREE.Mesh(buildShell('4729'), this.shell), new THREE.Mesh(mergeGeometries(snow), this.snow), new THREE.Mesh(buildTails(), this.lamp), ...this.halos);
     this.group.rotation.order = 'YXZ';
     this.group.visible = false;
   }

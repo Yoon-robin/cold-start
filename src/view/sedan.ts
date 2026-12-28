@@ -89,8 +89,24 @@ function drift(w: number, from: number, to: number, h: number, roof: boolean): T
   return tint(g, (x, y, z) => mix(0x788594, SNOW, .65 + .28 * noise2(x * 9 + y, z * 7, seed)), -.1);
 }
 
+/** 번호판 숫자의 획. 칸은 가로 4, 세로 7이에요. */
+const DIGITS: readonly number[][] = [
+  [0, 1, 0, 6, 1, 7, 3, 7, 4, 6, 4, 1, 3, 0, 1, 0, 0, 1],
+  [.6, 5.6, 2, 7, 2, 0],
+  [0, 6, 1, 7, 3, 7, 4, 6, 4, 5, 0, .3, 4, .3],
+  [0, 6.5, 1, 7, 3, 7, 4, 6, 4, 4.5, 2, 3.7, 4, 3, 4, 1, 3, 0, 1, 0, 0, .6],
+  [3, 0, 3, 7, -.3, 2, 4.2, 2],
+  [4, 7, .4, 7, 0, 3.8, 1, 4.3, 3, 4.3, 4, 3.3, 4, 1, 3, 0, 1, 0, 0, .7],
+  [3.7, 6.6, 3, 7, 1, 7, 0, 5.5, 0, 1, 1, 0, 3, 0, 4, 1, 4, 3, 3, 4, 1, 4, 0, 3],
+  [0, 7, 4, 7, 1, 0],
+  [1, 3.7, 0, 4.7, 0, 6, 1, 7, 3, 7, 4, 6, 4, 4.7, 3, 3.7, 1, 3.7, 0, 2.7, 0, 1, 1, 0, 3, 0, 4, 1, 4, 2.7, 3, 3.7],
+  [.3, .4, 1, 0, 3, 0, 4, 1.5, 4, 6, 3, 7, 1, 7, 0, 6, 0, 4, 1, 3, 3, 3, 4, 4],
+];
+/** 내 차의 번호 */
+export const MY_NUMBER = '3402';
+
 // 번호판은 앞뒤에 같은 글자를 써요. 가는 획마다 상자를 만들면 차 한 대에 수백 면이 더 들어요.
-function plate(front: boolean): THREE.BufferGeometry {
+function plate(front: boolean, number: string): THREE.BufferGeometry {
   const xyz: number[] = [], indices: number[] = [];
   const z = front ? -2.22 : BACK + .017, y = front ? .4 : .685, side = front ? -1 : 1;
   const stroke = (x: number, h: number, scale: number, path: number[]) => {
@@ -104,20 +120,24 @@ function plate(front: boolean): THREE.BufferGeometry {
       indices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
     }
   };
-  const two = [0, 6, 1, 7, 3, 7, 4, 6, 4, 5, 0, .3, 4, .3];
-  stroke(-.024, .031, .0044, two);
-  stroke(.009, .031, .0044, [0, 7, 4, 7, 1, 0]);
+  stroke(-.024, .031, .0044, DIGITS[2]);
+  stroke(.009, .031, .0044, DIGITS[7]);
   stroke(-.138, -.044, .007, [0, 5, 3, 5, 2.8, 2, 0, 0]);
   stroke(-.138, -.044, .007, [5, 6, 5, -1]);
   stroke(-.138, -.044, .007, [5, 2, 6.5, 2]);
-  stroke(-.058, -.051, .009, [0, 6.5, 1, 7, 3, 7, 4, 6, 4, 4.5, 2, 3.7, 4, 3, 4, 1, 3, 0, 1, 0, 0, .6]);
-  stroke(-.002, -.051, .009, [3, 0, 3, 7, -.3, 2, 4.2, 2]);
-  stroke(.051, -.051, .009, [0, 1, 0, 6, 1, 7, 3, 7, 4, 6, 4, 1, 3, 0, 1, 0, 0, 1]);
-  stroke(.106, -.051, .009, two);
+  for (const [i, x] of [-.058, -.002, .051, .106].entries()) stroke(x, -.051, .009, DIGITS[Number(number[i])]);
   stroke(0, 0, .002, [-85, -33, 85, -33, 85, 33, -85, 33, -85, -33]);
   const g = new THREE.BufferGeometry().setIndex(indices).setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
   g.computeVertexNormals();
   return tint(g, CHALK);
+}
+
+const plates = new Map<string, THREE.BufferGeometry>();
+/** 앞뒤 번호판의 글자. 같은 번호는 하나를 함께 써요. */
+export function buildPlates(number: string): THREE.BufferGeometry {
+  const made = plates.get(number) ?? mergeGeometries([plate(true, number), plate(false, number)]);
+  plates.set(number, made);
+  return made;
 }
 
 const AXLES = [-CAR.front, CAR.rear];
@@ -421,7 +441,6 @@ function buildNose(): THREE.BufferGeometry[] {
     box(1.04, .009, .023, 0, .31, -2.186, 0x424648),
     box(.388, .161, .02, 0, .402, -2.204, PLASTIC),
     box(.36, .144, .009, 0, .402, -2.213, PLATE),
-    plate(true),
   ];
   for (let i = 0; i < 4; i++) {
     parts.push(box(.768, .012, .012, 0, .572 + .03 * i, -2.155, 0x464d52));
@@ -466,7 +485,6 @@ function buildRear() {
     box(1.61, .171, .012, 0, .69, BACK, RUBBER),
     box(.398, .17, .012, 0, .684, BACK + .004, 0x060709),
     box(.36, .155, .012, 0, .685, BACK + .008, PLATE),
-    plate(false),
     box(1.54, .012, .014, 0, .794, BACK - .002, RUBBER),
     box(1.51, .005, .014, 0, .806, BACK, STEEL),
     box(.414, .027, .043, 0, .782, BACK + .014, PLASTIC),
@@ -507,14 +525,24 @@ function buildPanels() {
   ];
 }
 
-export function buildShell(): THREE.BufferGeometry {
+/** number가 없으면 번호판의 글자를 비워 둬요. */
+export function buildShell(number?: string): THREE.BufferGeometry {
   const parts = buildPanels();
+  if (number) parts.push(buildPlates(number));
   buildCabin(parts, parts);
   return mergeGeometries(parts);
 }
 
-/** 칠만 다른 색으로 바꾼 차체. 모양은 함께 쓰고, 칠에 말라붙은 소금기는 그대로 남겨요. */
+const painted = new WeakMap<THREE.BufferGeometry, Map<number, THREE.BufferGeometry>>();
+/** 칠만 다른 색으로 바꾼 차체. 모양은 함께 쓰고, 칠에 말라붙은 소금기는 그대로 남겨요. 한 번 칠한 것은 다시 써요. */
 export function repaint(shell: THREE.BufferGeometry, hue: number): THREE.BufferGeometry {
+  const made = painted.get(shell) ?? new Map<number, THREE.BufferGeometry>();
+  painted.set(shell, made);
+  if (!made.has(hue)) made.set(hue, mixPaint(shell, hue));
+  return made.get(hue)!;
+}
+
+function mixPaint(shell: THREE.BufferGeometry, hue: number): THREE.BufferGeometry {
   const from = shell.getAttribute('color'), gloss = shell.getAttribute('gloss'), to = from.clone(), fresh = new THREE.Color(hue);
   for (let i = 0; i < from.count; i++) {
     // 윤이 나는 곳만 칠이에요. 유리와 고무와 눈은 윤이 없어요.
@@ -522,9 +550,9 @@ export function repaint(shell: THREE.BufferGeometry, hue: number): THREE.BufferG
     const crust = clamp((from.getX(i) - paint.r) / (salt.r - paint.r), 0, 1);
     fresh.clone().lerp(salt, crust).toArray(to.array, i * 3);
   }
-  const painted = new THREE.BufferGeometry().setIndex(shell.index);
-  for (const [name, attribute] of Object.entries(shell.attributes)) painted.setAttribute(name, name === 'color' ? to : attribute);
-  return painted;
+  const fresher = new THREE.BufferGeometry().setIndex(shell.index);
+  for (const [name, attribute] of Object.entries(shell.attributes)) fresher.setAttribute(name, name === 'color' ? to : attribute);
+  return fresher;
 }
 
 /** 내 차만 창 너머가 보여요. 실내와 창틀은 양면으로, 유리는 먼 쪽부터 따로 그려요. */

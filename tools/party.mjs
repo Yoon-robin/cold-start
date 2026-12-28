@@ -50,11 +50,21 @@ async function play({ run, capture, errors }, me, size) {
     const { late, rescues } = await run(`new Promise((r) => setTimeout(() => r({ late: rally.drive.time, rescues: rally.drive.rescues }), 300))`);
     check('부딪힌 뒤 저절로 이어 가고 시계는 계속 간다', late > 14 && late < 18 && rescues === 1, late.toFixed(2));
   }
+  // PC가 바쁘면 한쪽이 늦어요. 서로를 본 다음에 정상 앞으로 옮겨요.
+  await Promise.all([gate('pose-로빈').wait, gate('pose-민지').wait]);
   await run(`rally.place(${isHost ? 2955 : 2890}, 14)`);
   await until(run, isShown('party'), '순위 화면', 40_000); await sleep(isHost ? 300 : 900); await shoot('arrive');
   if (isHost) check('먼저 닿으면 남은 사람을 기다린다', await run(`document.getElementById('go').disabled || document.querySelectorAll('#members .place:not(:empty)').length === 2`), await run(text('partyTitle')));
   await until(run, `document.querySelectorAll('#members .place:not(:empty)').length === 2`, '두 사람의 순위', 40_000); await sleep(500); await shoot('end');
   console.log(me, JSON.stringify(await run(text('party'))));
+  // 같이 달린 차들이 정상석 앞에 함께 선 사진을 찍어요. 단추는 새 판을 시작할 수 없는 손님에게도 보여요.
+  await until(run, isShown('partyPhoto'), '기념사진 단추');
+  // 차가 아직 굴러가 멈추는 중일 수 있어서, 누르기 바로 앞과 뒤를 한순간에 견줘요.
+  const [was, now] = JSON.parse(await run(`(() => { const { world } = rally, look = () => [rally.drive.spot.s, rally.drive.car.vx, world.seen.spot.s, world.speed, world.friends.group.children.length, world.scene.children.length, world.camera.aspect].join(); const was = look(); ${click('partyPhoto')}; return JSON.stringify([was, look()]); })()`));
+  check(`${me}: 사진을 찍고 나면 보던 화면이 그대로다`, was === now, was === now ? '' : `${was} → ${now}`);
+  await until(run, `document.getElementById('album').open && document.querySelector('#album img').naturalWidth`, '기념사진'); await sleep(700); await shoot('album');
+  writeFileSync(`shots/${name}-${size}-photo.jpg`, Buffer.from((await run(`fetch(document.querySelector('#album img').src).then((r) => r.blob()).then((b) => new Promise((done) => { const f = new FileReader(); f.onload = () => done(f.result); f.readAsDataURL(b); }))`)).split(',')[1], 'base64'));
+  await run(click('closePhoto'));
   gate(`end-${me}`).open(); await Promise.all([gate('end-로빈').wait, gate('end-민지').wait]);
   if (isHost) { await until(run, `!document.getElementById('go').disabled`, '한 판 더'); await run(click('otherRoad')); await sleep(800); await run(click('go')); }
   await until(run, isShown('hud'), '둘째 판'); await until(run, 'rally.drive.time > 3', '둘째 판 출발');

@@ -158,6 +158,12 @@ export class Road {
     return this.found = null;
   }
 
+  /** 빈터로 드나드는 자리인지. 차가 지나는 곳이라 길가에 봉이나 표지를 세우지 않아요. */
+  isMouth(s: number, side: number): boolean {
+    if (s < YARD.from || s > YARD.to || !this.yard) return false;
+    return side === this.yard.side && s >= this.yard.from && s <= this.yard.to;
+  }
+
   /** 길을 따라 s, 길 가운데에서 lat만큼 떨어진 곳이 빈터인 정도 0..1 */
   inYard(s: number, lat: number): number {
     if (s < YARD.from - YARD.blend || s > YARD.to + YARD.blend || !this.yard) return 0;

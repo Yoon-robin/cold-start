@@ -234,17 +234,17 @@ export class Roadside {
           const s = note.grade === 0 && Math.abs(at - apex) < 1.65 ? apex + (at < apex ? -1.65 : 1.65) : at;
           if (s < from || s >= to) continue;
           const p = road.at(s);
-          if (p.tunnel > 0) continue;
+          if (p.tunnel > 0 || road.isMouth(s, -note.side)) continue;
           cornerSign(parts, p, road.at(s - 14).psi, note.side, false);
         }
         const warn = note.s - 45;
         if (note.grade <= 2 && warn >= from && warn < to && warn > 20) {
           const p = road.at(warn);
-          if (!p.tunnel) cornerSign(parts, p, p.psi, note.side, true);
+          if (!p.tunnel && !road.isMouth(warn, 1)) cornerSign(parts, p, p.psi, note.side, true);
         }
         if (note.grade === 0 && apex >= from && apex < to) {
           const p = road.at(apex);
-          if (!p.tunnel) convexMirror(parts, p, road.at(apex - 16).psi, note.side);
+          if (!p.tunnel && !road.isMouth(apex, -note.side)) convexMirror(parts, p, road.at(apex - 16).psi, note.side);
         }
       } else if (note.kind === 'tunnel') {
         const a = Math.max(from, note.s), b = Math.min(to, note.end);

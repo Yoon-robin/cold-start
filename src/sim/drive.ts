@@ -467,7 +467,7 @@ export class Drive {
     const { car, spot } = this;
     const n = Math.round(spot.s / POST_GAP), side = Math.sign(spot.lat), post = `${n}/${side}`;
     const p = this.road.at(n * POST_GAP);
-    if (post === this.trodden || p.tunnel > 0 || p.rail === side || this.speed < 1) return;
+    if (post === this.trodden || p.tunnel > 0 || p.rail === side || this.road.isMouth(p.s, side) || this.speed < 1) return;
     const dx = p.x + Math.cos(p.psi) * side * POST_LAT - car.x, dz = p.z + Math.sin(p.psi) * side * POST_LAT - car.z;
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     if (Math.abs(dx * s - dz * c) > CAR.halfLength || Math.abs(dx * c + dz * s) > CAR.halfWidth) return;

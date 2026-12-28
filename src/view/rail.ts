@@ -143,7 +143,7 @@ export function rails(parts: Parts, road: Road, from: number, to: number) {
         reflector(parts, frame(p, side * (TUNNEL_WALL - 0.095), 0.79, p.psi + side * 0.5), side, 0.062);
         continue;
       }
-      if (p.rail === side) continue;
+      if (p.rail === side || road.isMouth(s, side)) continue;
       const lat = side * POST_LAT, y = crossSection(lat, p);
       const f = frame(p, lat, y);
       soft.rod(f(0, -0.24), f(0, 0.692), 0.052, 0xe3dfd3, 7, 0.041);

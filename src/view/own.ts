@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
+import { NUMBERS, PAINTS } from '../net/paints.ts';
 import type { Drive } from '../sim/drive.ts';
 import { hash, lerp, smoothstep } from '../sim/random.ts';
-import { buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildTails, buildWheel, dent, MOST_ROLL, poseWheel, repaint } from './sedan.ts';
+import { buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildPlates, buildTails, buildWheel, dent, MOST_ROLL, MY_NUMBER, poseWheel, repaint } from './sedan.ts';
 
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
 const DUSK = 0.3;
@@ -207,16 +208,33 @@ function createShade(): THREE.Mesh {
   return new THREE.Mesh(buildShade(), material);
 }
 
+// 차체가 기울거나 튀어도 그늘은 노면을 따라가야 눈 속으로 잘리지 않아요.
+function placeShade(car: THREE.Object3D, shade: THREE.Mesh, drive: Drive): void {
+  car.updateWorldMatrix(false, false);
+  const m = car.matrixWorld.elements;
+  const offset = (x: number, z: number) => drive.height(m[12] + m[0] * x + m[8] * z, m[14] + m[2] * x + m[10] * z)
+    - (m[13] + m[1] * x + m[9] * z);
+  const left = offset(-.8, 0), right = offset(.8, 0);
+  const front = offset(0, -1.6), rear = offset(0, 1.6);
+  shade.matrix.set(1, 0, 0, 0,
+    (right - left) / 1.6, 1, (rear - front) / 3.2, (left + right + front + rear) * .25,
+    0, 0, 1, 0, 0, 0, 0, 1);
+}
+
+/** 앞을 찌그러뜨리는 것 가운데 번호판의 차례 */
+const PLATES = 4;
+
 /** 다시 보여 줄 때 밖에서 본 내 차. 흔들리는 차체에 그대로 붙여 써요. */
 export class Own {
   readonly group = new THREE.Group();
   private readonly red = keepSharp(new THREE.MeshBasicMaterial({ vertexColors: true }));
   private readonly white = keepSharp(new THREE.MeshBasicMaterial({ vertexColors: true }));
   private readonly shade = createShade();
+  private readonly tails = new THREE.Mesh(buildTails(), this.red);
   private readonly wheels: readonly THREE.Mesh[];
   /** 부딪히면 찌그러지는 것과 멀쩡할 때의 모양 */
   private readonly front: { mesh: THREE.Mesh; whole: THREE.BufferGeometry; readonly bare: THREE.BufferGeometry }[];
-  private hue: number | null = null;
+  private seat: number | null = null;
   private roll = 0;
   /** 휠의 홈이 구르며 번져 보이는 정도 0..1 */
   private readonly spin = { value: 0 };
@@ -240,18 +258,46 @@ export class Own {
     this.wheels = Array.from({ length: 4 }, () => new THREE.Mesh(wheel, shell));
     for (const each of this.wheels) each.matrixAutoUpdate = false;
     this.shade.matrixAutoUpdate = false;
-    this.front = [new THREE.Mesh(body, shell), new THREE.Mesh(cabin, frame), windows, new THREE.Mesh(buildHeadlamps(), this.white)].map((mesh) => ({ mesh, whole: mesh.geometry, bare: mesh.geometry }));
+    this.front = [new THREE.Mesh(body, shell), new THREE.Mesh(cabin, frame), windows, new THREE.Mesh(buildHeadlamps(), this.white), new THREE.Mesh(buildPlates(MY_NUMBER), shell)].map((mesh) => ({ mesh, whole: mesh.geometry, bare: mesh.geometry }));
     this.driver = new THREE.Mesh(buildDriver(), frame);
-    this.group.add(this.driver, ...this.front.map(({ mesh }) => mesh), new THREE.Mesh(buildTails(), this.red), this.shade, ...this.wheels);
+    this.group.add(this.driver, ...this.front.map(({ mesh }) => mesh), this.tails, this.shade, ...this.wheels);
     this.group.visible = false;
   }
 
-  /** 차체의 칠을 바꿔요. null이면 본래 색이에요. */
-  paint(hue: number | null): void {
-    if (hue === this.hue) return;
-    this.hue = hue;
+  /** 방의 자리(0..7)에 맞는 칠과 번호로 바꿔요. null이면 본래 차예요. */
+  paint(seat: number | null): void {
+    if (seat === this.seat) return;
+    this.seat = seat;
     this.crumple(0, 0);
-    for (const part of this.front.slice(0, 2)) part.mesh.geometry = part.whole = hue === null ? part.bare : repaint(part.bare, hue);
+    for (const [i, part] of this.front.entries()) part.mesh.geometry = part.whole = this.dress(i, seat);
+  }
+
+  // 칠은 차체와 창틀에만 있어요.
+  private dress(i: number, seat: number | null): THREE.BufferGeometry {
+    const { bare } = this.front[i];
+    if (seat === null) return bare;
+    return i < 2 ? repaint(bare, PAINTS[seat]) : i === PLATES ? buildPlates(NUMBERS[seat]) : bare;
+  }
+
+  /** 나란히 세울 다른 자리의 차. 재질과 모양을 내 차와 함께 써서 따로 버릴 것이 없어요. pose는 세울 자리예요. */
+  buildTwin(seat: number, pose: THREE.Matrix4, drive: Drive): THREE.Group {
+    const twin = new THREE.Group(), shade = new THREE.Mesh(this.shade.geometry, this.shade.material);
+    twin.applyMatrix4(pose);
+    for (const [i, { mesh }] of this.front.entries()) {
+      const part = new THREE.Mesh(this.dress(i, seat), mesh.material);
+      part.renderOrder = mesh.renderOrder;
+      twin.add(part);
+    }
+    for (const [i, { geometry, material }] of this.wheels.entries()) {
+      const wheel = new THREE.Mesh(geometry, material);
+      wheel.matrixAutoUpdate = false;
+      poseWheel(wheel.matrix, i, 0, i);
+      twin.add(wheel);
+    }
+    shade.matrixAutoUpdate = false;
+    twin.add(new THREE.Mesh(this.tails.geometry, this.red), shade);
+    placeShade(twin, shade, drive);
+    return twin;
   }
 
   /** 정면으로 박은 자리(at, m)와 세기(0..1)만큼 앞을 찌그러뜨려요. 0이면 멀쩡한 차로 되돌려요. */
@@ -262,25 +308,12 @@ export class Own {
     }
   }
 
-  // 차체가 기울거나 튀어도 그늘은 노면을 따라가야 눈 속으로 잘리지 않아요.
-  private placeShade(drive: Drive): void {
-    this.group.updateWorldMatrix(false, false);
-    const m = this.group.matrixWorld.elements;
-    const offset = (x: number, z: number) => drive.height(m[12] + m[0] * x + m[8] * z, m[14] + m[2] * x + m[10] * z)
-      - (m[13] + m[1] * x + m[9] * z);
-    const left = offset(-.8, 0), right = offset(.8, 0);
-    const front = offset(0, -1.6), rear = offset(0, 1.6);
-    this.shade.matrix.set(1, 0, 0, 0,
-      (right - left) / 1.6, 1, (rear - front) / 3.2, (left + right + front + rear) * .25,
-      0, 0, 1, 0, 0, 0, 0, 1);
-  }
-
   /** beam은 전조등의 세기, lit은 등불이 차에 닿는 정도 0..1, tint는 둘레 빛의 색(밝기 1)이에요. */
   update(drive: Drive, beam: number, lit: number, tint: THREE.Color, dt: number): void {
     const { car } = drive;
     // 등불이 먼데 그대로면 창과 옆선만 스스로 빛나는 것처럼 떠요.
     this.air.value.copy(tint).multiplyScalar(lerp(DUSK, 1, lit));
-    this.placeShade(drive);
+    placeShade(this.group, this.shade, drive);
     this.roll = (this.roll + Math.min(MOST_ROLL, (car.vx * dt) / CAR.wheelRadius)) % (2 * Math.PI);
     // 화면이 느리면 덜 빨라도 바퀴가 다 돌지 못해요(MOST_ROLL). 그만큼 번져 보이게 해요.
     // 화면이 고르지 않아도 깜박이지 않게 또렷해질 때는 서서히 해요.

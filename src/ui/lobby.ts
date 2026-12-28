@@ -7,6 +7,7 @@ import { toHundredths } from '../sim/goal.ts';
 import type { Crew, Friend } from '../view/friends.ts';
 import { formatTime, type Race as Standing } from './hud.ts';
 import { buildRoomLink } from './link.ts';
+import type { Driver } from './photo.ts';
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const NAME = 'cold-start.name';
@@ -33,6 +34,8 @@ interface Hooks {
   onGo(slot: number, crew: Crew): void;
   /** 내가 닿기 전에 판이 끝났어요. */
   onOver(): void;
+  /** 다 달린 뒤 기념사진을 찍을 휴게소가 있는 길인지 */
+  hasSummit(): boolean;
   /** 방에서 나왔어요. */
   onLeave(): void;
   /** 방과 끊겨서 다시 이을 수 없어요. */
@@ -95,6 +98,13 @@ export class Lobby {
     this.party?.leave();
     this.party = this.race = null;
     this.gathered = '';
+  }
+
+  /** 방금 같이 달린 사람들을 닿은 차례로. 내가 달리지 않았거나 아무도 닿지 못했으면 비어 있어요. you는 내가 몇 번째인지예요. */
+  get lineup(): { drivers: readonly Driver[]; you: number } {
+    const { party } = this, view = party?.view, ran = view && !view.isRacing ? rank(view.members).filter((member) => member.isIn || member.time !== null) : [];
+    const you = ran.findIndex((member) => member.id === party!.you);
+    return you < 0 || ran[0].time === null ? { drivers: [], you: 0 } : { drivers: ran, you };
   }
 
   /** 달리는 동안 그릴 때마다 불러요. 내 자리를 때맞춰 알려요. */
@@ -202,7 +212,7 @@ export class Lobby {
     enter.disabled = isWaiting;
     if (!view) { get('partyTitle').textContent = this.invited ? '친구가 초대했어요' : '친구와 달리기'; return; }
     const hasRun = view.members.some((member) => member.time !== null), mine = view.members.find((member) => member.id === party!.you);
-    const order = [...view.members].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || Number(b.isIn) - Number(a.isIn) || a.id - b.id);
+    const order = rank(view.members);
     get('partyTitle').textContent = !hasRun ? '친구와 달리기' : mine?.time != null && !view.isRacing ? `${order.indexOf(mine) + 1}위` : view.isRacing ? '주행 중' : '경기 종료';
     get('partyRoad').textContent = String(view.code);
     const isAlone = view.members.length === 1;
@@ -225,6 +235,7 @@ export class Lobby {
     get('partyWhy').textContent = party!.isAway ? '연결이 끊겨 다시 연결하는 중이에요' : view.isRacing ? '모두 도착하면 다시 출발할 수 있어요' : !isHost ? `방장 ${host.name} 님을 기다리는 중` : isAlone ? '아직 혼자예요' : '모두 모이면 출발해 주세요';
     go.textContent = hasRun ? '한 판 더' : '출발';
     go.hidden = get('otherRoad').hidden = !isHost;
+    get('partyPhoto').hidden = !this.lineup.drivers.length || !this.hooks.hasSummit();
     for (const id of ['go', 'otherRoad']) get<HTMLButtonElement>(id).disabled = view.isRacing || party!.isAway;
   }
 
@@ -239,6 +250,9 @@ export class Lobby {
     } catch { this.hooks.toast('복사하지 못했어요. 주소창의 주소를 보내 주세요'); }
   }
 }
+
+/** 먼저 닿은 차례로 세워요. 못 닿은 사람은 뒤로, 그 판을 달리지 않은 사람은 맨 뒤로 가요. */
+const rank = (members: readonly Member[]) => [...members].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || Number(b.isIn) - Number(a.isIn) || a.id - b.id);
 
 function buildRow({ id, name, time, isIn, isAway }: Member, place: number, first: number | null, isMe: boolean, isHost: boolean, isRacing: boolean): HTMLLIElement {
   const row = document.createElement('li'), part = (tag: string, className: string, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });

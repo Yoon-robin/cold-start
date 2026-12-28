@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Car } from '../sim/car.ts';
 import { clamp, createRng, noise2, smoothstep } from '../sim/random.ts';
-import type { Road } from '../sim/road.ts';
+import { START, STEP, type Road } from '../sim/road.ts';
 import { Batch, frame, iron, mound, sides, steel, V, type Frame } from './fixtures.ts';
 import type { Lamp } from './roadside.ts';
 import { buildShell } from './sedan.ts';
@@ -12,11 +12,13 @@ import { plaster, shopfront } from './summitPaint.ts';
 const SEEN = 240, PUFFS = 18;
 const shared = { vertexColors: true, side: THREE.DoubleSide };
 const amber = new THREE.Color(1, .48, .17);
+/** 휴게소 가운데에서 정상석까지(m) */
+const STONE = 4.08;
 /** 자리에 놓기 전의 빈 모양. 법선까지 있는 모양으로 셰이더를 미리 만들어야 처음 보이는 순간 멈칫하지 않아요. */
 const plate: THREE.BufferGeometry = new THREE.PlaneGeometry();
 
 function parkedCar() {
-  const body = buildShell();
+  const body = buildShell('6083');
   const { color, normal, gloss, position } = body.attributes;
   // 밤에도 유리와 도장이 구분되도록 창의 반사광을 법선에 따라 칠해요.
   for (let i = 0; i < color.count; i++) {
@@ -179,7 +181,7 @@ function build(side: number, ground: (x: number) => number) {
   cap(sign, 0, 8.96, 0, 2.54, .38, .71, 0xb3b7c2);
   cap(sign, 0, .41, 0, 1.13, .17, .95);
   halo(yard, sx, 4.85, .058, 7, 6, .16);
-  const rx = -side * 4.08, ry = ground(rx) + .18;
+  const rx = -side * STONE, ry = ground(rx) + .18;
   const stone: Frame = (x, y, z = 0) => new V(rx + .78 * x + side * .626 * z, ry + y, 5.68 + .78 * z - side * .626 * x);
   // 정상석의 앞면은 글씨를 새기려고 깎았고 그 뒤로는 자연석의 모서리를 남겨요.
   const outline = [[-.72, -.06], [-.83, .49], [-.79, 1.05], [-.7, 1.57], [-.42, 2.09],
@@ -274,15 +276,16 @@ function build(side: number, ground: (x: number) => number) {
   return { shade, wall, lit, glow, bulb, snow, floor, pose, vent };
 }
 
-/** 기념사진: 차가 설 자리와 방향, 카메라의 자리와 보는 곳, 세로 시야 절반의 탄젠트 */
-export interface Portrait { x: number; z: number; psi: number; at: THREE.Vector3; to: THREE.Vector3; tan: number }
+/** 기념사진: 차들이 설 자리와 방향, 카메라의 자리와 보는 곳, 세로 시야 절반의 탄젠트. near는 휴게소 앞 길의 표본 차례라, 차 밑의 길을 여기서부터 찾아요. */
+export interface Portrait { readonly near: number; readonly cars: readonly { x: number; z: number; psi: number }[]; readonly at: THREE.Vector3; readonly to: THREE.Vector3; readonly tan: number }
 
 /** 결승선 바로 너머 빈터에 불을 켠 산마루 휴게소. 자리가 없는 길에서는 비어 있어요. */
 export class Summit {
   readonly group = new THREE.Group();
   private s = Infinity;
-  /** 정상석 옆에 차를 세우고 길에서 휴게소를 보고 찍는 사진. 자리가 없는 길이면 null이에요. */
-  portrait: Portrait | null = null;
+  /** 달려오는 차가 보는 방향(rad)과 휴게소가 있는 쪽 */
+  private psi = 0;
+  private side = 1;
   private vent = new V();
   private readonly empty: Lamp[] = [];
   private readonly lamps: Lamp[] = [];
@@ -311,10 +314,10 @@ export class Summit {
     const { yard } = road;
     this.s = yard ? (yard.from + yard.to) / 2 : Infinity;
     this.lamps.length = 0;
-    this.portrait = null;
     this.group.visible = false;
     if (!yard) return;
     const { side } = yard, p = road.at(this.s);
+    Object.assign(this, { side, psi: p.psi });
     this.group.position.copy(frame(p, side * 15)(0, 0));
     this.group.rotation.y = -p.psi - side * Math.PI / 2;
     const ground = (x: number) => road.at(this.s - side * x).y - p.y - .08;
@@ -327,10 +330,23 @@ export class Summit {
     this.car.matrix.copy(b.pose);
     this.car.matrixWorldNeedsUpdate = true;
     this.group.updateMatrix();
-    const spot = (x: number, y: number, z: number) => new V(-side * x, y, z).applyMatrix4(this.group.matrix);
-    const car = spot(-.4, 0, 7.5);
-    this.portrait = { x: car.x, z: car.z, psi: p.psi - side * .42, at: spot(4.2, 1.5, 13.9), to: spot(1.3, 1.45, 5), tan: .4 };
     for (const d of sides) this.lamps.push({ at: new V(d * 4.3, b.floor + 2.6, 2.65).applyMatrix4(this.group.matrix), color: amber.clone(), power: 26, d: 0 });
+  }
+
+  /** 정상석 옆에 차를 세우고 길에서 휴게소를 보고 찍는 구도. 여럿이면 정상석 양옆으로 번갈아 서고, 먼저 닿은 차가 가운데예요. 자리가 없는 길이면 null이에요. */
+  compose(count: number): Portrait | null {
+    if (this.s === Infinity) return null;
+    const spot = (x: number, y: number, z: number) => new V(-this.side * x, y, z).applyMatrix4(this.group.matrix);
+    const park = (x: number, z: number, turn: number) => { const at = spot(x, 0, z); return { x: at.x, z: at.z, psi: this.psi - this.side * turn }; };
+    const near = Math.round((this.s - START) / STEP);
+    if (count === 1) return { near, cars: [park(-.4, 7.5, .42)], at: spot(4.2, 1.5, 13.9), to: spot(1.3, 1.45, 5), tan: .4 };
+    const cars = Array.from({ length: count }, (_, i) => {
+      const row = i >> 1, edge = i % 2 ? 1 : -1;
+      return park(STONE + edge * (3 + 2.5 * row), 7 - .3 * row, Math.PI / 2 + edge * .3);
+    });
+    // 많이 설수록 물러나되 길을 벗어나지는 않아요. 길 건너에서는 나무가 가려요.
+    const middle = STONE - (count % 2 ? 1.25 : count === 2 ? .8 : 0), wide = (4.1 + 1.1 * count) / 1.6, back = clamp(2 * wide, 7.4, 11.4);
+    return { near, cars, at: spot(middle, 2.9, 7 + back), to: spot(middle, 1.35, 6), tan: wide / back };
   }
 
   private steam(now: number) {
