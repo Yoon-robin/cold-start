@@ -277,9 +277,11 @@ function slope(forest: Forest, tree: Tree, tint: THREE.Color) {
   tint.b = (zy * xx - xy * xz) / det;
 }
 
-function forestMaterial(msaa: boolean, time: { value: number }) {
+function forestMaterial(time: { value: number }) {
   const material = new THREE.MeshLambertMaterial({
-    map: paintForest(), vertexColors: true, alphaTest: 0.3, alphaToCoverage: msaa, side: THREE.DoubleSide,
+    map: paintForest(), vertexColors: true, alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide,
+    // 화면의 투명도는 빙판과 보닛이 비출 것을 고르는 데 써요(post.ts). 덮은 정도가 그대로 남으면 비친 나무가 까맣게 끊겨서, 덜 덮은 만큼은 뒤의 값을 남겨요.
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   });
   material.onBeforeCompile = shader => {
     shader.uniforms.windTime = time;
@@ -332,13 +334,11 @@ function forestMaterial(msaa: boolean, time: { value: number }) {
         fade *= mix(1., smoothstep(2., 3.2, length(vViewPosition)), step(0.25, vColor.g));
       `)
       .replace('#include <alphatest_fragment>', `
-        #ifdef ALPHA_TO_COVERAGE
-          float band = max(0.09, fwidth(diffuseColor.a) * 0.55);
-          diffuseColor.a = fade * smoothstep(0.46 - band, 0.46 + band, diffuseColor.a);
-          if (diffuseColor.a < 0.08) discard;
-        #else
-          if (diffuseColor.a * fade < alphaTest) discard;
-        #endif
+        float band = max(0.09, fwidth(diffuseColor.a) * 0.55);
+        // 멀어서 한 점에 잔가지가 여럿 담기면 있다 없다로 가르지 않고 담긴 만큼만 덮어요. 안 그러면 가지가 덩어리로 뭉쳐 반짝여요.
+        float shrunk = log2(max(length(dFdx(vMapUv)), length(dFdy(vMapUv))) * ${SIZE}.);
+        diffuseColor.a = fade * mix(smoothstep(0.46 - band, 0.46 + band, diffuseColor.a), diffuseColor.a, clamp(shrunk, 0., 1.));
+        if (diffuseColor.a < 0.08) discard;
       `)
       .replace('#include <normal_fragment_begin>', `
         vec3 normal = normalize(normalize(vNormal) + vColor.g * viewDir * 0.63);
@@ -363,8 +363,7 @@ export class Trees {
 
   constructor(radius: number) {
     this.radius = radius;
-    // World에서 MSAA를 쓰는 높은 품질 프리셋만 숲 반경이 105 m보다 커요.
-    const material = forestMaterial(radius > 105, this.time);
+    const material = forestMaterial(this.time);
     const make = (geometry: THREE.BufferGeometry, level: Level) => {
       const capacity = level === 'near' ? 160 : level === 'mid' ? 700 : 3200;
       const mesh = new THREE.InstancedMesh(geometry, material, capacity);

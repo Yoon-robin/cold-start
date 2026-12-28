@@ -36,6 +36,12 @@ const BUMP = /* glsl */ `
     float det = dot(sx, r1) * face;
     return normalize(abs(det) * n - sign(det) * (dh.x * r1 + dh.y * r2));
   }
+  // 전조등은 눈 바로 밑에 있어서, 내게 보이는 면은 빛도 받아요. 비스듬한 눈길에서 등 돌린 결은 앞의 결에 가려 안 보이니 이쪽으로 젖혀요.
+  // 안 그러면 눈길에 까만 머리카락 같은 줄이 자글거려요.
+  vec3 facing(vec3 n, vec3 flat_, vec3 at) {
+    vec3 eye = normalize(at);
+    return normalize(n + eye * max(0., .6 * dot(flat_, eye) - dot(n, eye)));
+  }
   // 눈과 바위의 경계가 한 점 안에서 꺾이면 눈 가장자리가 톱니처럼 깨져요. 멀어서 한 점이 넓을수록 덜 꺾어요.
   vec2 slopeOf(float relief) {
     vec2 dh = vec2(dFdx(relief), dFdy(relief));
@@ -130,17 +136,23 @@ export function createSurface(): THREE.MeshStandardMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vSurface;
-        // 앞서 지나간 차 한 대의 바퀴 자국: x는 눌린 정도, y는 홈의 높이
-        vec2 track(float lat, float along, float centre, float seed) {
+        float steep(float a, float b, float v) { float t = clamp((v - a) / (b - a), 0., 1.); return 6. * t * (1. - t) / (b - a); }
+        // 앞서 지나간 차 한 대의 바퀴 자국: x는 눌린 정도, y는 홈의 높이, zw는 그 높이가 옆과 길이 방향으로 바뀌는 빠르기(1/m).
+        // 기울기를 화면의 이웃한 점에서 구하면 점 넷씩 묶여 점선으로 보여서 식에서 바로 구해요. 한 점보다 가는 무늬는 고르게 펴요.
+        vec4 track(float lat, float along, float centre, float seed, vec2 wide) {
           float off = lat - centre - .16 * sin(along * .071 + seed) - .07 * sin(along * .19 + seed * 2.3);
-          float x = off / .1, inside = (1. - smoothstep(.88, 1.08, abs(x)));
-          float block = sin(along * 88. + abs(x) * 5. + seed) * .5 + .5;
-          float sharp = (1. - smoothstep(.25, 1.1, fwidth(along * 88.)));
-          return vec2(inside, inside * (mix(.5, smoothstep(.25, .6, block), sharp) * smoothstep(.04, .14, abs(abs(x) - .42)) - 1.));
+          float x = off / .1, a = abs(x), side = sign(x), inside = 1. - smoothstep(.88, 1.08, a);
+          if (a > 1.1) return vec4(0.);
+          float turn = along * 88. + a * 5. + seed, block = sin(turn) * .5 + .5, rib = abs(a - .42);
+          float sharp = 1. - smoothstep(.4, 1.4, wide.y * 88.), fine = 1. - smoothstep(.08, .24, wide.x / .1);
+          float lug = mix(.5, smoothstep(.25, .6, block), sharp), groove = mix(.82, smoothstep(.04, .14, rib), fine);
+          float rise = steep(.25, .6, block) * .5 * cos(turn) * sharp;
+          float across = (rise * 5. * groove + lug * steep(.04, .14, rib) * sign(a - .42) * fine) * inside - steep(.88, 1.08, a) * (lug * groove - 1.) * fine;
+          return vec4(inside, inside * (lug * groove - 1.), across * side / .1, inside * rise * 88. * groove);
         }
-        vec2 wheels(float lat, float s, float center, float seed) {
-          vec2 a = track(lat,s,center-.72,seed), b = track(lat,s,center+.72,seed);
-          return vec2(max(a.x,b.x),min(a.y,b.y));
+        vec4 deeper(vec4 a, vec4 b) { return vec4(max(a.x, b.x), a.y < b.y ? a.yzw : b.yzw); }
+        vec4 wheels(float lat, float s, float center, float seed, vec2 wide) {
+          return deeper(track(lat,s,center-.72,seed,wide), track(lat,s,center+.72,seed,wide));
         }`)
       .replace('#include <map_fragment>', `
         float lat = (vMapUv.x - .5) * ${ROAD_SPAN.toFixed(1)};
@@ -148,7 +160,9 @@ export function createSurface(): THREE.MeshStandardMaterial {
         float wet = 0., open = 1., bare = 0., iceEdge = 0., gloss = 0.;
         vec4 worn = vec4(1.);
         float shoulder = smoothstep(3.3, 4.3, abs(lat));
-        vec2 press = vec2(0.);
+        vec4 press = vec4(0.);
+        // 한 점에 담기는 길의 폭과 길이(m)
+        vec2 wide = vec2(fwidth(lat), fwidth(along));
         vec4 crumb = texture2D(uClumps, vGround.xz * .8), chunk = texture2D(uClumps, vGround.xz * .33);
         if (abs(lat) < 4.4 || indoor > 0.) {
           float path = max(exp(-pow2((abs(lat) - .85) / .3)), exp(-pow2((abs(lat) - 2.28) / .28)));
@@ -160,9 +174,7 @@ export function createSurface(): THREE.MeshStandardMaterial {
           open = 1. - indoor * (1. - strewn * .55);
           worn = mix(texture2D(map, vMapUv), texture2D(map, vec2(vMapUv.x, vMapUv.y * .37 + .4)), .45);
           diffuseColor.rgb *= worn.rgb;
-          vec2 a = wheels(lat,along,1.55,0.), b = wheels(lat,along,1.55,2.7);
-          vec2 c = wheels(lat,along,-1.55,5.4), d = wheels(lat,along,-1.55,3.*2.7);
-          press = vec2(max(max(a.x,b.x),max(c.x,d.x)),min(min(a.y,b.y),min(c.y,d.y)));
+          press = deeper(deeper(wheels(lat,along,1.55,0.,wide), wheels(lat,along,1.55,2.7,wide)), deeper(wheels(lat,along,-1.55,5.4,wide), wheels(lat,along,-1.55,3.*2.7,wide)));
           press *= open * (1. - shoulder);
           // 바퀴가 자주 지난 자리는 눈이 닳아 젖은 아스팔트가 드러나요.
           bare = smoothstep(.62, .8, path * .62 + soft(vec2(lat * 1.7, along * .16)) * .5 + (crumb.a - .5) * .5) * open;
@@ -225,9 +237,10 @@ export function createSurface(): THREE.MeshStandardMaterial {
       .replace('#include <normal_fragment_maps>', `${THREE.ShaderChunk.normal_fragment_maps.replace(NORMAL_READ, `vec3 mapN = vec3(0., 0., 1.);
         vec2 rough_ = (texture2D(normalMap, vNormalMapUv).xy * 2. - 1.) * .42;
         mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.5, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;
-        mapN.xy *= 1. - verge * (.48+.52*smoothstep(4.8,6.7,abs(lat)));`)}
-        normal = perturbNormalArb(-vViewPosition, normal, vec2(dFdx(press.y), dFdy(press.y)) * .012 * (1. - smoothstep(6., 16., length(vViewPosition))) + slopeOf(relief), 1.);
-        normal = normalize(mix(normal, nonPerturbedNormal, iceEdge * .93));`)
+        mapN.xy *= 1. - verge * (.48+.52*smoothstep(4.8,6.7,abs(lat)));
+        mapN.xy -= press.zw * .012;`)}
+        normal = perturbNormalArb(-vViewPosition, normal, slopeOf(relief), 1.);
+        normal = facing(normalize(mix(normal, nonPerturbedNormal, iceEdge * .93)), nonPerturbedNormal, vViewPosition);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += bounce(normal,snowy,glaze)*verge;
         float pool = .42 + .58 * pow(.5 + .5 * cos(along * ${((Math.PI * 2) / TUNNEL_LAMP_GAP).toFixed(5)}), 1.5);
