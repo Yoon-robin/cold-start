@@ -53,6 +53,11 @@ export function* layRoad(road: Road, from: number): Generator<void, THREE.Buffer
       const lat = ROW[i], a = Math.abs(lat), low = ground[m * COLS + i];
       // 제설차가 밀어 둔 눈덩이. 바퀴가 다니는 곳에는 없어요.
       let lump = 0;
+      // 바퀴 사이에 남는 굵은 등만 올려요. 좁은 홈은 정점 간격보다 가늘어요.
+      if (a < 3.4 && p.tunnel < 1 && p.ice < 1) {
+        const crest = Math.max(1 - a * 2, 1 - Math.abs(a - 1.55) * 1.55, 1 - Math.abs(a - 2.95) * 2);
+        lump = Math.max(0, crest) * (1 - p.tunnel) * (1 - p.ice) * (0.018 + 0.01 * noise2(p.s * 1.3, lat * 2, 282));
+      }
       const yard = a > 6 ? road.inYard(p.s, lat) : 0;
       const broken = a > 3.9 && a < 6.05 ? brokenSnow(p.s, lat) : 0;
       if (a > 3.9 && a < 6.05 && !p.tunnel) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -16,11 +17,12 @@ const HULL = { y: 0.85, half: new THREE.Vector3(1.08, 0.79, 2.6), most: 3 } as c
 
 // 점마다 지난 프레임에 어디 있었는지 깊이로 되짚어, 셔터가 열린 동안 움직인 만큼 흐리게 해요.
 // 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 함께 달리는 차(uHull 안의 점)는 그 차가 있던 자리로 되짚어요. 길처럼 서 있다고 보면 바짝 따라갈 때 번져요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
+// 두 번에 나눠 찍어요. 먼저 짧게(uIsShort) 번져 둔 것을 다시 성기게 찍으면, 열넷씩 두 번으로 이백 번 가까이 찍은 것처럼 이어져요. 한 번에 찍으면 반짝이는 눈이 점선으로 끊기고, 어긋나게 찍어 감추면 천 같은 무늬가 깔려요.
 const Rush = {
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 }, uTurn: { value: 0 }, uMost: { value: 12 } },
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, tDepth: { value: null as THREE.Texture | null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 }, uIsShort: { value: false } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen, uTurn, uMost; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen; uniform bool uIsShort; varying vec2 vUv;
     void main() {
       vec4 own = texture2D(tDiffuse, vUv);
       highp vec4 seen = vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.), was = uBack * seen;
@@ -30,19 +32,38 @@ const Rush = {
         if (max(at.x, max(at.y, at.z)) < 1.) { was = uHullBack[i] * seen; break; }
       }
       vec2 flow = (vUv - (was.xy / was.w * .5 + .5)) * uOpen;
-      flow *= min(1., (uMost > 12. ? min(.12, uMost * 4. / float(max(textureSize(tDiffuse, 0).x, textureSize(tDiffuse, 0).y))) : .12) / max(length(flow), 1e-5));
+      flow *= min(1., .12 / max(length(flow), 1e-5));
       vec4 sum = vec4(own.rgb, 1.) * .001;
-      // 표본 사이가 줄무늬로 보이지 않게 점마다 조금씩 어긋나게 찍어요. 장마다 자리를 바꿔야 눈송이가 점선이나 바둑판으로 굳지 않아요.
-      float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy + uTurn, vec2(.06711056, .00583715)))) - .5;
-      // 길게 번질수록 여러 번 찍어요. 성기면 눈에 반짝이는 알갱이가 점선으로 끊겨 보여요.
-      int taps = int(clamp(length(flow * vec2(textureSize(tDiffuse, 0))) / (uMost > 12. ? 4. : 9.), 2., uMost));
-      for (int i = -taps; i <= taps; i++) {
-        vec4 s = texture2D(tDiffuse, vUv + flow * (float(i) + shift) / float(2 * taps + 1));
+      // 한 번에 찍는 수의 제곱이 번진 길이(점)를 채워야 사이가 안 비어요.
+      int taps = int(clamp(ceil(sqrt(length(flow * vec2(textureSize(tDiffuse, 0))) / 1.3)), 2., 14.));
+      if (uIsShort) flow /= float(taps);
+      for (int i = 0; i < taps; i++) {
+        vec4 s = texture2D(tDiffuse, vUv + flow * ((float(i) + .5) / float(taps) - .5));
         sum += vec4(s.rgb, 1.) * smoothstep(.4, .9, s.a);
       }
-      gl_FragColor = vec4(mix(own.rgb, sum.rgb / sum.a, smoothstep(.4, .9, own.a)), 1.);
+      gl_FragColor = vec4(mix(own.rgb, sum.rgb / sum.a, smoothstep(.4, .9, own.a)), uIsShort ? own.a : 1.);
     }`,
 };
+
+/** 짧게 번진 그림을 따로 두어요. composer의 두 장을 쓰면 되짚는 데 쓸 깊이가 덮어써져요. */
+class RushPass extends Pass {
+  private readonly material = new THREE.ShaderMaterial(Rush);
+  private readonly quad = new FullScreenQuad(this.material);
+  private readonly short = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+  get uniforms(): typeof Rush.uniforms { return this.material.uniforms as typeof Rush.uniforms; }
+
+  override setSize(width: number, height: number): void { this.short.setSize(width, height); }
+  override render(renderer: THREE.WebGLRenderer, out: THREE.WebGLRenderTarget, seen: THREE.WebGLRenderTarget): void {
+    this.draw(renderer, seen, this.short, true);
+    this.draw(renderer, this.short, out, false);
+  }
+  private draw(renderer: THREE.WebGLRenderer, from: THREE.WebGLRenderTarget, to: THREE.WebGLRenderTarget, isShort: boolean): void {
+    this.uniforms.tDiffuse.value = from.texture;
+    this.uniforms.uIsShort.value = isShort;
+    renderer.setRenderTarget(to);
+    this.quad.render(renderer);
+  }
+}
 
 // 빙판에 앞 풍경을 비춰요. 빙판 그림은 투명도가 1을 넘는데, 넘은 만큼이 매끈한 정도예요(snow.ts).
 // 이미 그린 화면에서 빛이 튕겨 가는 길을 되짚어 부딪힌 곳의 색을 가져와요. 화면 밖이면 밤하늘이 비쳐요.
@@ -143,15 +164,13 @@ export class Post {
   private readonly grade: ShaderPass;
   private readonly bloom: UnrealBloomPass;
   private readonly mirror = new ShaderPass(Mirror);
-  private readonly rush = new ShaderPass(Rush);
+  private readonly rush = new RushPass();
   private readonly camera: THREE.PerspectiveCamera;
   /** 지난 프레임의 시점 */
   private readonly before = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), stood: new Map<THREE.Object3D, THREE.Matrix4>() };
   private isFirst = true;
   /** 시점이 막 건너뛰었는지. 지난 프레임과 이어지지 않으니 흐름을 넣지 않아요. */
   isCut = true;
-  /** 길가의 카메라에서 한쪽으로 가장 많이 찍는 수. 번짐은 표본이 2점마다 놓일 만큼까지만 길어져요. */
-  taps = 24;
   private shutter: (typeof SHUTTER)[keyof typeof SHUTTER] = SHUTTER.seat;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number) {
@@ -223,9 +242,6 @@ export class Post {
     before.stood = new Map(hulls.map((hull) => [hull, hull.matrixWorld.clone()]));
     before.at.copy(at); before.turn.copy(facing);
     this.rush.uniforms.uOpen.value = this.isCut ? 0 : move / Math.max(dt, 0.004);
-    this.rush.uniforms.uTurn.value = (this.rush.uniforms.uTurn.value + 5.588) % 357.7;
-    // 길가의 카메라는 배경을 길게 흘려요. 화면에 차가 한 대뿐이라 더 촘촘히 찍을 여유가 있어요.
-    this.rush.uniforms.uMost.value = this.shutter === SHUTTER.roadside ? this.taps : 12;
     this.isCut = false;
     this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 10;
     this.grade.uniforms.uFade.value = fade;

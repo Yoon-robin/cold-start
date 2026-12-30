@@ -66,7 +66,7 @@ export class Burst {
           float age = t / life, near = length(p - cameraPosition); // 거울의 카메라 코앞도 옅어져야 해서, 운전자의 눈이 아니라 그리는 카메라로 재요.
           if (kind < 1.5) {
             // 코앞의 덩이는 초점이 나가 크고 옅어요.
-            float blur = kind < .5 ? 0. : uTrail * .2 * (1. - smoothstep(.5, 2.2, near)), size = look.x * (kind < .5 ? 1. + 2.6 * (1. - exp(-2.2 * t)) : 1.) + blur;
+            float blur = kind < .5 ? 0. : uTrail * .2 * (1. - smoothstep(.5, 2.2, near)), size = look.x * (kind < .5 ? 1. + 3.4 * (1. - exp(-2.2 * t)) : 1.) + blur;
             float turn = vSeed * 6.28 + t * (kind < .5 ? .3 : 5.);
             vec3 from = p - ((motion.xyz - fall) * exp(-drag * t) + fall - uFlow) * uTrail;
             vec4 tail = viewMatrix * vec4(from, 1.);
@@ -92,12 +92,12 @@ export class Burst {
               vLong = streak / size;
             } else {
               vec2 off = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * size;
-              if (kind > .1 && kind < .5) {
+              if (kind > -.5 && kind < .5) {
                 vec3 blow = (viewMatrix * vec4(motion.xyz, 0.)).xyz / length(motion.xyz);
                 vec2 along = blow.xy - at.xy * blow.z / min(at.z, -.2);
                 float fast = min(length(along), 1.);
                 along = fast > 1e-3 ? along / length(along) : vec2(1., 0.);
-                off = (along * position.x * (1. + 2.6 * fast) + vec2(-along.y, along.x) * position.y) * size;
+                off = (along * position.x * (1. + (kind > .1 ? 2.6 : 1.7) * fast) + vec2(-along.y, along.x) * position.y) * size;
               }
               if (kind < .5) {
                 // 카메라를 보는 판이라 낮은 길가 카메라에서는 아래가 땅에 칼로 자른 듯 잘려요. 땅 위에 얹고, 땅에 닿기 전에 옅어지게 해요.
@@ -109,16 +109,16 @@ export class Burst {
               at.xy += off;
               vRise = off.y / size;
             }
-            float a = kind < .5 ? (kind < -.5 ? .14 : kind < .1 ? .33 : .17) * smoothstep(0., .05, t) * (1. - age) * (1. - age) : (1. - smoothstep(.7, 1., age));
+            float a = kind < .5 ? (kind < -.5 ? .14 : kind < .1 ? .46 : .24) * smoothstep(0., .05, t) * (1. - age) * (1. - age) / (1. + 1.6 * (1. - exp(-2.2 * t))) : (1. - smoothstep(.7, 1., age));
             // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
             vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .55 * exp(-.45 * length(car - vec3(0., .7, -2.8)));
             // 떠 있는 눈가루는 땅의 눈만큼 달빛을 받고, 차 뒤에서는 미등에 붉게 물들어요.
             lit += vec3(.03, .04, .058);
             // 등불이 번진 안개 속에서는 가루도 그 빛에 잠겨요. 빼면 주황 불빛 속에서 혼자 새파랗게 떠요.
-            for (int i = 0; i < ${LAMPS}; i++) lit += lampHaze((viewMatrix * vec4(uLamps[i], 1.)).xyz, normalize(at.xyz), near, uTints[i]) * uHaze[i] + uTints[i] * 4. / (12. + dot(uLamps[i] - p, uLamps[i] - p));
+            for (int i = 0; i < ${LAMPS}; i++) lit += lampHaze((viewMatrix * vec4(uLamps[i], 1.)).xyz, normalize(at.xyz), near, uTints[i], viewMatrix[1].xyz) * uHaze[i] + uTints[i] * 4. / (12. + dot(uLamps[i] - p, uLamps[i] - p));
             if (kind < .5) lit += vec3(.42, .024, .01) * exp(-1.1 * length(car - vec3(0., .7, 2.6))) * smoothstep(1.8, 2.6, car.z);
             // 바람에 깔린 눈은 얇아서 등 앞에서도 솜뭉치처럼 하얗게 타지 않아요.
-            if (kind > .1 && kind < .5) lit /= 1. + 1.4 * max(lit.r, lit.b);
+            if (kind > -.5 && kind < .5) lit /= 1. + (kind > .1 ? 1.4 : .7) * max(lit.r, lit.b);
             vTint = vec4(lit * vec3(.92, .97, 1.08) * (kind < .5 ? 1. : 1.4), a * (kind < .5 ? smoothstep(.6, 1.6, near) : smoothstep(.35, .7, near) * look.x / (size * (1. + vLong * .2))));
           } else {
             vec3 v = (motion.xyz - fall) * exp(-drag * t) + fall;
@@ -144,7 +144,8 @@ export class Burst {
           float r = length(vec2(vAt.x, max(0., abs(vAt.y) * (vLong + 1.) - vLong))), a = vTint.a;
           // 불티는 머리가 가장 밝고 꼬리로 갈수록 가늘고 어두워요.
           if (vKind > 1.5) { float head = vAt.y * .5 + .5; gl_FragColor = vec4(vTint.rgb * head * head * smoothstep(.2 + .8 * head, 0., r), 0.); return; }
-          if (vKind < .5) a *= (1. - smoothstep(.1, 1., r + (cloud(vAt * 2.4 + 7.) * .6 + cloud(vAt * 6.) * .4 - .5) * .9)) * smoothstep(0., 1., vLift);
+          // 가장자리를 무늬로 오려 내면 솜뭉치가 돼요. 가운데에서 바깥으로 고르게 옅어지고, 그 안에서 짙기만 달라요.
+          if (vKind < .5) { float thin = max(0., 1. - r * r); a *= thin * thin * smoothstep(.12, .8, cloud(vAt * vec2(1.7, 3.1) + 7.) * .6 + cloud(vAt * vec2(4., 8.)) * .4) * 1.5 * smoothstep(0., 1., vLift); }
           else a *= vLong > 0. ? (1. - smoothstep(0., 1., r)) : (1. - smoothstep(.35, 1., r + (cloud(vAt * 2.) - .5) * .8));
           // 덩이는 위가 밝고 아래가 그늘져요. 고르게 칠하면 종잇조각처럼 보여요.
           float shade = vKind < .5 ? 1. : mix(.42, 1.12, smoothstep(-.8, .7, vRise + (cloud(vAt * 3.) - .5) * .9));

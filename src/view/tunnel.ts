@@ -28,7 +28,7 @@ function lining(parts: Parts, rows: Sample[]) {
   const { tunnel, concrete, metal, snow } = parts;
   for (let j = 0; j < rows.length; j++) {
     const p = rows[j], f = frame(p);
-    const light = 0.84 + 0.12 * noise1(p.s / 5, 93);
+    const light = 0.8 + 0.18 * noise1(p.s / 5, 93) + 0.1 * noise1(p.s / 23, 71);
     for (let i = 0; i < profile.length; i++) {
       const [x, y] = profile[i], k = tunnel.size, n = profile.length;
       tunnel.vertex(f(x, y), y > 2.5 ? 0xb1b2b2 : 0xe4e5de, p.s / TUNNEL_LAMP_GAP, distance[i] / distance[n - 1], light);

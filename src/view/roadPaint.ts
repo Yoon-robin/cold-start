@@ -121,6 +121,7 @@ export function lining() {
       }
       g.restore();
     }
+    soot(g);
     for (const x of [0, 384]) {
       g.fillStyle = '#1c1c1bab'; g.fillRect(x, 0, 4, 1024);
       g.fillStyle = '#ffffff44'; g.fillRect(x + 4, 0, 1, 1024);
@@ -136,7 +137,31 @@ export function lining() {
     }
     g.putImageData(pixels, 0, 0);
   });
-  return new THREE.MeshStandardMaterial({ map, vertexColors: true, emissiveMap: light, emissive: 0xffffff, emissiveIntensity: 0.36, roughness: 0.83, side: THREE.DoubleSide });
+  const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, emissiveMap: light, emissive: 0xffffff, emissiveIntensity: 1.9, roughness: 0.95, side: THREE.DoubleSide });
+  // 등불이 되튄 빛에도 벽의 때가 보여야 해요. 그대로 더하면 천장이 매끈한 금속 관처럼 빛나요.
+  material.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb;'); };
+  return material;
+}
+
+/** 천장(가운데가 512)에 엉긴 매연과, 이음매에서 물이 새어 흰 가루를 남긴 자국 */
+function soot(g: Canvas) {
+  const rng = createRng(171);
+  for (let i = 0; i < 260; i++) {
+    const x = rng() * 768, y = 512 + (rng() + rng() + rng() - 1.5) * 190, w = 40 + rng() * 150, h = 8 + rng() * 34;
+    for (const at of [x, x - 768]) {
+      const smoke = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+      smoke.addColorStop(0, rng() < 0.82 ? '#120d0838' : '#cfc8b41c'); smoke.addColorStop(1, '#120d0800');
+      g.save(); g.translate(at, y); g.scale(w, h); g.fillStyle = smoke; g.fillRect(-1, -1, 2, 2); g.restore();
+    }
+  }
+  for (let i = 0; i < 26; i++) {
+    const side = rng() < 0.5 ? -1 : 1, x = i < 14 ? [2, 386][i % 2] + (rng() - 0.5) * 16 : rng() * 760, from = 512 + side * rng() * 90, length = 40 + rng() * 130;
+    for (let j = 0; j < 7; j++) {
+      const l = length * (0.3 + 0.7 * rng()), drip = g.createLinearGradient(0, from, 0, from + side * l);
+      drip.addColorStop(0, j < 5 ? '#0d0b089c' : '#d9d5c67a'); drip.addColorStop(1, '#0d0b0800');
+      g.fillStyle = drip; g.fillRect(x + (rng() - 0.5) * 15, Math.min(from, from + side * l), 1 + rng() * 4, l);
+    }
+  }
 }
 
 // 표지와 렌즈를 한 장에 모아 길 한 조각당 한 번만 그려요.

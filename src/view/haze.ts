@@ -23,17 +23,19 @@ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replac
     }
     #endif`);
 
-/** 가로등 빛이 눈안개에 번지는 모습: 눈에서 far(m)까지 가는 동안 안개가 되비추는 빛(점광원의 산란 적분). at은 눈에서 본 등의 자리예요. 안개의 짙기는 따로 곱해요. */
+/** 가로등 빛이 눈안개에 번지는 모습: 눈에서 far(m)까지 가는 동안 안개가 되비추는 빛(점광원의 산란 적분). at은 눈에서 본 등의 자리, up은 위쪽이에요. 갓이 없는 등은 up을 0으로 둬요. 안개의 짙기는 따로 곱해요. */
 export const LAMP_HAZE = /* glsl */ `
-  vec3 lampHaze(vec3 at, vec3 ray, float far, vec3 lamp) {
+  vec3 lampHaze(vec3 at, vec3 ray, float far, vec3 lamp, vec3 up) {
     float along = dot(at, ray), aside = max(dot(at, at) - along * along, 0.), off = sqrt(aside + .6);
     float seen = (atan((far - along) / off) + atan(along / off)) / off;
     // 머리 위의 등까지 다 더하면 하늘이 통째로 누레져요. 앞에 보이는 등 둘레에서만 짙게 번져요.
-    float gap = length(at), core = 1. / (1. + aside * .05);
+    float gap = length(at), core = 1. / (1. + aside * .08);
+    // 갓이 위를 막아서 안개는 등 아래로만 원뿔처럼 밝아요. 위로는 눈밭에 되튄 빛만 옅게 남아요.
+    float cone = mix(.12, 1.35, smoothstep(-.55, .75, dot(at - ray * along, up) / off));
     // 안개를 여러 번 거친 빛은 등의 색이 더 짙어요. 눈밭에 떨어진 빛까지 그만큼 짙으면 모래처럼 보여요.
     vec3 deep = lamp * lamp / max(max(lamp.r, max(lamp.g, lamp.b)), 1e-4);
     // 멀리서 새로 켜지는 등은 눈에 띄지 않게 서서히 밝아져요.
-    return deep * seen * mix(.045, .4, core) * (1. - smoothstep(30., 58., gap)) * smoothstep(3., 20., gap) * step(0., along);
+    return deep * seen * mix(.045, .4, core) * cone * (1. - smoothstep(30., 58., gap)) * smoothstep(3., 20., gap) * step(0., along);
   }`;
 THREE.ShaderChunk.fog_pars_fragment += LAMP_HAZE;
 
@@ -46,7 +48,7 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
     vec3 hazeRay = -vViewPosition / hazeFar;
     for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
       if (pointLights[i].distance < ${LAMP_REACH.toFixed(1)}) continue;
-      gl_FragColor.rgb += lampHaze(pointLights[i].position, hazeRay, hazeFar, pointLights[i].color) * fogDensity;
+      gl_FragColor.rgb += lampHaze(pointLights[i].position, hazeRay, hazeFar, pointLights[i].color, pointLights[i].distance < ${(LAMP_REACH + 1).toFixed(1)} ? viewMatrix[1].xyz : vec3(0.)) * fogDensity;
     }
   #endif
   #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_SPOT_LIGHTS > 0 && !defined( INDOORS )

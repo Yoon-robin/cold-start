@@ -121,7 +121,7 @@ export class Other {
     this.brake += (Number(isBraking) - this.brake) * Math.min(1, dt * 14);
     this.red.color.copy(TAIL).multiplyScalar(lerp(0.6, 3, this.brake));
     this.glow.color.copy(GLOW).multiplyScalar(lerp(REST, 1, this.brake) * shown);
-    this.pool.material.color.copy(GLOW).multiplyScalar(2 * this.brake * shown);
+    this.pool.material.color.copy(GLOW).multiplyScalar(1.2 * this.brake * shown);
     this.pool.visible = this.brake > 0.02;
     for (const halo of this.halos) halo.scale.setScalar(0.8 + gap * 0.03);
     this.shell.color.setScalar(shade);

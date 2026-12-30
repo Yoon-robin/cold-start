@@ -90,21 +90,21 @@ export function bakeRoad(size: number) {
   const heights = layer();
   addNoise(heights, size, 150, 6, 11, 6, 0.3);
   addNoise(heights, size, 64, 3, 12, 3, 0.25);
-  const chunk = addFbm(layer(), size, 40, 20, 4), patch = addFbm(layer(), size, 5, 30, 4), sway = layer(), wide = layer();
+  const chunk = addFbm(layer(), size, 40, 20, 4), sway = layer();
   addNoise(sway, size, 0, 4, 5, 4, 0.16);
   for (let at = 0; at < heights.length; at++) {
-    const a = (wide[at] = Math.abs(((at % size) / size - 0.5) * ROAD_SPAN + sway[at]));
+    const a = Math.abs(((at % size) / size - 0.5) * ROAD_SPAN + sway[at]);
     const loose = smoothstep(2.6, 4.2, a);
     heights[at] = heights[at] * 0.7 * (1 - loose) + chunk[at] * (0.22 + loose * 0.3);
   }
+  const scuff = addFbm(layer(), size, 12, 20, 4), grain = addFbm(layer(), size, 112, 40, 4);
   return bake({
     size, heights, strength: 5,
-    color(at, h, out) {
-      const a = wide[at];
-      const rut = Math.max(Math.exp(-(((a - 0.85) / 0.42) ** 2)), 0.8 * Math.exp(-(((a - 2.3) / 0.4) ** 2)));
-      const wear = clamp(rut * (0.35 + smoothstep(-0.25, 0.4, patch[at]) * 0.65), 0, 1);
-      const base = 0.87 + h * 0.1 - wear * 0.36;
-      out[0] = base; out[1] = base * (1.005 + wear * 0.01); out[2] = base * (1.02 + wear * 0.03); out[3] = 0.92 - wear * 0.42;
+    color(at, _h, out) {
+      out[0] = .72 + scuff[at] * .44;
+      out[1] = .72 + chunk[at] * .44;
+      out[2] = .72 + grain[at] * .44;
+      out[3] = 1;
     },
   });
 }
@@ -202,22 +202,18 @@ export const BEAM_REACH = { x: 1.96, y: 0.842 } as const;
 
 /**
  * 할로겐 하향등이 그쪽으로 내는 세기 0..1. across와 up은 가운데에서 옆(오른쪽이 +)과 위로 벌어진 각의 탄젠트예요.
- * 위는 어둡게 잘리고, 가운데 아래가 가장 밝아요. 옆으로는 30도에서 가운데의 열에 하나, 45도에서 서른에 하나쯤이 남아요. 이것이 없으면 급한 굽이에서 지금 가려는 쪽 길이 까매요.
+ * 빛은 옆으로 넓고 납작하고 위가 1도 안에서 또렷하게 잘려요. 잘린 선은 오른쪽 갓길 쪽으로 올라가서, 언덕과 눈벽에 진짜 차처럼 밝은 띠와 그늘의 경계가 생겨요.
+ * 옆으로는 30도에서 가운데의 열에 하나, 45도에서 서른에 하나쯤이 남아요. 이것이 없으면 급한 굽이에서 지금 가려는 쪽 길이 까매요.
  */
 export function beamAt(across: number, up: number): number {
-  const x = across / BEAM_REACH.y, y = up / BEAM_REACH.y;
-  const spots = Math.exp(-(((x + 0.09) / 0.2) ** 2)) + Math.exp(-(((x - 0.13) / 0.22) ** 2));
-  const wide = Math.exp(-((x / 0.8) ** 2));
-  // 오른쪽 위로 살짝 올라가는 컷오프
-  const below = 0.05 + clamp(x, 0, 1) * 0.16 - y;
-  const upper = smoothstep(-0.07, 0.045, below);
-  const fall = Math.exp(-Math.max(0, below) * 5) + 0.002;
-  // 위로 새는 빛도 차 바로 앞에서는 거두어요. 보닛 시점에서 눈이 하얗게 타요.
-  const near = Math.exp(-Math.max(0, below - 0.13) * 9);
-  const main = (upper * fall * (spots * 0.5 + wide * 0.52) + wide * 0.13 * near * smoothstep(0.95, 0, Math.abs(y - 0.1))) * smoothstep(1, 0.3, Math.hypot(x, y));
-  // 옆으로 퍼진 빛은 컷오프가 무뎌서 나무 밑동까지 조금 새요.
-  const side = 0.13 * Math.exp(-(across ** 2)) * smoothstep(0.25, 0.7, Math.abs(across)) * smoothstep(-0.3, 0.12, below) * Math.exp(-Math.max(0, below) * 2.2);
-  return main * smoothstep(Math.cos(0.7), Math.cos(0.35), 1 / Math.hypot(1, across, up)) + side;
+  const flat = 0.018 - up, below = flat + clamp(across, 0, 0.22) * 0.24, under = Math.max(0, flat);
+  // 두 등이 저마다 만드는 밝은 자리와, 렌즈의 세로 골이 옆으로 펴 놓은 빛
+  const spots = 0.8 * Math.exp(-(((across + 0.13) / 0.17) ** 2)) + Math.exp(-(((across - 0.1) / 0.19) ** 2));
+  const spread = 0.8 * Math.exp(-((across / 0.62) ** 2)) + 0.2 * Math.exp(-((across / 1.15) ** 2));
+  const main = smoothstep(-0.011, 0.011, below) * (0.9 * spots * Math.exp(-(((flat - 0.022) / 0.055) ** 2)) + 0.58 * spread * Math.exp(-under * 7.5));
+  // 잘린 선 위로도 렌즈에서 흩어진 빛이 조금 새서 표지와 나무 밑동이 보여요. 차 바로 앞에서는 거두어요. 보닛 시점에서 눈이 하얗게 타요.
+  const glare = 0.035 * Math.exp(-((across / 0.7) ** 2)) * smoothstep(0.75, 0, Math.abs(up - 0.08)) * Math.exp(-under * 12);
+  return 0.66 * (main + glare) * smoothstep(1.9, 0.85, Math.hypot(across, up * 1.6)) * smoothstep(-0.84, -0.45, up);
 }
 
 export function paintBeam(): THREE.CanvasTexture {
@@ -226,7 +222,7 @@ export function paintBeam(): THREE.CanvasTexture {
     const image = g.createImageData(w, h);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const across = ((i / w) * 2 - 1) * BEAM_REACH.x, up = (1 - (j / h) * 2) * BEAM_REACH.y;
-      const light = beamAt(across, up) * (1 + 0.07 * softNoise((across / BEAM_REACH.y) * 24, (up / BEAM_REACH.y) * 5, 3));
+      const light = beamAt(across, up) * (1 + 0.12 * softNoise(across * 34, up * 6, 3));
       const v = clamp(light, 0, 1) ** (1 / 2.2) * 255;
       const o = (j * w + i) * 4;
       image.data[o] = image.data[o + 1] = image.data[o + 2] = v;

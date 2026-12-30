@@ -60,7 +60,7 @@ export class Stormfront {
           light *= .1 + n * n * 3.;
           // 막이 덮은 만큼 그 앞의 안개에 번진 가로등 빛도 지워져요. 다시 더하지 않으면 주황 안개 속에 파란 구멍이 뚫려 보여요.
           vec3 ray = vAt - cameraPosition; float far = length(ray);
-          for (int i = 0; i < ${LAMPS}; i++) light += lampHaze(uLamps[i] - cameraPosition, ray / far, far, uGlow[i]) * uFog;
+          for (int i = 0; i < ${LAMPS}; i++) light += lampHaze(uLamps[i] - cameraPosition, ray / far, far, uGlow[i], vec3(0., 1. - uTunnel, 0.)) * uFog;
           gl_FragColor = vec4(light * a, a);
         }`,
     });
