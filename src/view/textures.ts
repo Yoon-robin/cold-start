@@ -5,7 +5,8 @@ export function paint(width: number, height: number, draw: (g: CanvasRenderingCo
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const g = canvas.getContext('2d');
+  // 다 그린 뒤 점을 읽어 잔결을 더하는 무늬가 많아요. 그래픽 카드에 그리면 되가져올 때까지 기다려요.
+  const g = canvas.getContext('2d', { willReadFrequently: true });
   if (!g) throw new Error('2D 캔버스를 만들 수 없어요');
   draw(g);
   const texture = new THREE.CanvasTexture(canvas);

@@ -314,8 +314,12 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
 #toast { inset: 1.625rem auto auto 50%; transform: translateX(-50%); margin: 0; border: 0; overflow: visible; width: max-content; max-width: calc(100vw - 3rem); text-wrap: balance; background: none; color: var(--night); font-weight: 700; padding: .75rem 1.5rem; }
 /* 달리는 동안에는 표지판을 가리지 않게 핸들 쪽에 떠요. */
 .driving #toast { inset-block: auto 12%; } .touch.driving #toast { bottom: 14.5rem; }
-/* 다 불러오면 제목은 제자리에 남고 뒤로 창밖이 밝아져요. */
+/* 메뉴 바로 뒤의 층이에요. 메뉴가 먼저 뜨고(open), 풍경이 준비되면 뒤로 창밖이 밝아져요(done). 그 전에 출발하면 앞으로 나와 기다려요. */
 #loading { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: max(var(--pad), env(safe-area-inset-top)) max(clamp(1.25rem, 5vw, 4.75rem), var(--right)) max(var(--pad), env(safe-area-inset-bottom)) max(clamp(1.25rem, 5vw, 4.75rem), var(--left)); background: #070d17; font-weight: 700; font-size: 1.0625rem; transition: opacity .7s; }
+#loading.open > * { opacity: 0; }
+/* 풍경을 준비하는 동안에는 화면이 띄엄띄엄 바뀌어서, 움직이며 나타나면 도중에 걸려 보여요. */
+#loading:not(.done) ~ #menu { transition: none; } #loading:not(.done) ~ #menu .choose > * { animation-duration: 0s; animation-delay: 0s; }
+.driving #loading { z-index: 1; } .driving #loading > * { opacity: 1; }
 #loading.done { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .7s, visibility 0s .7s; }
 
 @media (max-width: 47.5em) {
@@ -391,7 +395,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
 /* 노트북처럼 낮은 화면에서는 제목을 한 줄로 펴고 단추를 나란히 놓아야 메뉴가 다 들어가요. */
 @media (max-height: 50em) and (orientation: landscape) {
   dialog { padding-block: 1.25rem; }
-  h1 br { display: none; } #menu:has(#week:not([hidden])) h1 { font-size: clamp(4rem, 15vh, 11.875rem); }
+  :is(h1, .title) br { display: none; } #menu:has(#week:not([hidden])) h1 { font-size: clamp(4rem, 15vh, 11.875rem); }
   .way .to { font-size: 2rem; } .way { align-content: start; }
 }
 @media (max-height: 35em) and (orientation: landscape) {

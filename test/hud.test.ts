@@ -4,7 +4,7 @@ import { describeFarthest, describeGap, describeReach, formatDistance, formatTim
 
 test('시간과 거리는 아직 이르지 못한 값으로 올려서 보여 주지 않는다', () => {
   assert.deepEqual([0, 59.999, 61.239, 600.5].map(formatTime), ['0:00.00', '0:59.99', '1:01.23', '10:00.50']);
-  assert.deepEqual([0, 999.9, 1000, 2999.9].map(formatDistance), ['0 m', '999 m', '1.00 km', '2.99 km']);
+  assert.deepEqual([0, 999.9, 1000, 2999.9].map(formatDistance), ['0 m', '999 m', '1.00 km', '2.99 km'].map((text) => text.replace(' ', '\u00a0')));
 });
 
 test('화면의 글은 바뀐 때만 새로 쓴다', () => {
@@ -38,12 +38,12 @@ test('목표는 다섯이라 어느 목표와 견주는지 말한다', () => {
 test('"끝까지"의 결과는 최고 기록까지 얼마나 모자랐는지, 얼마나 더 갔는지 말한다', () => {
   assert.deepEqual(describeReach(4000, 0), ['최고 기록', '첫 기록']);
   assert.deepEqual(describeReach(0, 0), ['최고 기록', '아직 없음']);
-  assert.deepEqual(describeReach(6550.4, 6670), ['최고 기록 6.67 km', '120 m 부족']);
-  assert.deepEqual(describeReach(6670.2, 6670), ['이전 기록 6.67 km', '1 m 더 멀리']);
+  assert.deepEqual(describeReach(6550.4, 6670), ['최고 기록 6.67\u00a0km', '120\u00a0m 부족']);
+  assert.deepEqual(describeReach(6670.2, 6670), ['이전 기록 6.67\u00a0km', '1\u00a0m 더 멀리']);
 });
 
 test('완주하지 못한 "정상"에서는 늘어난 거리를 최장 거리처럼 적지 않는다', () => {
-  assert.deepEqual(describeFarthest(629, 34), ['이전 기록 34 m', '595 m 더 멀리']);
-  assert.deepEqual(describeFarthest(120, 629), ['최장 거리', '629 m']);
+  assert.deepEqual(describeFarthest(629, 34), ['이전 기록 34\u00a0m', '595\u00a0m 더 멀리']);
+  assert.deepEqual(describeFarthest(120, 629), ['최장 거리', '629\u00a0m']);
   assert.deepEqual([describeFarthest(34.6, 34), describeFarthest(300, 0)], [null, null]);
 });

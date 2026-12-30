@@ -27,6 +27,7 @@
 <body>
   <canvas id="stage" aria-label="눈 내리는 밤 고갯길, 운전석에서 본 모습"></canvas>
   <canvas id="last" aria-hidden="true" hidden></canvas>
+  <div id="loading"><div class="title" aria-hidden="true">Cold <br>Start</div><span>불러오는 중</span></div>
 
   <section id="hud" hidden>
     <div class="trip">
@@ -57,7 +58,7 @@
     <div><button data-pedal="brake" tabindex="-1"><span>브레이크</span></button><button data-pedal="gas" tabindex="-1"><span>가속</span></button></div>
   </div>
 
-  <main id="menu">
+  <main id="menu" hidden>
     <h1>Cold <br>Start</h1>
     <div class="choose">
       <div class="road">
@@ -167,7 +168,6 @@
   </dialog>
 
   <p id="toast" role="status" popover="manual"></p>
-  <div id="loading"><div class="title" aria-hidden="true">Cold<br>Start</div><span>불러오는 중</span></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

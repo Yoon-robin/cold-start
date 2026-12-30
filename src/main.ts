@@ -22,6 +22,7 @@ import { dayCode, listDays } from './ui/week.ts';
 import type { Room } from './view/shots.ts';
 import type { Crew } from './view/friends.ts';
 import { SHUT } from './view/stand.ts';
+import { nextFrame } from './view/frame.ts';
 import { World } from './view/world.ts';
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -690,7 +691,7 @@ function finishPractice(corner: Corner): void {
   get('resultTitle').textContent = `${callCorner(corner)} 통과`;
   get('resultMain').replaceChildren(String(Math.round(drive.entry!.speed * 3.6)), Object.assign(document.createElement('small'), { textContent: 'km/h로 진입' }));
   const longest = Math.round(drive.longestSlide);
-  paintMore([['권장 속도', `${paceOf(corner)} km/h`], ...(longest > 10 ? [['가장 긴 드리프트', `${longest} m`] as [string, string]] : [])]);
+  paintMore([['권장 속도', `${paceOf(corner)} km/h`], ...(longest > 10 ? [['가장 긴 드리프트', `${longest}\u00a0m`] as [string, string]] : [])]);
   for (const id of ['resultWhy', 'steps', 'bends', 'send', 'photo']) get(id).hidden = true;
   paintButtons('처음부터 달리기', '한 번 더 연습');
   showResult();
@@ -712,13 +713,13 @@ function finish(): void {
   const passed = isFinish && isRanked ? goals.findLast((goal) => gapTo(goal, drive.time) <= 0 && gapTo(goal, record) > 0) : undefined;
   get('resultTitle').textContent = outcome.kind === 'finish' ? (isWin ? '친구 기록을 이겼어요' : passed ? `목표 ${formatGoal(passed)} 달성` : isBest ? '최고 기록 갱신' : '정상 도착') : CAUSE[outcome.cause];
   // 단위를 작게 써야 10 km를 넘어도 좁은 화면에서 한 줄에 들어가요.
-  const [ran, unit] = formatDistance(drive.distance).split(' ');
+  const [ran, unit] = formatDistance(drive.distance).split('\u00a0');
   get('resultMain').textContent = isFinish ? formatTime(drive.time) : ran;
   if (!isFinish) get('resultMain').append(Object.assign(document.createElement('small'), { textContent: `${unit} 주행` }));
   // 완주하면 목표와 견준 것이 먼저라, 견줄 데 없는 최고 속도는 빼요.
   const more: [string, string][] = isFinish ? [] : [['최고 속도', `${Math.round(drive.topSpeed * 3.6)} km/h`]];
   const longest = Math.round(drive.longestSlide), slideRecord = Math.round(before.slide);
-  if (longest > 10) more.push(['가장 긴 드리프트', `${longest} m${longest > slideRecord ? (slideRecord ? ', 새 기록' : '') : longest === slideRecord ? ', 최고 기록과 같음' : `, 최고 ${slideRecord} m`}`]);
+  if (longest > 10) more.push(['가장 긴 드리프트', `${longest}\u00a0m${longest > slideRecord ? (slideRecord ? ', 새 기록' : '') : longest === slideRecord ? ', 최고 기록과 같음' : `, 최고 ${slideRecord}\u00a0m`}`]);
   if (drive.mode === 'endless') more.unshift(describeReach(drive.distance, before.endless));
   // 친구를 이긴 판은 내 기록도 당연히 넘은 것이라 두 번 말하지 않아요.
   else if (before.sprint && drive.splits.length && !isWin) {
@@ -1071,13 +1072,18 @@ function frame(dt: number): void {
   if (recorder.isOn && !isHeld()) recorder.draw(get<HTMLCanvasElement>('stage'), { code: course.code, score: drive.mode === 'sprint' ? formatTime(drive.time) : formatDistance(drive.distance), kmh: world.speed * 3.6 }, world.focus);
 }
 
-function run(): void {
+async function run(): Promise<void> {
   world = new World(get<HTMLCanvasElement>('stage'), settings.quality);
   // 장치가 멈춘 동안 부르면, 다시 켜질 때 쌓인 소리가 한꺼번에 나요.
   world.onWipe = (stroke) => { if (audio?.state === 'running' && world.ear === 'seat') sound?.wipe(stroke); };
   world.onReplayHit = (impact) => { if (audio?.state === 'running' && typeof world.ear === 'object') sound?.hit(impact, world.seen.car, world.ear.far); };
   bind();
   openLink();
+  get('loading').classList.add('open');
+  await nextFrame();
+  await world.warm();
+  frame(1 / 60);
+  get('loading').classList.add('done');
   let last = performance.now();
   const loop = (now: number) => {
     frame(Math.min(0.05, Math.max(0.0005, (now - last) / 1000)));
@@ -1085,7 +1091,6 @@ function run(): void {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
-  get('loading').classList.add('done');
   // 메뉴가 뜬 뒤, 화면이 끊겨 보이지 않게 띄엄띄엄 만들어요.
   // 소리를 열지 못한 까닭은 출발할 때 startAudio가 알려요.
   const prepare = () => { if (samples.prepareNext()) setTimeout(prepare, 150); else openAudio().catch(() => {}); };
@@ -1093,9 +1098,10 @@ function run(): void {
 }
 
 // 준비하는 동안 화면이 멈추니, 안내 글이 먼저 보인 다음에 시작해요.
-// 뒤쪽 탭으로 열렸을 때는 화면 갱신이 없으니 시간으로도 넘어가요.
-await new Promise((ready) => { requestAnimationFrame(() => setTimeout(ready)); setTimeout(ready, 120); });
-try { run(); } catch (error) {
+// 제목은 글꼴이 없어도 읽혀서, 못 불러와도 이어 가요.
+await document.fonts.load('1em "Cold Start"').catch(() => {});
+await nextFrame();
+try { await run(); } catch (error) {
   console.error(error);
   get('loading').textContent = '화면을 띄우지 못했어요. 브라우저의 하드웨어 가속(WebGL)이 켜져 있는지 확인해 주세요.';
 }

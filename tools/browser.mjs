@@ -1,6 +1,6 @@
 // 화면에 안 띄운 진짜 브라우저를 임시 프로필로 열어, 개발 서버의 게임을 다뤄요.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,8 +18,17 @@ export const SIZE = {
 /** 아이폰을 눕히면 어느 쪽으로 눕혀도 양옆이 카메라 섬만큼 비워야 할 자리예요. */
 export const INSETS = { wide: { top: 0, left: 59, right: 59, bottom: 21 } };
 
+/** 브라우저가 늦게 놓아서 못 지운 프로필이 하나에 50 MB씩 쌓여요. 한 시간이 지나 아무도 안 쓰는 것을 다음 번에 치워요. */
+function clearLeftovers() {
+  for (const name of readdirSync(tmpdir())) if (/^cold-start-\w{6}$/.test(name)) {
+    const path = join(tmpdir(), name);
+    try { if (Date.now() - statSync(path).mtimeMs > 3_600_000) rmSync(path, { recursive: true, force: true }); } catch { /* 아직 쓰는 중이면 그다음에 치워요 */ }
+  }
+}
+
 /** 게임을 열고 할 일을 한 뒤 브라우저를 닫아요. 페이지 오류는 errors에 모여요. */
 export async function visit({ size = 'pc', code = 1234, quality, url = process.env.URL ?? 'http://localhost:5183' }, work) {
+  clearLeftovers();
   const profile = mkdtempSync(join(tmpdir(), 'cold-start-'));
   const child = spawn(BRAVE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--mute-audio', '--use-angle=d3d11', '--window-size=1920,1167', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   // 함께 연 다른 화면이 틀려서 도구가 먼저 끝나도 브라우저가 남지 않게 해요.

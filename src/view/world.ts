@@ -12,6 +12,7 @@ import { BARE_REACH, shadedReach } from './haze.ts';
 import { Own } from './own.ts';
 import { Post } from './post.ts';
 import { knock, settle, sway, type Body, type Lean } from './ride.ts';
+import { nextFrame } from './frame.ts';
 import { Friends, type Crew } from './friends.ts';
 import { buildParts } from './other.ts';
 import { Rival } from './rival.ts';
@@ -195,27 +196,27 @@ export class World {
     this.body.add(this.rearCamera);
     this.body.rotation.order = 'YXZ';
     this.resize();
-    // 터널이나 내 기록의 차, 튀는 눈과 금 간 유리가 처음 보이는 순간 멈칫하지 않게 해요.
-    this.renderer.setRenderTarget(this.rearTarget);
-    this.renderer.compile(this.roadside.buildSamples(), this.camera, this.scene);
-    this.renderer.compile(this.rival.group, this.camera, this.scene);
-    this.renderer.compile(this.friends.tags, this.camera, this.scene);
-    this.renderer.compile(this.own.group, this.camera, this.scene);
-    this.renderer.compile(this.flares.group, this.camera, this.scene);
-    this.renderer.compile(this.summit.group, this.camera, this.scene);
-    this.renderer.compile(this.stops.group, this.camera, this.scene);
-    this.renderer.compile(this.deer.group, this.camera, this.scene);
-    this.renderer.compile(this.wreck.group, this.camera, this.scene);
-    this.renderer.compile(this.front.mesh, this.camera, this.scene);
-    this.renderer.compile(this.burst.mesh, this.camera, this.scene);
-    // 메뉴는 차 밖을 비춰서, 운전석은 타는 순간에 처음 보여요. 금 간 유리도 여기에 있어요.
-    this.renderer.compile(this.cabin.group, this.camera, this.scene);
+  }
+
+  /**
+   * 셰이더를 모두 만들어 둬요. 끝나기 전에 그리면 화면이 멈춰요.
+   * 처음 그릴 때까지 두면 하나씩 기다리지만, 한꺼번에 맡기면 그래픽 카드가 나눠서 만들어요. 그동안 메뉴가 움직이게 한 장에 한 덩이씩 맡겨요.
+   */
+  async warm(): Promise<void> {
+    const jobs: Promise<unknown>[] = [], { fog } = this.scene;
+    const ready = async (part: THREE.Object3D, haze = fog) => {
+      this.renderer.setRenderTarget(this.rearTarget);
+      this.scene.fog = haze;
+      jobs.push(this.renderer.compileAsync(part, this.camera, this.scene));
+      this.scene.fog = fog;
+      this.renderer.setRenderTarget(null);
+      await nextFrame();
+    };
+    for (const part of [...this.scene.children, ...this.body.children]) if (part !== this.body) await ready(part);
+    await ready(this.roadside.buildSamples());
     // 그림자를 그릴 때는 안개가 없어요.
-    const { fog } = this.scene;
-    this.scene.fog = null;
-    this.renderer.compile(this.deer.buildSample(), this.camera, this.scene);
-    this.scene.fog = fog;
-    this.renderer.setRenderTarget(null);
+    await ready(this.deer.buildSample(), null);
+    await Promise.all(jobs);
   }
 
   get view(): View { return this.seat; }

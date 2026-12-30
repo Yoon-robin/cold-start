@@ -25,7 +25,8 @@ export function formatTime(seconds: number): string {
 export const formatGoal = ({ time }: Goal) => formatTime(time).slice(0, -3);
 /** 견주는 상대의 이름. 목표는 다섯이라 어느 것인지까지 말해요. 한 판에 여럿을 넘으면 결과 제목이 말하는 목표와 달라져요. */
 export const nameTarget = (target: Target) => (target.name === '목표' ? `목표 ${formatGoal(target)}` : target.name);
-export const formatDistance = (m: number) => (m < 1000 ? `${Math.floor(m)} m` : `${(Math.floor(m / 10) / 100).toFixed(2)} km`);
+/** 좁은 화면에서 숫자와 단위가 두 줄로 갈라지지 않게 붙은 빈칸을 써요. */
+export const formatDistance = (m: number) => (m < 1000 ? `${Math.floor(m)}\u00a0m` : `${(Math.floor(m / 10) / 100).toFixed(2)}\u00a0km`);
 
 /** 구간마다 견준 차이(초). 숫자는 흘끗 보고, 말은 처음 온 사람이 읽어요. */
 export function describeGap(seconds: number, rival: string) {
