@@ -148,25 +148,25 @@ export function bakeRock(size: number) {
   const data = new Uint8Array(size * size * 4);
   for (let i = 0; i < bend.length; i++) {
     const u = (i % size) / size, v = Math.floor(i / size) / size;
-    const x = 7 * u + 2 * v + split[i] * 0.21, y = 10 * v + bend[i] * 0.53 + grit[i] * 0.1;
-    let near = Infinity, next = Infinity, face = 0, rise = 0, other = 0;
+    const x = 8 * u + 2 * v + split[i] * 0.13 + grit[i] * 0.072;
+    const y = 9 * v + bend[i] * 0.37 + grit[i] * 0.098;
+    let near = Infinity, next = Infinity, face = 0, dx = 0, dy = 0, rise = 0, other = 0;
     for (let b = Math.floor(y) - 1; b <= Math.floor(y) + 1; b++) for (let a = Math.floor(x) - 1; a <= Math.floor(x) + 1; a++) {
-      // 세로로 한 바퀴 돌면 기울기만큼 가로 두 칸이 밀려요.
-      const k = ((a + 7 - 2 * Math.floor(b / 10)) % 7 + (b + 10) % 10 * 7) * 5;
-      const dx = x - a - 0.5 - TABLE[k] * 0.41, dy = y - b - 0.5 - TABLE[k + 1] * 0.4;
-      const d = dx * dx + dy * dy;
+      const k = ((a - 2 * Math.floor(b / 9) + 8) % 8 + (b + 9) % 9 * 8) * 5;
+      const l = Math.abs(x - a - 0.5 - TABLE[k] * 0.44), h = y - b - 0.5 - TABLE[k + 1] * 0.43;
+      const d = 0.65 * (l * l + h * h) + 0.35 * Math.max(l, Math.abs(h));
       if (d < near) {
         next = near; other = rise;
-        near = d; rise = dy;
-        face = 0.56 + TABLE[k + 2] * 0.19 + dx * TABLE[k + 3] * 0.35 + dy * TABLE[k + 4] * 0.31;
-      } else if (d < next) { next = d; other = dy; }
+        near = d; rise = h;
+        dx = TABLE[k + 2]; dy = TABLE[k + 3]; face = TABLE[k + 4];
+      } else if (d < next) { next = d; other = h; }
     }
-    const gap = next - near, edge = smoothstep(0, 0.24, gap);
-    const vein = Math.sin((v * 41 + bend[i] * 1.32 + split[i] * 0.62) * 6.283185);
-    data[i * 4] = 255 * clamp(face * (0.42 + edge * 0.58) + grit[i] * 0.13 + vein * 0.032, 0, 1);
-    data[i * 4 + 1] = 255 * smoothstep(0.13, 0.83, rise - other) * (1 - smoothstep(0.04, 0.49, gap));
-    data[i * 4 + 2] = 255 * smoothstep(0, 0.13, gap);
-    data[i * 4 + 3] = 255 * clamp(0.5 + split[i] * 0.57 + grit[i] * 0.37 + vein * 0.094, 0, 1);
+    const gap = next - near;
+    const shelf = smoothstep(-0.25, 0.34, face + split[i] * 1.2) * smoothstep(0.34, 0.83, rise - other) * (1 - smoothstep(0.045, 0.53 + 0.28 * face, gap));
+    data[i * 4] = 128 + 126 * dx;
+    data[i * 4 + 1] = 128 + 126 * (dy * 0.68 * (1 - shelf) + shelf);
+    data[i * 4 + 2] = 255 * smoothstep(0, 0.091 + 0.08 * split[i], gap);
+    data[i * 4 + 3] = 255 * clamp(0.5 + face * 0.32 - 0.32 * smoothstep(0.4, 0.85, other - rise) * (1 - smoothstep(0, 0.32, gap)) + grit[i] * 0.22 + split[i] * 0.12, 0, 1);
   }
   return repeatMap(data, size);
 }

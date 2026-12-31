@@ -5,7 +5,7 @@ import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
 import { findSteer } from '../sim/trace.ts';
 import type { Burst } from './burst.ts';
 import { SHINE } from './snowfall.ts';
-import { buildHeadlamps, buildPlates, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, MY_NUMBER, poseWheel, repaint } from './sedan.ts';
+import { buildHeadlamps, buildPlates, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './sedan.ts';
 import { paintGlow } from './textures.ts';
 
 // 미등은 늘 옅게 번지고, 브레이크를 밟으면 확 밝아져요. 번짐이 없으면 멀리 있는 차의 꽁무니가 까맣게 꺼져 보여요.
@@ -112,8 +112,8 @@ export class Other {
     this.body.rotation.set(this.nod, 0, this.roll);
     if (v > 1) this.steer += (findSteer(turn, { speed: v, side }, this.spin) - this.steer) * Math.min(1, dt * 12);
     this.wheel = (this.wheel + Math.min(MOST_ROLL, (v * dt) / CAR.wheelRadius)) % (2 * Math.PI);
-    for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, this.steer, this.wheel);
-    this.body.position.y = noise1(s * 0.35, 5) * 0.018;
+    for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, this.steer, this.wheel).elements[13] -= SUNK;
+    this.body.position.y = noise1(s * 0.35, 5) * 0.018 - SUNK;
     if (p.tunnel <= 0 && gap < 90) for (const edge of [-1, 1]) {
       const c = Math.cos(psi), n = Math.sin(psi), back = CAR.rear + 0.3;
       burst.wake(x + c * edge * 0.75 - n * back, rear, z + n * edge * 0.75 + c * back, n * v, -c * v, shown * smoothstep(4, 18, v) * 90 * snow * dt);

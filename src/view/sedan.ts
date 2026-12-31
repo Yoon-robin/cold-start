@@ -575,6 +575,8 @@ export function buildShade(): THREE.BufferGeometry {
   return g.setAttribute('color', new THREE.BufferAttribute(colors, 4));
 }
 
+/** 다져진 눈길에 바퀴가 묻히는 깊이(m). 바닥에 딱 맞춰 세우면 눈 위에 얹어 놓은 것 같아요. */
+export const SUNK = 0.022;
 /** 휠 덮개의 홈 수. 홈이 있어야 구르는 것이 보여요. */
 export const SLOTS = 5;
 /** 한 장에 이보다 많이 구르면(rad) 홈이 다음 홈 자리를 지나쳐서 거꾸로 도는 것처럼 보여요. */

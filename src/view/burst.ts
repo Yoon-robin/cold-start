@@ -44,7 +44,7 @@ export class Burst {
       vertexShader: /* glsl */ `
         // look: 크기, 종류, 처음 자리의 땅 높이, 날아가는 쪽 땅이 올라가는 빠르기
         attribute vec4 start, motion, look;
-        uniform float uNow, uTrail; uniform vec3 uFlow;
+        uniform float uNow, uTrail, uTail; uniform vec3 uFlow;
         varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;
         uniform float uHaze[${LAMPS}];
         ${SNOW_LIGHT}
@@ -63,7 +63,7 @@ export class Burst {
           vec3 car = (uCar * vec4(p, 1.)).xyz;
           if (isIndoor(car)) return;
           vec4 at = viewMatrix * vec4(p, 1.);
-          float age = t / life, near = length(p - cameraPosition); // 거울의 카메라 코앞도 옅어져야 해서, 운전자의 눈이 아니라 그리는 카메라로 재요.
+          float push = 0., age = t / life, near = length(p - cameraPosition); // 거울의 카메라 코앞도 옅어져야 해서, 운전자의 눈이 아니라 그리는 카메라로 재요.
           if (kind < 1.5) {
             // 코앞의 덩이는 초점이 나가 크고 옅어요.
             float blur = kind < .5 ? 0. : uTrail * .2 * (1. - smoothstep(.5, 2.2, near)), size = look.x * (kind < .5 ? 1. + 3.4 * (1. - exp(-2.2 * t)) : 1.) + blur;
@@ -100,6 +100,8 @@ export class Burst {
                 off = (along * position.x * (1. + (kind > .1 ? 2.6 : 1.7) * fast) + vec2(-along.y, along.x) * position.y) * size;
               }
               if (kind < .5) {
+                // 판이 차체와 만나는 자리는 칼로 자른 듯 끊겨요. 차 밖의 가루는 판 크기만큼 앞에, 차 밑의 가루는 뒤에 그려요.
+                push = size * (2. * smoothstep(-.15, .15, max(abs(car.x) - .86, abs(car.z) - 2.2)) - 1.) * (1. - smoothstep(3.5, 5., length(car.xz)));
                 // 카메라를 보는 판이라 낮은 길가 카메라에서는 아래가 땅에 칼로 자른 듯 잘려요. 땅 위에 얹고, 땅에 닿기 전에 옅어지게 해요.
                 float sunk = look.z + look.w * (1. - exp(-drag * t)) / drag + size * .3 - p.y;
                 vec3 up = (viewMatrix * vec4(0., 1., 0., 0.)).xyz;
@@ -116,7 +118,7 @@ export class Burst {
             lit += vec3(.03, .04, .058);
             // 등불이 번진 안개 속에서는 가루도 그 빛에 잠겨요. 빼면 주황 불빛 속에서 혼자 새파랗게 떠요.
             for (int i = 0; i < ${LAMPS}; i++) lit += lampHaze((viewMatrix * vec4(uLamps[i], 1.)).xyz, normalize(at.xyz), near, uTints[i], viewMatrix[1].xyz) * uHaze[i] + uTints[i] * 4. / (12. + dot(uLamps[i] - p, uLamps[i] - p));
-            if (kind < .5) lit += vec3(.42, .024, .01) * exp(-1.1 * length(car - vec3(0., .7, 2.6))) * smoothstep(1.8, 2.6, car.z);
+            if (kind < .5) lit += vec3(1., .05, .02) * uTail * exp(-1.1 * length(car - vec3(0., .7, 2.6))) * smoothstep(1.8, 2.6, car.z);
             // 바람에 깔린 눈은 얇아서 등 앞에서도 솜뭉치처럼 하얗게 타지 않아요.
             if (kind > -.5 && kind < .5) lit /= 1. + (kind > .1 ? 1.4 : .7) * max(lit.r, lit.b);
             vTint = vec4(lit * vec3(.92, .97, 1.08) * (kind < .5 ? 1. : 1.4), a * (kind < .5 ? smoothstep(.6, 1.6, near) : smoothstep(.35, .7, near) * look.x / (size * (1. + vLong * .2))));
@@ -132,6 +134,8 @@ export class Burst {
             vTint = vec4(mix(vec3(17., 8., 2.6), vec3(6., .9, .08), min(1., age * 1.6)) * (1. - age) * (.7 + 2. * vSeed * vSeed) * smoothstep(.5, 1.5, near), 0.);
           }
           gl_Position = projectionMatrix * at;
+          vec4 there = projectionMatrix * vec4(0., 0., min(at.z + push, -.2), 1.);
+          if (push != 0.) gl_Position.z = there.z / there.w * gl_Position.w;
         }`,
       fragmentShader: /* glsl */ `
         varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;

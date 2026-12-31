@@ -3,7 +3,7 @@ import { CAR } from '../sim/car.ts';
 import { NUMBERS, PAINTS } from '../net/paints.ts';
 import type { Drive } from '../sim/drive.ts';
 import { hash, lerp, smoothstep } from '../sim/random.ts';
-import { buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildPlates, buildTails, buildWheel, dent, MOST_ROLL, MY_NUMBER, poseWheel, repaint } from './sedan.ts';
+import { buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildPlates, buildTails, buildWheel, dent, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './sedan.ts';
 
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
 const DUSK = 0.3;
@@ -58,7 +58,8 @@ const REFLECTION = /* glsl */ `
       float moon = saturate(directionalLights[0].color.b * 10.);
       sky = mix(.32 + .42 * smoothstep(.23, .26, r.y), sky, moon);
     #endif
-    float horizon = r.y + .031 * sin(14. * bearing) + .018 * vBody.y;
+    // bearing은 한 바퀴에 3만큼 돌아요. 물결 수가 정수가 아니면 이음매에서 비친 땅이 칼로 자른 듯 끊겨요.
+    float horizon = r.y + .031 * sin(14.66077 * bearing) + .018 * vBody.y;
     float bank = 1. - smoothstep(-.127, -.062, horizon);
     float rail = 1. - smoothstep(.01, .048, abs(horizon + .206));
     vec3 night = vec3(.002, .003, .0045) + vec3(.067, .108, .167) * sky * (1. - .74 * max(r.y, 0.));
@@ -144,10 +145,14 @@ const REFLECTION = /* glsl */ `
       float dust = texture2D(grain, swept * vec2(.022, .18)).r;
       float speck = texture2D(grain, swept * vec2(.62, 1.2)).r;
       float drip = texture2D(grain, vec2(uv.x * .37 + uv.y * .009, uv.y * .027 + apart)).r;
-      float salt = smoothstep(.0, .22, .235 + wake * .224 - uv.y + dust * .175 + speck * .133 + drip * .038);
-      outgoingLight *= .88 + .12 * dust + .09 * drip;
-      outgoingLight += air * salt * vec3(.036, .04, .045) * (.08 + .67 * speck + .29 * dust);
-      coat *= 1. - .88 * salt;
+      // 뒤로 갈수록 말려 든 눈안개가 높이까지 말라붙어요. 꽁무니는 트렁크 턱까지 뿌예요.
+      float tail_ = smoothstep(.4, 2.1, uv.x);
+      float salt = smoothstep(.0, .3, .27 + wake * .25 + tail_ * .13 - uv.y + dust * .2 + speck * .133 + drip * .038);
+      float film = (.34 + .24 * tail_ + .5 * wake) * (1. - smoothstep(.4, .86, uv.y)) * (.45 + .6 * dust + .3 * drip);
+      float crust = min(1., max(salt * (.34 + .36 * speck + .4 * dust), film * (.7 + .3 * speck)));
+      outgoingLight *= 1. - .55 * crust;
+      outgoingLight += (air * vec3(.05, .053, .057) + lamps * .3) * crust;
+      coat *= 1. - .9 * max(salt, film);
     }
     outgoingLight += coat * (1. - .85 * spokes) * fresnel * (night + glint);
   }
@@ -175,6 +180,8 @@ const REFLECTION = /* glsl */ `
     if (radius > .204) {
       float sidewall = smoothstep(.204, .221, radius) * (1. - smoothstep(.26, .288, radius));
       outgoingLight += vec3(.003, .0035, .004) * sidewall * (1. + .18 * cos(radius * 508.));
+      // 타이어 옆면에 말라붙은 눈 녹은 물
+      outgoingLight += air * .02 * texture2D(grain, vBody.yz * 1.7).r * (1. - smoothstep(.22, .29, radius));
     }
   }
 `;
@@ -262,6 +269,7 @@ export class Own {
     this.driver = new THREE.Mesh(buildDriver(), frame);
     this.group.add(this.driver, ...this.front.map(({ mesh }) => mesh), this.tails, this.shade, ...this.wheels);
     this.group.visible = false;
+    this.group.position.y = -SUNK;
   }
 
   /** 방의 자리(0..7)에 맞는 칠과 번호로 바꿔요. null이면 본래 차예요. */
@@ -283,6 +291,7 @@ export class Own {
   buildTwin(seat: number, pose: THREE.Matrix4, drive: Drive): THREE.Group {
     const twin = new THREE.Group(), shade = new THREE.Mesh(this.shade.geometry, this.shade.material);
     twin.applyMatrix4(pose);
+    twin.position.y -= SUNK;
     for (const [i, { mesh }] of this.front.entries()) {
       const part = new THREE.Mesh(this.dress(i, seat), mesh.material);
       part.renderOrder = mesh.renderOrder;

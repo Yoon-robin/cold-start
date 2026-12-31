@@ -26,6 +26,9 @@ const COMMON = /* glsl */ `
     return crystal(at*120.,eye,0.,.975,(1. - smoothstep(1.5, 9.,far))) + crystal(at*46.,eye,71.,.991,(1. - smoothstep(1.5, 26.,far)));
   }`;
 const GLINT = /* glsl */ `
+  // 코앞의 눈둑에 전조등이 쏟아지면 화면이 하얗게 타서 결이 사라져요. 넘치는 빛만 눌러요.
+  vec3 flood = reflectedLight.directDiffuse;
+  outgoingLight -= flood * (1. - 1. / (1. + max(0., max(flood.r, flood.g) / max(diffuseColor.g, .04) - .9) * .6));
   outgoingLight += reflectedLight.directDiffuse * glint(vGround.xz, normalize(vViewPosition), length(vViewPosition)) * 11. * snowy;
   #include <opaque_fragment>`;
 
@@ -41,6 +44,11 @@ const BUMP = /* glsl */ `
   vec3 facing(vec3 n, vec3 flat_, vec3 at) {
     vec3 eye = normalize(at);
     return normalize(n + eye * max(0., .6 * dot(flat_, eye) - dot(n, eye)));
+  }
+  // 눈은 속으로 빛이 번져서, 등을 살짝 돌린 마루도 까매지지 않아요. 안 그러면 눈둑과 눈덩이에 펜으로 그은 듯한 테두리가 생겨요.
+  vec3 glow(vec3 n, float snow, vec3 at) {
+    vec3 eye = normalize(at);
+    return normalize(n + eye * max(0., .2 * snow - dot(n, eye)));
   }
   // 눈과 바위의 경계가 한 점 안에서 꺾이면 눈 가장자리가 톱니처럼 깨져요. 멀어서 한 점이 넓을수록 덜 꺾어요.
   vec2 slopeOf(float relief) {
@@ -72,38 +80,53 @@ function addSnow(material: THREE.MeshStandardMaterial, change: (shader: THREE.We
 /** 비탈과 길 끝에서 같은 좌표로 눈과 바위를 이어야 이음매가 안 보여요. */
 const CRUST = /* glsl */ `
   uniform sampler2D uCrust, uRock;
-  // 두 메시가 겹치는 곳은 mask.x가 1이에요. y는 양수면 노출된 암반, 음수면 흙이나 얼음이에요.
-  vec3 crust(vec3 p, float up, vec2 mask, out float relief, out float snowy, out float glaze) {
+  // 두 메시가 겹치는 곳은 mask.x가 1이에요. y는 양수면 노출된 암반, -2면 얼음이에요.
+  vec3 facet = vec3(0.);
+  vec3 crust(vec3 p, vec3 n, vec2 mask, out float relief, out float snowy, out float glaze) {
     vec2 q = p.xz;
     vec4 drift = texture2D(uCrust, q * .011);
     vec4 swell = texture2D(uCrust, mat2(.8,.6,-.6,.8)*q*.043);
-    vec2 bed = vec2(q.y-.13*q.x, p.y+dot(q,vec2(.12,-.18)));
-    vec4 slab = texture2D(uRock, bed*vec2(.056,.105) + swell.rg*.029);
-    vec4 chip = texture2D(uRock, vec2(q.x-.64*q.y,bed.y+.27*q.y)*vec2(.16,.31)+swell.gr*.033);
+    vec2 bed = vec2(q.x-.86*q.y, p.y-.12*q.x+.21*q.y);
+    vec4 slab = texture2D(uRock, bed*vec2(.091,.159)+swell.rg*.023);
+    vec2 crossBed = vec2(q.y+.82*q.x,p.y+.17*q.x+.08*q.y);
+    vec4 chip = texture2D(uRock,crossBed*vec2(.187,.337)+swell.gr*.026);
     vec4 grit = texture2D(uCrust, (q+p.y*vec2(.41,-.59))*.65);
-    vec4 run = texture2D(uCrust, vec2(dot(q,vec2(.39,.82))*.32,p.y*.043) + swell.rg*.047);
-    float shelf = slab.g*(.61+swell.g)+chip.g*.39;
-    float joint = (1.-slab.b)*(.62+.38*chip.b);
-    float powder = smoothstep(.33,.7,chip.a+.4*(grit.g-.5)+.4*(slab.r-.5));
-    float bare = .84-up+(drift.r-.5)*1.84+(swell.r-.5)*1.13+(slab.r-.5)*.42+(chip.a-.5)*.16+(grit.g-.5)*.13;
-    float edge = bare+max(mask.y,0.)-.78*shelf-1.42*(1.-mask.x);
-    float width = .067+.5*min(.32,fwidth(edge));
-    float rock = smoothstep(-width,width,edge)*smoothstep(.1,.4,mask.x);
+    vec4 run = texture2D(uCrust, vec2(q.x-.67*q.y,p.y*.084)*.62);
+    vec4 grain = texture2D(uCrust, vec2(q.x-.57*q.y,p.y+.08*q.x)*1.63);
+    vec4 fracture = texture2D(uRock, vec2(q.x+.43*q.y,p.y-.27*q.y)*vec2(.47,.81)+grit.rg*.018);
+    // 투영 방향과 나란한 면에서는 절리가 줄무늬처럼 늘어나요.
+    float up = n.y;
+    float across = smoothstep(.12,.54,abs(dot(n,vec3(.86,-.107,1.))));
+    float alongFace = smoothstep(.11,.57,abs(dot(n,vec3(-1.,.104,.82))));
+    slab = mix(chip,slab,across);
+    chip = mix(vec4(.5,.5,1.,.5),chip,across*alongFace);
+    float footprint = length(fwidth(p));
+    float span = max(footprint,length(vViewPosition)*.00125);
+    float fine = (1.-smoothstep(.007,.034,span))*smoothstep(.09,.46,abs(dot(n,vec3(-.43,.27,1.))));
+    float detail = 1.-smoothstep(.02,.056,span);
+    vec2 tilt = (slab.rg-.5)*1.54+(chip.rg-.5)*.88*detail+(fracture.rg-.5)*.51*fine;
+    float stoneGrain = (grain.g-.5)*across*(1.-smoothstep(.006,.028,span));
+    // 틈은 군데군데 닫혀 있어요. 다 이어지면 판석을 붙인 벽처럼 보여요.
+    float closed = smoothstep(.38,.56,grit.r*.35+swell.g*.65);
+    float joint = mix(mix(.11,1.,closed),1.,slab.b)*(1.-.72*(1.-chip.b)*detail)*(1.-.34*(1.-fracture.b)*fine);
+    float bare = .82-up+(drift.r-.5)*.83+(swell.r-.5)*.85
+      -tilt.y*.46+(grit.g-.5)*.29+stoneGrain*.32;
+    float shelf = smoothstep(.79,.985,slab.g)*detail;
+    float edge = bare-.38*shelf*smoothstep(.22,.65,chip.a+.48*(grit.g-.5))+.04*(1.-joint)+max(mask.y,0.)*2.-1.42*(1.-mask.x);
+    float width = .069+.5*min(.32,fwidth(edge));
+    float rock = smoothstep(-width,width,edge)*smoothstep(.15,.52,mask.x);
     snowy = 1.-rock;
-    float flow = smoothstep(.56,.755,drift.g+.17*(swell.r-.5)+.27*(run.r-.5));
-    float ice = smoothstep(.18,.68,flow)*smoothstep(.35,.61,run.r+.51*(run.g-.5)+.26*(chip.a-.5));
-    glaze = rock*flow;
-    float fine = 1.-smoothstep(.025,.095,length(fwidth(p)));
-    glaze *= .48+.52*fine;
-    float stone = (slab.r-.5)*.23+(chip.r-.5)*.076+(grit.g-.5)*.025*fine;
-    float lip = smoothstep(-.24,.015,edge)*(1.-smoothstep(.015,.18,edge));
-    relief = (swell.r-.5)*.19 + (swell.g-.5)*.032 + (grit.r-.5)*.006 + mix(.0023*(grit.g-.5)*fine,mix(stone,.055*(run.r-.5),ice),rock) - .014*lip;
-    vec3 snow = vec3(.845,.89,.96)*(.97+.14*swell.r+.055*(grit.g-.5))*(1.-.19*lip);
-    vec3 granite = vec3(.093,.091,.088)*(.56+slab.r+.64*(chip.a-.5)+.64*(grit.g-.5))*(1.-.84*joint)*(.43+.57*chip.b);
-    granite *= 1.-.51*flow;
-    granite += vec3(.145,.167,.198)*powder*(.42+slab.g+.6*(1.-smoothstep(0.,.42,edge)));
-    granite = mix(granite,vec3(.165,.086,.044)*(.63+chip.a),smoothstep(.15,.78,-mask.y));
-    granite = mix(granite,vec3(.47,.65,.765)*(.46+.94*run.g+.37*grit.g),ice);
+    glaze = step(1.5,-mask.y);
+    float lip = smoothstep(-.19,.0,edge)*(1.-smoothstep(.0,.11,edge))*smoothstep(.1,.53,mask.x);
+    relief = (swell.r-.5)*.19 + (swell.g-.5)*.032 + (grit.r-.5)*.006 + mix(.0023*(grit.g-.5)*(1.-smoothstep(.025,.095,footprint)),.008*grit.g*detail,rock) - .014*lip;
+    facet = mat3(viewMatrix)*vec3(mix(.64,.75,across)*tilt.x,tilt.y,mix(.77,-.66,across)*tilt.x)*rock*(.29+.71*detail);
+    vec3 snow = vec3(.845,.89,.96)*(.97+.14*swell.r+.055*(grit.g-.5))*(1.-.28*lip);
+    float stain = across*smoothstep(.55,.82,run.r+.43*(run.g-.5)+.26*(drift.g-.5));
+    vec3 granite = mix(vec3(.174,.167,.158),vec3(.085,.054,.033),stain);
+    float tone = -.09+2.1*slab.a+1.14*(chip.a-.5)*detail+.91*(grit.g-.5)+1.16*(fracture.a-.5)*fine+2.42*stoneGrain;
+    granite *= clamp(tone,.16,1.91)*(.03+.97*joint)*(.4+1.17*slab.g)*(1.-.55*lip);
+    granite += vec3(.105,.114,.125)*(1.-smoothstep(.02,.31,edge))*joint;
+    granite += vec3(.16,.145,.086)*smoothstep(.19,.37,stoneGrain+.22*(grit.g-.5))*fine;
     return mix(snow,granite,rock);
   }
   vec3 bounce(vec3 n, float frost, float water) {
@@ -116,13 +139,12 @@ export function createSlope(): THREE.MeshStandardMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_fragment>', `
         float snowy, relief, glaze;
-        diffuseColor.rgb *= crust(vGround, dot(normalize(vNormal), viewMatrix[1].xyz), vMapUv, relief, snowy, glaze);
-        glaze = max(glaze,step(1.5,-vMapUv.y));`)
+        diffuseColor.rgb *= crust(vGround, normalize(vNormal)*mat3(viewMatrix), vMapUv, relief, snowy, glaze);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += bounce(normal,snowy,glaze);`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(.76+.18*snowy,.31,glaze);`)
       .replace('#include <normal_fragment_maps>', `
-        normal = perturbNormalArb(-vViewPosition, normal, slopeOf(relief), 1.);`);
+        normal = glow(perturbNormalArb(-vViewPosition, normalize(normal+facet), slopeOf(relief), 1.), snowy, vViewPosition);`);
   });
 }
 
@@ -251,7 +273,7 @@ export function createSurface(): THREE.MeshStandardMaterial {
         if (verge > 0.) {
           float powder;
           float hill = smoothstep(5.45,7.03,abs(lat)+vSurface.x*.96*(1.-smoothstep(6.7,7.95,abs(lat)))+min(0.,vSurface.x+2.));
-          vec3 outside = crust(vGround, dot(normalize(vNormal), viewMatrix[1].xyz), vec2(hill,0.), relief, powder, glaze);
+          vec3 outside = crust(vGround, normalize(vNormal)*mat3(viewMatrix), vec2(hill*smoothstep(5.5,5.91,abs(lat)),0.), relief, powder, glaze);
           vec4 soil = texture2D(uCrust, vec2(lat*.61,along*.16));
           vec2 at = vec2(along,abs(lat)) + sign(lat)*12.;
           vec4 chip = texture2D(uCrust, at*.28 + soil.rg*.07);
@@ -263,6 +285,8 @@ export function createSurface(): THREE.MeshStandardMaterial {
           float dirt = smoothstep(3.85,4.47,blade)*(1.-smoothstep(4.48,4.92,blade));
           float line = 1.-smoothstep(.012,.041,abs(blade-4.61));
           line += .57*(1.-smoothstep(.008,.031,abs(blade-4.73)));
+          // 제설 날이 그은 줄은 무너지고 덮여서 군데군데만 남아요.
+          line *= smoothstep(.4,.62,breakage.r*.7+chip.g*.3);
           float chips = (chip.a-.23)*smoothstep(4.55,4.88,a)*(1.-smoothstep(5.4,6.,a))*fresh;
           float foot = smoothstep(5.37,6.13,a)*(1.-smoothstep(7.,7.84,a));
           float drift = breakage.r*.79+soil.r*.21;
@@ -285,8 +309,10 @@ export function createSurface(): THREE.MeshStandardMaterial {
         mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.5, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;
         mapN.xy *= 1. - verge * (.48+.52*smoothstep(4.8,6.7,abs(lat)));
         mapN.xy -= press.zw;`)}
+        if (abs(lat) > 5.5) normal = normalize(normal+facet);
         normal = perturbNormalArb(-vViewPosition, normal, slopeOf(relief), 1.);
-        normal = facing(normalize(mix(normal, nonPerturbedNormal, iceEdge * .93)), nonPerturbedNormal, vViewPosition);`)
+        normal = facing(normalize(mix(normal, nonPerturbedNormal, iceEdge * .93)), nonPerturbedNormal, vViewPosition);
+        normal = glow(normal, smoothstep(4., 4.5, abs(lat)) * snowy, vViewPosition);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += bounce(normal,snowy,glaze)*verge;
         float pool = .42 + .58 * pow(.5 + .5 * cos(along * ${((Math.PI * 2) / TUNNEL_LAMP_GAP).toFixed(5)}), 1.5);

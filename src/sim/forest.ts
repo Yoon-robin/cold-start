@@ -3,13 +3,22 @@ import { coverHeight, type Road } from './road.ts';
 
 export const CELL = 32;
 type Species = 'fir' | 'birch' | 'shrub';
-export interface Tree { x: number; y: number; z: number; radius: number; scale: number; turn: number; lean: number; species: Species }
+export interface Tree { x: number; y: number; z: number; radius: number; scale: number; turn: number; lean: number; species: Species; grade?: [number, number] }
 
 /** 숲을 바둑판 칸으로 나눠 필요한 칸만 심어요. 같은 길이면 늘 같은 나무예요. */
 export class Forest {
   private readonly cells = new Map<string, Tree[]>();
   private readonly road: Road;
   constructor(road: Road) { this.road = road; }
+
+  /** 밑동 둘레의 땅이 x와 z 쪽으로 오르는 정도. 눈과 마른 풀이 지면을 따라가는 데 써요. */
+  grade(tree: Tree): [number, number] {
+    const { road } = this, { x, z } = tree, reach = 0.7;
+    return tree.grade ??= [
+      (road.hill(x + reach, z) - road.hill(x - reach, z)) / (2 * reach),
+      (road.hill(x, z + reach) - road.hill(x, z - reach)) / (2 * reach),
+    ];
+  }
 
   cell(ix: number, iz: number): Tree[] {
     const key = `${ix},${iz}`;

@@ -86,7 +86,7 @@ export class World {
   private readonly body = new THREE.Group();
   private readonly headlight: THREE.SpotLight;
   /** 뒤쪽만 비춰요. 점광원이면 실내까지 빨개져요. 거울을 그릴 때만 켜고, 그동안 앞차의 전조등은 꺼요. 등의 수가 늘 같아서 더 느려지지 않아요. */
-  private readonly tail = new THREE.SpotLight(0xff1a08, 0, 16, 1.25, 0.6, 2);
+  private readonly tail = new THREE.SpotLight(0xff3812, 0, 16, 1.25, 0.8, 2);
   private readonly lamps: THREE.PointLight[] = [];
   private readonly hemi = new THREE.HemisphereLight(0x6d8fc4, 0x27303f, 0.1);
   private readonly moon = new THREE.DirectionalLight(0x9db4dc, 0.14);
@@ -467,7 +467,8 @@ export class World {
       if (found) { lamp.position.copy(found.at); lamp.color.copy(found.color); lamp.distance = found.yaw === undefined ? BARE_REACH : shadedReach(found.yaw); }
     });
     // 진짜 브레이크등은 하향등의 백에 하나쯤이에요. 더 밝으면 옆의 언덕까지 분홍으로 물들어요.
-    this.tail.intensity = 0.4 + 3.4 * car.brake;
+    this.tail.intensity = 0.15 + 1.1 * car.brake;
+    this.snowfall.light.uTail.value = 0.05 + 0.25 * car.brake;
 
     const eye = this.camera.getWorldPosition(new THREE.Vector3());
     const s = Math.sin(car.psi), c = Math.cos(car.psi);

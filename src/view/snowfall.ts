@@ -43,6 +43,8 @@ export class Snowfall {
     uStorm: { value: 0 },
     /** 전조등의 세기 0..1 */
     uBeam: { value: 1 },
+    /** 차 뒤의 눈가루가 붉게 물드는 정도 */
+    uTail: { value: 0 },
   };
   private readonly uniforms = {
     ...this.light,

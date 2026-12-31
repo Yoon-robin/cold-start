@@ -259,24 +259,6 @@ function bare(variant: number, level: Level) {
   return g.build();
 }
 
-/** 주변 밑동에 맞춘 평면으로 비탈을 추정해요. 산비탈에서도 눈과 마른 풀이 지면을 따라가요. */
-function slope(forest: Forest, tree: Tree, tint: THREE.Color) {
-  let xx = 1, zz = 1, xz = 0, xy = 0, zy = 0;
-  for (let i = Math.floor((tree.x - 11) / CELL); i <= Math.floor((tree.x + 11) / CELL); i++) {
-    for (let j = Math.floor((tree.z - 11) / CELL); j <= Math.floor((tree.z + 11) / CELL); j++) {
-      for (const p of forest.cell(i, j)) {
-        const x = p.x - tree.x, z = p.z - tree.z, y = p.y - tree.y;
-        const weight = Math.max(0, 1 - (x * x + z * z) / 121);
-        xx += weight * x * x; zz += weight * z * z; xz += weight * x * z;
-        xy += weight * x * y; zy += weight * z * y;
-      }
-    }
-  }
-  const det = xx * zz - xz * xz;
-  tint.g = (xy * zz - zy * xz) / det;
-  tint.b = (zy * xx - xy * xz) / det;
-}
-
 function forestMaterial(time: { value: number }) {
   const material = new THREE.MeshLambertMaterial({
     map: paintForest(), vertexColors: true, alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide,
@@ -309,7 +291,9 @@ function forestMaterial(time: { value: number }) {
           if (color.g == -2.) transformed.y += position.y * (instanceColor.r * 0.46 - 0.59);
           if (color.g == -1.) {
             transformed.y += 0.079 / length(instanceMatrix[1].xyz) - smoothstep(34., 47., range) * 0.52;
-            transformed.y -= 0.23 * smoothstep(0.52, 0.94, length(instanceColor.gb));
+            // 바위 벽에는 눈이 쌓이지 않아요. 얇은 눈 접시가 벽을 뚫고 나오지 않게 땅속에 넣어요.
+            float steep = length(instanceColor.gb);
+            transformed.y -= 0.23 * smoothstep(0.52, 0.94, steep) + 1.1 * smoothstep(0.72, 1.05, steep);
           }
         }
         if (leaf > 0. && range < 30.) {
@@ -429,7 +413,7 @@ export class Trees {
           size.set(width, height, width).multiplyScalar(scale));
         mesh.setMatrixAt(mesh.count, matrix);
         tint.setRGB(0.66 + hash(tree.x * 7, tree.z * 7, 17) * 0.72, 0, 0);
-        if (d < 50 || tree.species === 'shrub') slope(this.forest, tree, tint);
+        if (d < 50 || tree.species === 'shrub') [tint.g, tint.b] = this.forest.grade(tree);
         mesh.setColorAt(mesh.count++, tint);
       }
     }
