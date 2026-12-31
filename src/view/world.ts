@@ -11,7 +11,8 @@ import { Cabin, EYE, HOOD_EYE } from './cabin.ts';
 import { BARE_REACH, shadedReach } from './haze.ts';
 import { Own } from './own.ts';
 import { Post } from './post.ts';
-import { knock, settle, sway, type Body, type Lean } from './ride.ts';
+import { Neck } from './neck.ts';
+import { settle, type Body } from './ride.ts';
 import { nextFrame } from './frame.ts';
 import { Friends, type Crew } from './friends.ts';
 import { buildParts } from './other.ts';
@@ -35,6 +36,10 @@ import { CURB } from './tunnel.ts';
 import { Wreck } from './wreck.ts';
 
 type View = 'cabin' | 'hood';
+/** 목의 축에서 눈까지(m). 고개를 돌리면 눈도 그만큼 옆으로 가서, 앞유리 기둥 뒤가 보였다 가렸다 해요. */
+const FACE = new THREE.Vector3(0, 0.1, -0.09);
+/** 보닛에 단 카메라는 목보다 단단해요. */
+const MOUNT = 0.5;
 type Quality = 'low' | 'high';
 /** 전조등의 세기와, 길가의 카메라가 똑바로 마주 볼 때의 배수 */
 const BEAM = 750, FACED = 1.5;
@@ -115,14 +120,12 @@ export class World {
   private readonly suspension: Body = { y: 0, vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 };
   /** 둘러보는 각. 보는 쪽으로 부드럽게 따라가요. */
   glance: { readonly x: number; readonly y: number } = { x: 0, y: 0 };
-  private readonly turned = { x: 0, y: 0 };
   private jolt = 0;
-  private readonly lean: Lean = { right: 0, ahead: 0, vr: 0, va: 0 };
+  private readonly neck = new Neck();
   /** 전조등에 남은 전기 0..1 */
   private power = 1;
   /** 사고가 난 뒤 지난 시간. 멀쩡하면 null */
   private wrecked: number | null = null;
-  private look = 0;
   private now = 0;
   private frame = 0;
   private fade = 0;
@@ -391,8 +394,8 @@ export class World {
     this.roadside.update(drive.spot.s, Infinity);
     this.trees.update(car.x, car.z);
     Object.assign(this.suspension, { y: drive.height(car.x, car.z), vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 });
-    Object.assign(this.lean, { right: 0, ahead: 0, vr: 0, va: 0 });
-    this.jolt = this.look = 0;
+    this.neck.reset();
+    this.jolt = 0;
     this.wrecked = null;
     this.post.isCut = true;
     this.ruts.lay(car, drive.road, drive.spot.index);
@@ -544,7 +547,7 @@ export class World {
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     const ahead = nx * s - nz * c, right = nx * c + nz * s;
     const push = Math.min(speed, 18);
-    knock(this.lean, right, ahead, speed);
+    this.neck.knock(right, ahead, speed);
     this.suspension.vp += ahead * push * 0.06 * this.shake;
     this.suspension.vr += right * push * 0.05 * this.shake;
     this.burst.hit(impact, this.drive.height(x, z));
@@ -673,23 +676,22 @@ export class World {
     // 정상에 닿으면 길이 아니라 불 켜진 휴게소를 봐요. 급히 돌리면 어지러워서 천천히 돌려요.
     const isArrived = this.drive.outcome?.kind === 'finish' && !this.drive.practice;
     const gaze = (isArrived ? this.summit.findBearing(car) : undefined) ?? gazeAlong(road, car, spot.s, half);
-    this.look += (gaze - this.look) * Math.min(1, (isArrived ? 2 : 5) * dt);
     this.jolt *= Math.exp(-5 * dt);
-    const { lean } = this;
-    sway(lean, car.ax, car.ay, dt);
-    for (const axis of ['x', 'y'] as const) this.turned[axis] += (this.glance[axis] - this.turned[axis]) * Math.min(1, 12 * dt);
-    const kick = this.jolt * this.shake;
-    this.post.aside = smoothstep(0.3, 0.9, Math.abs(this.turned.x));
-    const eye = isCabin ? EYE : HOOD_EYE;
-    const local = new THREE.Vector3(
-      eye.x + noise1(this.now * 24, 5) * 0.03 * kick + lean.right * this.shake,
-      eye.y + noise1(this.now * 22, 6) * 0.03 * kick,
-      eye.z - lean.ahead * this.shake,
-    );
-    this.camera.position.copy(local).applyMatrix4(this.body.matrixWorld);
-    const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(
-      (isCabin ? -0.1 : -0.06) + this.turned.y + noise1(this.now * 20, 7) * 0.03 * kick - lean.ahead * 0.9 * this.shake, turnHead(this.turned.x, this.look), noise1(this.now * 19, 8) * 0.04 * kick - this.suspension.roll * 0.4 - lean.right * 0.8 * this.shake, 'YXZ'));
-    this.camera.quaternion.copy(this.body.quaternion).multiply(turn);
+    const { neck, body } = this, { right, ahead, up, steady } = neck, { rotation } = body;
+    neck.face(gaze, this.glance, isArrived, dt);
+    neck.update({ ax: car.ax, ay: car.ay, y: body.position.y, yaw: rotation.y, pitch: rotation.x, roll: rotation.z }, dt);
+    const kick = this.jolt * this.shake, life = this.shake * (isCabin ? 1 : MOUNT), look = neck.gaze.at;
+    this.post.aside = smoothstep(0.3, 0.9, Math.abs(neck.glance.x.at));
+    // 숨 쉬는 만큼은 서 있을 때도 움직여요.
+    const breath = Math.sin(this.now * 1.6) * life;
+    const euler = (x: number, y: number, z: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
+    // 쏠려서 숙이고 기우는 것은 차를 따라, 고개를 돌리는 것은 그 위에서 해요. 섞으면 옆을 볼 때 엉뚱한 쪽으로 기울어요.
+    const lean = euler(noise1(this.now * 20, 7) * 0.03 * kick - neck.nod * life + breath * 0.0009, 0, noise1(this.now * 19, 8) * 0.04 * kick - this.suspension.roll * 0.4 + neck.tilt * life);
+    const turn = lean.clone().multiply(euler(neck.glance.y.at, turnHead(neck.glance.x.at, look), -look * 0.05 * life));
+    const local = new THREE.Vector3(noise1(this.now * 24, 5) * 0.03 * kick + right.at * life, noise1(this.now * 22, 6) * 0.03 * kick + up.at * life + breath * 0.0012, -ahead.at * life);
+    if (isCabin) local.add(FACE.clone().applyQuaternion(turn)).sub(FACE);
+    this.camera.position.copy(isCabin ? EYE : HOOD_EYE).add(local).applyMatrix4(body.matrixWorld);
+    this.camera.quaternion.copy(body.quaternion).multiply(euler(steady.pitch, steady.yaw, steady.roll)).multiply(turn).multiply(euler(isCabin ? -0.1 : -0.06, 0, 0));
     this.sky.mesh.position.copy(this.camera.position);
     const wide = (this.sight + smoothstep(12, 36, speed) * 7) * (Math.PI / 180);
     // 세로 화면에서는 옆으로 보이는 각을 먼저 정해요. 위아래로 정하면 너무 좁고, 옆으로 넓히면 앞유리가 화면의 3할도 안 돼요.
