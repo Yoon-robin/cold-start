@@ -10,7 +10,7 @@ import type { Ear } from '../audio/sound.ts';
 import { Cabin, EYE, HOOD_EYE } from './cabin.ts';
 import { BARE_REACH, shadedReach } from './haze.ts';
 import { Own } from './own.ts';
-import { Post } from './post.ts';
+import { NEAR, Post } from './post.ts';
 import { Neck } from './neck.ts';
 import { settle, type Body } from './ride.ts';
 import { nextFrame } from './frame.ts';
@@ -51,7 +51,7 @@ const FLARE_FAR = 0.3;
 const SHORTEST = 6;
 /** 등이 먼 곳에서 눈밭이 되비추는 달빛. 1/(10 + 거리²)로 재는 가로등과 같은 자예요. */
 const MOONLIT = new THREE.Color(0.0011, 0.0014, 0.0018);
-const FOG = new THREE.Color(0.0052, 0.0072, 0.0098);
+const FOG = new THREE.Color(0.0040, 0.0044, 0.0050);
 /** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
 const WHITEOUT = new THREE.Color(0.05, 0.05, 0.052);
 
@@ -67,8 +67,8 @@ if (!THREE.ShaderChunk.lights_fragment_begin.includes(UNPAINTED)) throw new Erro
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(UNPAINTED, 'inSpotLightMap ? directLight.color * spotColor.rgb : vec3( 0. )');
 
 const PRESET = {
-  low: { trees: 105, land: 125, ahead: 200, shadow: 768, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3 },
-  high: { trees: 165, land: 190, ahead: 300, shadow: 1536, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2 },
+  low: { trees: 105, land: 125, ahead: 200, shadow: 768, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3, shades: 3, hasWetRuts: false },
+  high: { trees: 165, land: 190, ahead: 300, shadow: 1536, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2, shades: 6, hasWetRuts: true },
 } as const;
 
 /** 주행 상태를 읽어 화면을 그려요. 주행을 바꾸지는 않아요. */
@@ -84,7 +84,7 @@ export class World {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly preset: (typeof PRESET)[Quality];
   readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.06, 700);
+  private readonly camera = new THREE.PerspectiveCamera(60, 16 / 9, NEAR, 700);
   private readonly rearCamera = new THREE.PerspectiveCamera(17, 4.2, 0.5, 200);
   private readonly rearTarget = new THREE.WebGLRenderTarget(420, 100, { type: THREE.HalfFloatType, samples: 4 });
   private readonly post: Post;
@@ -94,8 +94,8 @@ export class World {
   /** 뒤쪽만 비춰요. 점광원이면 실내까지 빨개져요. 거울을 그릴 때만 켜고, 그동안 앞차의 전조등은 꺼요. 등의 수가 늘 같아서 더 느려지지 않아요. */
   private readonly tail = new THREE.SpotLight(0xff3812, 0, 16, 1.25, 0.8, 2);
   private readonly lamps: THREE.PointLight[] = [];
-  private readonly hemi = new THREE.HemisphereLight(0x6d8fc4, 0x27303f, 0.1);
-  private readonly moon = new THREE.DirectionalLight(0x9db4dc, 0.14);
+  private readonly hemi = new THREE.HemisphereLight(0x8a93a3, 0x2a2c30, 0.1);
+  private readonly moon = new THREE.DirectionalLight(0xb4bccc, 0.07);
   private readonly fog = new THREE.FogExp2(FOG, 0.0105);
   private readonly snowfall: Snowfall;
   private readonly burst: Burst;
@@ -159,7 +159,8 @@ export class World {
     this.scene.fog = this.fog;
     // 자리 셈은 그리기 전에 한 번만 해요. 맡겨 두면 거울과 본 장면을 그릴 때마다 다시 해요.
     this.scene.matrixAutoUpdate = this.scene.matrixWorldAutoUpdate = false;
-    this.cabin = new Cabin(this.rearTarget.texture);
+    this.snowfall = new Snowfall(this.preset.snow);
+    this.cabin = new Cabin(this.rearTarget.texture, this.snowfall.light);
     this.body.add(this.cabin.group);
     this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, 190, Math.atan(BEAM_REACH.x), 0.25, 1.45);
     this.headlight.map = paintBeam();
@@ -186,7 +187,6 @@ export class World {
       this.lamps.push(lamp);
       this.scene.add(lamp);
     }
-    this.snowfall = new Snowfall(this.preset.snow);
     this.burst = new Burst(this.preset.burst * 1.6, this.snowfall.light);
     this.spray = new Burst(this.preset.burst * 1.5, this.snowfall.light);
     this.front = new Stormfront(this.snowfall.light);
@@ -194,7 +194,7 @@ export class World {
     this.roadside = new Roadside(this.preset.ahead, this.ruts);
     this.trees = new Trees(this.preset.trees);
     this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.deer.group, this.flares.group, this.wreck.group, this.sky.mesh);
-    this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples);
+    this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples, this.preset.shades);
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
     this.body.add(this.rearCamera);
@@ -462,8 +462,8 @@ export class World {
     this.fog.color.copy(FOG).multiplyScalar(1 + storm * storm * 1.6).lerp(WHITEOUT, Math.max(this.buried, engulfed * 0.45));
     this.fog.density = lerp(0.0145 + storm * 0.0105, 0.0045, tunnel) + engulfed * 0.012 + this.buried ** 2 * 0.1;
     this.sky.update(this.now, storm);
-    this.hemi.intensity = lerp(0.075, 0.02, tunnel);
-    this.moon.intensity = 0.2 * (1 - tunnel) * (1 - storm * 0.6);
+    this.hemi.intensity = lerp(0.045, 0.02, tunnel);
+    this.moon.intensity = 0.07 * (1 - tunnel) * (1 - storm * 0.6);
     const spots = findLamps(road, spot.s, LAMPS, [
       ...this.summit.update(this.now, spot.s, this.replay ? FLARE_FAR : 1),
       ...this.stops.update(this.now, drive.course, spot.s, this.shake, this.replay ? FLARE_FAR : 1),
@@ -498,7 +498,7 @@ export class World {
       this.lamps, this.fog.density, this.findDoor(), storm,
       new THREE.Vector3(s, 0, -c).multiplyScalar(this.drive.gust * 34));
 
-    const light = new THREE.Color(0.006, 0.0075, 0.0095);
+    const light = new THREE.Color(0.0045, 0.0048, 0.0052);
     for (const { at, color } of spots) light.add(color.clone().multiplyScalar(2.6 / (10 + at.distanceToSquared(eye))));
     // 가로등이 먼 곳에서는 전조등까지 덜어 새까매져요. 길가의 카메라는 차에 닿는 빛이 적으면 조리개를 열어요. 눈보라는 이미 환해서 덜 열어요. 뒤에 다가온 벽까지 밝히면 하늘이 잿빛 얼룩이 돼요.
     // 불꽃이 켜지거나 등이 바뀌는 순간 밝기가 튀지 않게 천천히 따라가요.
@@ -523,16 +523,16 @@ export class World {
     this.scene.updateMatrixWorld();
     this.renderer.shadowMap.needsUpdate = true;
     if (!this.isOutside && this.view === 'cabin' && (this.post.isCut || this.frame % this.preset.mirrorEvery === 0)) this.renderRear();
-    this.post.render(dt, this.fade * (this.stand?.light ?? 1), this.isOutside ? [this.own.group] : this.rival.group.visible ? [this.rival.group, ...this.friends.sharp] : this.friends.sharp, this.findIce(), !this.isOutside && this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
+    this.post.render(dt, this.fade * (this.stand?.light ?? 1), this.isOutside ? [this.own.group] : this.rival.group.visible ? [this.rival.group, ...this.friends.sharp] : this.friends.sharp, this.findUp(), !this.isOutside && this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
   }
 
-  /** 앞에 보이는 빙판이나 젖은 터널 바닥이 바라보는 쪽. 없으면 null */
-  private findIce(): THREE.Vector3 | null {
+  /** 앞에 보이는 길이 바라보는 쪽. 빙판, 젖은 터널 바닥, 녹은 바퀴 자국이 여기에 맞춰 앞을 비춰요. 비출 것이 없으면 null */
+  private findUp(): THREE.Vector3 | null {
     const { road, spot } = this.drive;
     const wet = road.notes.find((note) => note.kind !== 'corner' && note.end + 8 > spot.s && note.s - 8 < spot.s + 130);
-    if (!wet) return null;
+    if (!wet && !this.preset.hasWetRuts) return null;
     // 터널은 길어서 끝까지 이으면 오르막이 달라져요. 앞 30 m만 봐요.
-    const from = clamp(spot.s, wet.s, wet.end - 10), a = road.at(from), b = road.at(Math.min(wet.end, from + 30));
+    const from = wet ? clamp(spot.s, wet.s, wet.end - 10) : spot.s + 4, a = road.at(from), b = road.at(Math.min(wet?.end ?? Infinity, from + 30));
     const along = new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z).normalize();
     return new THREE.Vector3(0, 1, 0).addScaledVector(along, -along.y).normalize();
   }

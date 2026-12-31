@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createRng } from '../sim/random.ts';
 import type { Finishes } from './cabin-finish.ts';
 import { dial, face, group, pad, part, shell, TAU } from './cabin-parts.ts';
 import { paint } from './textures.ts';
@@ -66,11 +67,15 @@ export function displays() {
 }
 
 function legends() {
+  const rand = createRng(57);
   const map = paint(1024, 512, g => {
     g.scale(4, 4); g.translate(128, 0);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const label = (s: string, x: number, y: number, size = 5, color = '#9cc9aa') => {
+      // 삼십 년 된 버튼의 불빛은 저마다 다르게 바랬어요.
+      g.globalAlpha = 0.42 + 0.58 * rand();
       g.font = '600 ' + size + 'px Arial'; g.fillStyle = color; g.fillText(s, x, y);
+      g.globalAlpha = 1;
     };
     for (const [i, s] of ['AM·FM','TAPE','1','2','3','4','5','6','SCAN','SEEK'].entries()) label(s, (i - 4.5) * 23, 8);
     for (const [i, s] of ['A/C','ECON','↻','FRESH','REAR'].entries()) label(s, (i - 2) * 43, 25, 5.5);
@@ -90,7 +95,7 @@ function legends() {
       label(['TEMP','FAN','MODE'][s + 1], x, 126, 4);
     }
   });
-  return new THREE.MeshBasicMaterial({ map, alphaTest: 0.3, color: new THREE.Color(0.57, 0.65, 0.5) });
+  return new THREE.MeshBasicMaterial({ map, alphaTest: 0.2, color: new THREE.Color(0.34, 0.38, 0.29) });
 }
 
 export function consolePanel(dash: THREE.Group, m: Finishes, display: THREE.Material) {

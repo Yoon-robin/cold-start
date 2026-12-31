@@ -65,6 +65,10 @@ function windows() {
   return map;
 }
 
+// 구름 낀 하늘의 달은 어디라 할 것 없이 넓게 비춰요. 한 점으로 두면 까만 보닛에 까닭 없는 푸른 얼룩이 맺혀요.
+const MOONLIGHT = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
+if (!THREE.ShaderChunk.lights_fragment_begin.includes(MOONLIGHT)) throw new Error('three.js의 달빛 셰이더가 바뀌었어요');
+
 /** 보닛. 엔진 위 가운데는 눈이 녹아 물방울이 맺히고 가장자리는 얼어 있어요. 앞 풍경은 post.ts의 Mirror가 비춰요. */
 function lacquer(car: THREE.Group, light: THREE.Color) {
   const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: 0.24, metalness: 0.35 });
@@ -96,6 +100,7 @@ function lacquer(car: THREE.Group, light: THREE.Color) {
       drop *= 1. - frost;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.46, .5, .54) * (.55 + .8 * grain), frost * .85);
       float gloss = (1. - frost) * (1. - .6 * min(drop.z, 1.));`)
+    .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(MOONLIGHT, '#if 0'))
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .92, frost);')
     .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * (1. - frost);')
     .replace('#include <normal_fragment_maps>', `normal = normalize(normal + (viewMatrix * vec4(mat3(carWorld) * vec3(drop.x, 0., drop.y), 0.)).xyz * .5);`)
@@ -113,6 +118,13 @@ const lighting = /* glsl */ `
   uniform vec3 outside;
   uniform mat4 carWorld;
   varying vec3 cabinPos;
+
+  float hash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+  float soft(vec3 p) {
+    vec3 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); vec2 e = vec2(1., 0.);
+    return mix(mix(mix(hash(i), hash(i + e.xyy), f.x), mix(hash(i + e.yxy), hash(i + e.xxy), f.x), f.y),
+      mix(mix(hash(i + e.yyx), hash(i + e.xyx), f.x), mix(hash(i + e.yxx), hash(i + 1.), f.x), f.y), f.z);
+  }
 
   float opening(vec3 p, vec3 l) {
     float front = 1.256 * l.y - l.z;
@@ -138,14 +150,19 @@ const lighting = /* glsl */ `
 `;
 
 const shade = /* glsl */ `
+  // 삼십 년 탄 차예요. 위를 보는 면에는 먼지가 앉고 손과 걸레가 닿은 데만 벗겨져요. 옆면에는 긁힌 자국이 남아요.
   mat3 toCar = mat3(viewMatrix) * mat3(carWorld);
   vec3 p = cabinPos, n = normal * toCar, eye = normalize(vViewPosition) * toCar;
   vec3 ray = reflect(-eye, n);
   float rim = 1. - saturate(dot(n, eye));
   float edge = rim * rim;
   vec3 dye = diffuseColor.rgb;
+  float worn = soft(p * 5.) * .55 + soft(p * 17.) * .3 + soft(p * 61.) * .15;
+  float dust = smoothstep(.3, .95, n.y) * smoothstep(.25, .75, worn) * (1. - .5 * smoothstep(.0, .5, metalness));
+  float scuff = smoothstep(.62, .8, soft(p * vec3(23., 150., 31.)) * .6 + soft(p * 7. + 3.) * .4);
+  dye = mix(dye * (.62 + .76 * worn), vec3(.105, .098, .088), dust * .34) + scuff * .006;
   float value = max(max(dye.r, dye.g), dye.b);
-  float finish = smoothstep(.002, .036, value);
+  float finish = smoothstep(.002, .036, value) * (1. - .7 * dust) * (.55 + .9 * worn);
   float gloss = 2.3 / (roughness * roughness);
   vec2 st = vec2(.5 + atan(ray.x, -ray.z) * .159155, .5 + ray.y * .5);
   vec3 env = textureLod(windows, st, roughness * 4.5).rgb;
@@ -154,7 +171,7 @@ const shade = /* glsl */ `
   float sky = .22 + .78 * saturate(.65 * n.y - .35 * n.z + .38);
   float snow = (.18 + .82 * saturate(.42 - .45 * n.y - .63 * n.z)) *
     (high + sill * .54);
-  vec3 skylight = vec3(.015) + hemisphereLights[0].skyColor * 1.22;
+  vec3 skylight = vec3(.0052) + hemisphereLights[0].skyColor * .6;
   vec3 bounce = skylight * sky + spotLights[0].color * vec3(.0001,.00013,.00018) * snow + outside * (.4 + .35 * sky);
   vec3 lit = dye * bounce;
   float lining = smoothstep(.88,1.,p.y);

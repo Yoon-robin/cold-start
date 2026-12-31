@@ -3,9 +3,9 @@ import { BARE_REACH } from './haze.ts';
 
 const BOX = new THREE.Vector3(44, 18, 60);
 /** 전조등 바로 앞의 눈은 따로 촘촘히 채워요. 넓은 상자에 고르게 뿌리면 빛줄기 안에는 몇 송이밖에 없어요. 눈보라에서는 길이 보이도록 이 몫과 밝기를 줄여요. */
-const NEAR = new THREE.Vector3(14, 4, 15), NEAR_SHARE = 0.4, STORM_SHARE = 0.36;
+const NEAR = new THREE.Vector3(14, 4, 15), NEAR_SHARE = 0.55, STORM_SHARE = 0.36;
 /** 눈에 남는 줄의 길이(초). 바람에 날리는 몫은 눈보라가 아니면 줄여요. 다 늘이면 서 있을 때도 눈이 우박처럼 막대로 쏟아져요. */
-export const TRAIL = 0.02;
+export const TRAIL = 0.034;
 const SWAY = 0.4;
 /** 초점 거리(m)와 번지는 정도. 코앞의 눈은 초점이 나가 크고 옅은 동그라미가 돼요. */
 const FOCUS = 9, BLUR = 0.02;
@@ -24,7 +24,7 @@ export const SNOW_LIGHT = /* glsl */ `
   vec3 snowLight(vec3 p, vec3 car) {
     float ahead = -car.z - 2.;
     float cone = (1. - smoothstep(.12, .55, abs(car.x) / max(ahead, .1))) * (1. - smoothstep(.02, .34, (car.y - .7) / max(ahead, .1))) * step(0., ahead);
-    vec3 light = vec3(1., .85, .66) * cone * uBeam * (8. + uStorm * 6.5) / (1. + ahead * ahead * .016) + vec3(.008, .0105, .015);
+    vec3 light = vec3(1., .85, .66) * cone * uBeam * (8. + uStorm * 6.5) / (1. + ahead * ahead * .016) + vec3(.008, .0088, .0098);
     for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uLamps[i] - p; light += uTints[i] * 5. / (3. + dot(d, d)); }
     return light;
   }`;
@@ -112,7 +112,7 @@ export class Snowfall {
           vShape = vec2(position.x, position.y * 2. - 1.);
           float streak = length(b.xy - a.xy) * .5;
           vLong = streak / width;
-          vLight = snowLight(p, car) + vec3(1., .9, .76) * lowBeam(car) * uBeam * mix(150., 60., uStorm);
+          vLight = snowLight(p, car) + vec3(1., .9, .76) * lowBeam(car) * uBeam * mix(230., 80., uStorm);
           vLight *= .3 + 1.6 * fract(seed.w * 53.) * fract(seed.x * 71.) + uStorm * .4;
           // 등 바로 앞의 눈이 등불처럼 하얗게 타지 않게 눌러요.
           vLight /= 1. + vLight.r * .2;

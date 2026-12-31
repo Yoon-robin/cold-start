@@ -47,7 +47,7 @@ export class Burst {
         // look: 크기, 종류, 처음 자리의 땅 높이, 날아가는 쪽 땅이 올라가는 빠르기
         attribute vec4 start, motion, look;
         uniform float uNow, uTrail, uTail; uniform vec3 uFlow;
-        varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;
+        varying vec2 vAt; varying vec4 vTint; varying vec3 vCar; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;
         uniform float uHaze[${LAMPS}], uShade[${LAMPS}];
         ${SNOW_LIGHT}
         ${LAMP_HAZE}
@@ -57,7 +57,7 @@ export class Burst {
         void main() {
           float t = uNow - start.w, life = motion.w, kind = look.y;
           gl_Position = vec4(2., 2., 2., 1.);
-          vAt = position.xy; vLong = 0.; vLift = 1.; vRise = 0.; vKind = kind; vSeed = fract(start.x * 7.3 + start.z * 3.1); vTint = vec4(0.);
+          vAt = position.xy; vLong = 0.; vLift = 1.; vRise = 0.; vKind = kind; vSeed = fract(start.x * 7.3 + start.z * 3.1); vTint = vec4(0.); vCar = vec3(9.);
           if (life <= 0. || t < 0. || t > life) return;
           float drag = kind < .5 ? 2.6 : kind < 1.5 ? .7 : .9;
           vec3 fall = kind < -.5 ? vec3(.7, 1.1, .4) : kind < .5 ? vec3(.5, -.45, .3) : vec3(0., -9.8 / drag, 0.);
@@ -115,9 +115,9 @@ export class Burst {
             }
             float a = kind < .5 ? (kind < -.5 ? .14 : kind < .1 ? .46 : .24) * smoothstep(0., .05, t) * (1. - age) * (1. - age) / (1. + 1.6 * (1. - exp(-2.2 * t))) : (1. - smoothstep(.7, 1., age));
             // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
-            vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .55 * exp(-.45 * length(car - vec3(0., .7, -2.8)));
+            vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .6 * exp(-.8 * length(car - vec3(0., .7, -2.8)));
             // 떠 있는 눈가루는 땅의 눈만큼 달빛을 받고, 차 뒤에서는 미등에 붉게 물들어요.
-            lit += vec3(.03, .04, .058);
+            lit += vec3(.033, .036, .041);
             // 등불이 번진 안개 속에서는 가루도 그 빛에 잠겨요. 빼면 주황 불빛 속에서 혼자 새파랗게 떠요.
             for (int i = 0; i < ${LAMPS}; i++) lit += lampHaze((viewMatrix * vec4(uLamps[i], 1.)).xyz, normalize(at.xyz), near, uTints[i], viewMatrix[1].xyz * uShade[i]) * uHaze[i] + uTints[i] * 4. / (12. + dot(uLamps[i] - p, uLamps[i] - p));
             if (kind < .5) lit += vec3(1., .05, .02) * uTail * exp(-1.1 * length(car - vec3(0., .7, 2.6))) * smoothstep(1.8, 2.6, car.z);
@@ -135,12 +135,15 @@ export class Burst {
             // 쇳가루는 식으면서 노란빛에서 붉은빛으로 바뀌고, 알갱이마다 밝기가 달라요.
             vTint = vec4(mix(vec3(17., 8., 2.6), vec3(6., .9, .08), min(1., age * 1.6)) * (1. - age) * (.7 + 2. * vSeed * vSeed) * smoothstep(.5, 1.5, near), 0.);
           }
+          // 운전석에서 볼 때는 판에서 차 안에 걸친 데를 지워요. 그대로 두면 문 안쪽과 계기판에 뿌연 김이 서려요.
+          vec3 seat = (uCar * vec4(cameraPosition, 1.)).xyz;
+          if (kind < .5 && abs(seat.x) < .8 && abs(seat.z) < 1.2) { vCar = (uCar * vec4(cameraPosition + at.xyz * mat3(viewMatrix), 1.)).xyz; push = 0.; }
           gl_Position = projectionMatrix * at;
           vec4 there = projectionMatrix * vec4(0., 0., min(at.z + push, -.2), 1.);
           if (push != 0.) gl_Position.z = there.z / there.w * gl_Position.w;
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;
+        varying vec2 vAt; varying vec4 vTint; varying vec3 vCar; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + vSeed * 50.) * 4375.85); }
         float cloud(vec2 p) {
           vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f);
@@ -151,7 +154,7 @@ export class Burst {
           // 불티는 머리가 가장 밝고 꼬리로 갈수록 가늘고 어두워요.
           if (vKind > 1.5) { float head = vAt.y * .5 + .5; gl_FragColor = vec4(vTint.rgb * head * head * smoothstep(.2 + .8 * head, 0., r), 0.); return; }
           // 가장자리를 무늬로 오려 내면 솜뭉치가 돼요. 가운데에서 바깥으로 고르게 옅어지고, 그 안에서 짙기만 달라요.
-          if (vKind < .5) { float thin = max(0., 1. - r * r); a *= thin * thin * smoothstep(.12, .8, cloud(vAt * vec2(1.7, 3.1) + 7.) * .6 + cloud(vAt * vec2(4., 8.)) * .4) * 1.5 * smoothstep(0., 1., vLift); }
+          if (vKind < .5) { float thin = max(0., 1. - r * r); a *= thin * thin * smoothstep(.12, .8, cloud(vAt * vec2(1.7, 3.1) + 7.) * .6 + cloud(vAt * vec2(4., 8.)) * .4) * 1.5 * smoothstep(0., 1., vLift) * smoothstep(.84, 1.15, max(abs(vCar.x), max(-vCar.z * .7, vCar.y - .5))); }
           else a *= vLong > 0. ? (1. - smoothstep(0., 1., r)) : (1. - smoothstep(.35, 1., r + (cloud(vAt * 2.) - .5) * .8));
           // 덩이는 위가 밝고 아래가 그늘져요. 고르게 칠하면 종잇조각처럼 보여요.
           float shade = vKind < .5 ? 1. : mix(.42, 1.12, smoothstep(-.8, .7, vRise + (cloud(vAt * 3.) - .5) * .9));

@@ -28,16 +28,16 @@ export class Sky {
           // 구름은 달 가까이에서 밝고, 결을 따라 두께가 달라요.
           vec2 cloud = way.xz / (rise + .22);
           float thick = rough(cloud * 1.3 + vec2(uNow * .004, 0.)) * .7 + rough(cloud * 3.7 + 11.) * .3;
-          vec3 night = vec3(.0048, .0068, .0098) * (.6 + thick) + vec3(.017, .022, .029) * pow(moon, 7.) * (.25 + 1.5 * thick * thick);
-          night += vec3(.15, .175, .21) * (pow(moon, 320.) * .6 + pow(moon, 3600.) * 1.8) * (1.15 - thick);
+          vec3 night = vec3(.0036, .0040, .0046) * (.6 + thick) + vec3(.0062, .0070, .0082) * pow(moon, 7.) * (.25 + 1.5 * thick * thick);
+          night += vec3(.012, .013, .015) * pow(moon, 60.) * (1.15 - thick);
           // 마을이 있는 쪽 구름은 아래에서 누렇게 물들어요.
           float town = smoothstep(.52, .78, drift(vec2(turn * 1.7 + 3.1, 2.)));
           night += vec3(.019, .012, .006) * town * exp(-max(rise, 0.) * 9.);
           // 먼 산일수록 하늘빛에 가까워요.
           float edge = fwidth(rise) * 1.5 + .0008;
           float far = ridge(turn, .105, .15, 3.1, 5.), near = ridge(turn, .035, .13, 5.3, 23.);
-          vec3 view = mix(vec3(.0046, .0062, .0088), night, smoothstep(far - edge, far + edge, rise));
-          view = mix(vec3(.0026, .0036, .0052), view, smoothstep(near - edge, near + edge, rise));
+          vec3 view = mix(vec3(.0030, .0034, .0040), night, smoothstep(far - edge, far + edge, rise));
+          view = mix(vec3(.0018, .0020, .0024), view, smoothstep(near - edge, near + edge, rise));
           // 골짜기 건너편의 창과 가로등. 산 아래쪽에 모여 있고 저마다 조금씩 일렁여요.
           vec2 lot = vec2(turn * 210., rise * 260.), home = floor(lot);
           float homes = step(.9 - town * .16, chance(home + 91.)) * (1. - smoothstep(-.012, .012, rise)) * smoothstep(-.17, -.05, rise) * smoothstep(.1, .5, town);

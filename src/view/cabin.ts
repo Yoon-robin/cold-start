@@ -11,6 +11,7 @@ import { batch, group } from './cabin-parts.ts';
 import { LEVER_TILT, trim } from './cabin-trim.ts';
 import { steering } from './cabin-wheel.ts';
 import type { Hands } from './hands.ts';
+import type { SnowLight } from './snowfall.ts';
 
 export const EYE = new THREE.Vector3(-0.37, 1.15, 0.3);
 /** 손이 기어봉에 닿고, 쥐고 있다가, 핸들로 돌아오는 시간(초) */
@@ -53,7 +54,7 @@ export class Cabin {
   onWipe: ((stroke: number) => void) | null = null;
   private cycle = 0;
 
-  constructor(rear: THREE.Texture) {
+  constructor(rear: THREE.Texture, lamps: SnowLight) {
     const mm = group(this.inside);
     mm.scale.setScalar(0.001);
     const m = finishes(this.group, this.outside);
@@ -78,7 +79,7 @@ export class Cabin {
     batch(hood);
     this.hood = hood.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh).map((mesh) => ({ mesh, whole: mesh.geometry }));
     this.wipers = wipers(exterior, m);
-    this.glass = windscreen(this.inside, this.outside);
+    this.glass = windscreen(this.inside, this.outside, lamps.uLamps, lamps.uTints);
     this.group.add(this.inside);
     // 차 안은 투명도를 0으로 남겨서, 빠를 때 바깥만 흐려지게 해요. 보닛은 0보다 낮아요(lacquer).
     const seen = new Set<THREE.Material>();

@@ -144,7 +144,7 @@ const CRUST = /* glsl */ `
   }
   vec3 bounce(vec3 n, float frost, float water) {
     float sky = saturate(.38+.62*dot(n,viewMatrix[1].xyz));
-    return vec3(.005,.0065,.009)*(sky*(1.-frost)+water*.58);
+    return vec3(.0044,.0048,.0053)*(sky*(1.-frost)+water*.58);
   }`;
 
 export function createSlope(): THREE.MeshStandardMaterial {
@@ -284,6 +284,8 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
             gloss = iceEdge * (1. - dust) * (1. - milk * .55);
           }
           gloss = max(gloss,wet*.95);
+          // 드러난 아스팔트에는 녹은 물이 군데군데 고여 가로등과 앞차의 등이 길게 비쳐요.
+          gloss = max(gloss, bare * open * smoothstep(.34, .6, wind.g * .5 + pile.a * .5 + grit.g * .5) * .62);
           // 터널 안은 눈이 없는 아스팔트: 노란 중앙선 두 줄과 흰 길가선
           vec3 tar = vec3(.07, .068, .066) * (.55 + .8 * texture2D(uClumps, vec2(lat, along) * 1.9).a) * (1. - .28 * path);
           float chipped = smoothstep(.2, .45, crumb.a);
@@ -364,7 +366,7 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
         float pool = .42 + .58 * pow(.5 + .5 * cos(along * ${((Math.PI * 2) / TUNNEL_LAMP_GAP).toFixed(5)}), 1.5);
         totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .5, .13) * pool * 2.6 * indoor * smoothstep(-2., 6., deep);
         // 비스듬히 볼수록 밤하늘이 비쳐요
-        totalEmissiveRadiance += vec3(.035, .062, .1) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 5.) * bare * .26 * open * (1. - iceEdge);`)
+        totalEmissiveRadiance += vec3(.024, .027, .031) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 5.) * bare * .26 * open * (1. - iceEdge);`)
       // 매끈한 얼음에 비친 달은 한 점에 빛이 다 몰려 하얀 네모로 타요. 은은한 윤만 남겨요.
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.directSpecular /= 1. + 6. * reflectedLight.directSpecular;')
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 1. + gloss;');

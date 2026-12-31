@@ -31,7 +31,7 @@ function scales() {
     for (const s of [-1, 1]) {
       g.save(); g.translate(s * OFFSET, 0);
       const shade = g.createRadialGradient(0, -10, 10, 0, 0, 66);
-      shade.addColorStop(0,'#10171a'); shade.addColorStop(0.8,'#081212'); shade.addColorStop(1,'#00100c');
+      shade.addColorStop(0,'#0b0f0f'); shade.addColorStop(0.8,'#060b0a'); shade.addColorStop(1,'#000c08');
       g.fillStyle = shade; g.beginPath(); g.arc(0, 0, 65, 0, TAU); g.fill();
       const start = -(Math.PI + SWEEP) / 2;
       const count = s < 0 ? 40 : 50;
@@ -85,6 +85,16 @@ function scales() {
       g.fillStyle = '#162420'; g.fillRect(-8, -2, 9, 4);
       g.beginPath(); g.moveTo(0, -5); g.lineTo(7, 0); g.lineTo(0, 5); g.fill(); g.restore();
     }
+    // 전구는 눈금판 위쪽 두 곳에만 있어서 멀어질수록 눈금이 어두워요. 오른쪽 전구는 더 낡았어요.
+    g.globalCompositeOperation = 'multiply';
+    for (const [x, near, end] of [[-92, '#ffffff', '#5d6b60'], [84, '#e8e2cd', '#4c5a50']] as const) {
+      const bulb = g.createRadialGradient(x, -46, 8, x, -30, 128);
+      bulb.addColorStop(0, near); bulb.addColorStop(1, end);
+      g.fillStyle = bulb; g.fillRect(x < 0 ? -200 : 0, -75, 200, 150);
+    }
+    // 덮개 안팎에서 한 번 더 비쳐 눈금 아래에 옅은 그림자가 하나 더 생겨요.
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.13;
+    g.drawImage(g.canvas, -WIDTH / 2 + 1.5, -HEIGHT / 2 + 2.3, WIDTH, HEIGHT);
   });
 }
 

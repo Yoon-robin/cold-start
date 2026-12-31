@@ -6,6 +6,8 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { lerp } from '../sim/random.ts';
 
+/** 카메라에 가장 가까이 그려지는 거리(m) */
+export const NEAR = 0.06;
 /**
  * 셔터가 열려 있는 시간(초). move는 나아가서, turn은 고개가 돌아서 생기는 번짐이에요.
  * 운전석에서 도는 것까지 길게 열면 미끄러질 때마다 굽이와 표지가 뭉개져요.
@@ -19,10 +21,10 @@ const HULL = { y: 0.85, half: new THREE.Vector3(1.08, 0.79, 2.6), most: 3 } as c
 // 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 함께 달리는 차(uHull 안의 점)는 그 차가 있던 자리로 되짚어요. 길처럼 서 있다고 보면 바짝 따라갈 때 번져요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
 // 두 번에 나눠 찍어요. 먼저 짧게(uIsShort) 번져 둔 것을 다시 성기게 찍으면, 열넷씩 두 번으로 이백 번 가까이 찍은 것처럼 이어져요. 한 번에 찍으면 반짝이는 눈이 점선으로 끊기고, 어긋나게 찍어 감추면 천 같은 무늬가 깔려요.
 const Rush = {
-  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, tDepth: { value: null as THREE.Texture | null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 }, uIsShort: { value: false } },
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, tDepth: { value: null as THREE.Texture | null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 }, uTick: { value: 0 }, uIsShort: { value: false } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen; uniform bool uIsShort; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen, uTick; uniform bool uIsShort; varying vec2 vUv;
     void main() {
       vec4 own = texture2D(tDiffuse, vUv);
       highp vec4 seen = vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.), was = uBack * seen;
@@ -41,15 +43,40 @@ const Rush = {
         vec4 s = texture2D(tDiffuse, vUv + flow * ((float(i) + .5) / float(taps) - .5));
         sum += vec4(s.rgb, 1.) * smoothstep(.4, .9, s.a);
       }
-      gl_FragColor = vec4(mix(own.rgb, sum.rgb / sum.a, smoothstep(.4, .9, own.a)), uIsShort ? own.a : 1.);
+      vec3 still = own.rgb;
+      if (!uIsShort && own.a < .4) {
+        // 눈은 먼 길에 초점을 맞춰요. 코앞의 계기판과 핸들은 살짝 번져요.
+        vec2 tall = vec2(float(textureSize(tDiffuse, 0).y) / float(textureSize(tDiffuse, 0).x), 1.);
+        still *= .22;
+        for (float k = 0.; k < 6.; k++) still += texture2D(tDiffuse, vUv + .0015 * tall * vec2(cos(k * 1.0472 + .4), sin(k * 1.0472 + .4))).rgb * .13;
+        // 틈, 손과 핸들이 맞닿은 곳, 송풍구 안에는 빛이 못 들어가요. 양옆의 점이 둘 다 더 가까우면 움푹 팬 자리예요.
+        // 깊이 값은 평평한 면에서 화면을 따라 곧게 변해서, 양옆의 가운데와 견주기만 하면 돼요.
+        highp float here = texture2D(tDepth, vUv).r, far = ${NEAR.toFixed(2)} / max(1. - here, 1e-4);
+        float turn = 6.283 * fract(sin(dot(gl_FragCoord.xy, vec2(12.99, 78.23)) + uTick) * 43758.55), shut = 0.;
+        for (float k = 1.; k <= SHADES; k++) {
+          float reach = .042 / SHADES * k;
+          vec2 o = tall * reach * .8 / far * vec2(cos(turn + k * 2.4), sin(turn + k * 2.4));
+          highp float sunk = (here - .5 * (texture2D(tDepth, vUv + o).r + texture2D(tDepth, vUv - o).r)) * far * far / ${NEAR.toFixed(2)} / reach;
+          shut += clamp(sunk * 1.6, 0., 1.) * (1. - smoothstep(1.2, 3.5, sunk));
+        }
+        // 등불이 바로 비추는 데와 창밖의 눈가루에는 그늘이 덜 져요.
+        still *= 1. - .8 * smoothstep(0., .75, shut / SHADES) * (1. - smoothstep(.015, .08, dot(still, vec3(.3, .6, .1))));
+      }
+      gl_FragColor = vec4(mix(still, sum.rgb / sum.a, smoothstep(.4, .9, own.a)), uIsShort ? own.a : 1.);
     }`,
 };
 
 /** 짧게 번진 그림을 따로 두어요. composer의 두 장을 쓰면 되짚는 데 쓸 깊이가 덮어써져요. */
 class RushPass extends Pass {
-  private readonly material = new THREE.ShaderMaterial(Rush);
-  private readonly quad = new FullScreenQuad(this.material);
+  private readonly material: THREE.ShaderMaterial;
+  private readonly quad: FullScreenQuad;
   private readonly short = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+  /** shades는 틈의 그늘을 재는 횟수예요. */
+  constructor(shades: number) {
+    super();
+    this.material = new THREE.ShaderMaterial({ ...Rush, defines: { SHADES: shades.toFixed(1) } });
+    this.quad = new FullScreenQuad(this.material);
+  }
   get uniforms(): typeof Rush.uniforms { return this.material.uniforms as typeof Rush.uniforms; }
 
   override setSize(width: number, height: number): void { this.short.setSize(width, height); }
@@ -137,7 +164,8 @@ const Grade = {
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse; uniform float uTime, uFade, uLens, uLight, uGain; varying vec2 vUv;
-    float hash(vec2 p) { return fract(sin(dot(p, vec2(41.31, 289.17)) + uTime * 61.) * 43758.5453); }
+    // 낟알은 영상처럼 1초에 서른 번만 바뀌어요. 그림마다 바꾸면 빠른 화면에서 섞여 사라져요.
+    vec3 hash(vec2 p) { vec3 q = fract(vec3(p.xyx + floor(uTime * 30.) * 7.) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx) - .5; }
     vec3 film(vec3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
     void main() {
       vec2 c = vUv - .5;
@@ -146,15 +174,23 @@ const Grade = {
       float split = uLens * .006 * dot(c, c);
       vec3 color = vec3(texture2D(tDiffuse, .5 + bent * (1. - split)).r, texture2D(tDiffuse, .5 + bent).g, texture2D(tDiffuse, .5 + bent * (1. + split)).b);
       color *= uGain * mix(1., (1. - smoothstep(.2, .95, length(c))), .5);
-      float l = dot(color, vec3(.2126, .7152, .0722));
-      // 밤눈: 어두운 곳은 채도를 낮추고 푸르게. 등불의 주황까지 덜면 밤길이 통째로 잿빛이 돼요. 또렷한 색은 지켜요.
-      float bright = max(color.r, max(color.g, color.b)), vivid = smoothstep(.2, .6, (bright - min(color.r, min(color.g, color.b))) / max(bright, 1e-4));
-      color = mix(vec3(l) * mix(vec3(.72, .92, 1.2), vec3(1.05, .99, .9), smoothstep(.0, .12, l)), color, smoothstep(.0, .03, bright) * mix(mix(.65, 1., smoothstep(.1, .7, bright)), 1., vivid));
+      // 밤에 찍은 카메라: 어두운 곳은 색이 빠지며 까맣게 잠기고, 등불의 한가운데는 색을 잃고 하얗게 타요.
+      float l = dot(color, vec3(.2126, .7152, .0722)), peak = max(color.r, max(color.g, color.b));
+      color = mix(vec3(l), color, mix(.5, 1., smoothstep(.0, .05, peak)));
+      color *= l / (l + .006);
+      color = mix(color, vec3(peak), .75 * smoothstep(1.2, 7., peak));
+      // 카메라의 세 빛깔은 서로 조금씩 섞여요. 안 섞으면 노란 표지와 빨간 등이 물감처럼 순한 원색이에요.
+      color = mix(color, vec3(dot(color, vec3(.33, .5, .17))), .07);
       color = film(color);
       color = mix(color * 12.92, 1.055 * pow(max(color, 0.), vec3(1. / 2.4)) - .055, step(.0031308, color));
       // 밝기 설정: 어두운 곳만 들어 올려요. 전조등과 표지판은 하얗게 날아가지 않아요.
       color = pow(color, vec3(1. / uLight));
-      color += (hash(gl_FragCoord.xy) - .5) * .026;
+      // 낟알: 까만 곳에는 거의 없고 어스름한 곳에서 가장 굵어요. 색 얼룩은 더 크고 옅어요.
+      // 이웃한 점끼리 조금씩 섞어야 뭉친 낟알이 돼요. 칸을 부드럽게 이으면 천 같은 무늬가 깔려요.
+      vec2 at = floor(gl_FragCoord.xy / max(1., floor(float(textureSize(tDiffuse, 0).y) / 1000. + .5)));
+      vec3 grain = hash(at) + .7 * hash(at + vec2(1., 0.)) + .7 * hash(at + vec2(0., 1.)) + .5 * hash(at + 1.);
+      float shown = dot(color, vec3(.3, .6, .1)), rough = .007 + .06 * sqrt(max(shown, 0.)) * (1. - .75 * shown);
+      color += mix(vec3(grain.g), grain, .3) * rough * (.3 + .7 * uLens);
       gl_FragColor = vec4(color * uFade, 1.);
     }`,
 };
@@ -164,7 +200,7 @@ export class Post {
   private readonly grade: ShaderPass;
   private readonly bloom: UnrealBloomPass;
   private readonly mirror = new ShaderPass(Mirror);
-  private readonly rush = new RushPass();
+  private readonly rush: RushPass;
   private readonly camera: THREE.PerspectiveCamera;
   /** 지난 프레임의 시점 */
   private readonly before = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), stood: new Map<THREE.Object3D, THREE.Matrix4>() };
@@ -173,8 +209,9 @@ export class Post {
   isCut = true;
   private shutter: (typeof SHUTTER)[keyof typeof SHUTTER] = SHUTTER.seat;
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number) {
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number, shades: number) {
     this.camera = camera;
+    this.rush = new RushPass(shades);
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, depthTexture: new THREE.DepthTexture(4, 4) });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
@@ -244,6 +281,7 @@ export class Post {
     this.rush.uniforms.uOpen.value = this.isCut ? 0 : move / Math.max(dt, 0.004);
     this.isCut = false;
     this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 10;
+    this.rush.uniforms.uTick.value = Math.floor(this.grade.uniforms.uTime.value * 30) * 0.37;
     this.grade.uniforms.uFade.value = fade;
     this.composer.render(dt);
   }

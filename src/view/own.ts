@@ -6,7 +6,7 @@ import { hash, lerp, smoothstep } from '../sim/random.ts';
 import { buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildPlates, buildTails, buildWheel, dent, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './sedan.ts';
 
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
-const DUSK = 0.3;
+const DUSK = 0.22;
 const TAIL = new THREE.Color(1.9, 0.05, 0.03), HEADLAMP = new THREE.Color(5, 4.4, 3.4);
 
 // 반사되는 나뭇가지를 매 화소마다 계산하지 않도록 잡음의 옆 채널에 그려 둬요.
@@ -55,15 +55,15 @@ const REFLECTION = /* glsl */ `
     float sky = texture2D(grain, vec2(bearing, clamp(.85 * r.y, .02, .97)), 1.).g * smoothstep(.04, .23, r.y);
     #if NUM_DIR_LIGHTS > 0
       // 터널에서는 달빛이 사라지는 만큼 나무 대신 천장과 벽 띠가 비쳐요.
-      float moon = saturate(directionalLights[0].color.b * 10.);
+      float moon = saturate(directionalLights[0].color.b * 40.);
       sky = mix(.32 + .42 * smoothstep(.23, .26, r.y), sky, moon);
     #endif
     // bearing은 한 바퀴에 3만큼 돌아요. 물결 수가 정수가 아니면 이음매에서 비친 땅이 칼로 자른 듯 끊겨요.
     float horizon = r.y + .031 * sin(14.66077 * bearing) + .018 * vBody.y;
     float bank = 1. - smoothstep(-.127, -.062, horizon);
     float rail = 1. - smoothstep(.01, .048, abs(horizon + .206));
-    vec3 night = vec3(.002, .003, .0045) + vec3(.067, .108, .167) * sky * (1. - .74 * max(r.y, 0.));
-    night += vec3(.054, .065, .081) * bank * (1. + r.y * .87 - rail * .78);
+    vec3 night = vec3(.002, .0023, .0027) + vec3(.034, .038, .045) * sky * (1. - .74 * max(r.y, 0.));
+    night += vec3(.038, .041, .046) * bank * (1. + r.y * .87 - rail * .78);
     // 눈밭과 뿌연 하늘도 가로등 색으로 물들어서, 비친 모습이 푸르게 남으면 차만 오려 붙인 것 같아요.
     night *= mix(vec3(1.), air / dot(air, vec3(.3, .59, .11)), .37);
     vec3 glint = vec3(0.), lamps = vec3(0.);
@@ -105,7 +105,7 @@ const REFLECTION = /* glsl */ `
       float wire = abs(abs(r.y - 1.14 * r.x) - .036);
       night *= .24 + .56 * smoothstep(.002, .012, wire);
       float high = smoothstep(.25, .99, vPanel.y);
-      night += vec3(.027, .046, .079) * high * (.15 + sky);
+      night += vec3(.018, .021, .026) * high * (.15 + sky);
       if (vBody.z < -.34 && abs(vBody.x) < .665) night *= .76;
       vec2 uv = vPanel * vec2(1.3, .66);
       float dust = texture2D(grain, uv * .15).r;
@@ -123,7 +123,7 @@ const REFLECTION = /* glsl */ `
       if (vBody.z > .9 && abs(vBody.x) < .675) {
         float line = abs(fract(vPanel.y * 12.) - .5);
         float heat = (1. - smoothstep(.01, .094, line)) * smoothstep(.021, .07, margin);
-        night += vec3(.007, .018, .042) * high;
+        night += vec3(.007, .009, .013) * high;
         coat *= 1. - .31 * heat;
         diffuseColor.a *= 1. - .32 * heat;
       }
@@ -132,7 +132,7 @@ const REFLECTION = /* glsl */ `
       float fold = 1. - smoothstep(.001, .021, abs(vPanel.y - .713));
       outgoingLight *= .67 + 1.4 * fold;
       outgoingLight += fold * (.007 * air + .15 * night + lamps * .34 / (1. + 1.2 * vBody.z * vBody.z));
-      outgoingLight += vec3(.002, .006, .012) * (.25 + lamps.r) * smoothstep(.32, .81, vBody.y);
+      outgoingLight += vec3(.0035, .004, .005) * (.25 + lamps.r) * smoothstep(.32, .81, vBody.y);
     }
     if (vGloss > .69 && vGloss < 1.2 && vBody.y < .8 && (abs(vBody.x) > .56 || abs(vBody.z) > 1.9)) {
       // 옆면에서 앞뒤로 돌아가는 길이를 그대로 따라가요. 도중에 접히면 모서리에 거울처럼 비친 물결이 생겨요.

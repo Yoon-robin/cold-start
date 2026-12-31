@@ -232,31 +232,26 @@ export function paintBeam(): THREE.CanvasTexture {
   });
 }
 
-/** isSmeared면 와이퍼가 쓸고 간 젖은 유리에서처럼 빛줄기가 뻗어요. */
-export function paintGlow(isSmeared = false): THREE.CanvasTexture {
-  return paint(256, 256, (g) => {
-    const glow = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-    glow.addColorStop(0, 'rgba(255,255,255,1)');
-    glow.addColorStop(0.06, 'rgba(255,255,255,.55)');
-    glow.addColorStop(0.2, 'rgba(255,255,255,.17)');
-    glow.addColorStop(0.5, 'rgba(255,255,255,.045)');
-    glow.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = glow;
-    g.fillRect(0, 0, 256, 256);
-    if (!isSmeared) return;
-    g.globalCompositeOperation = 'lighter';
-    g.translate(128, 128);
-    for (const [turn, long, power] of [[0.12, 1, 0.5], [1.32, 0.8, 0.34], [1.74, 0.62, 0.22], [2.75, 0.5, 0.18]]) {
-      g.save();
-      g.rotate(turn);
-      g.scale(long, 0.018);
-      const ray = g.createRadialGradient(0, 0, 0, 0, 0, 127);
-      ray.addColorStop(0, `rgba(255,255,255,${power})`);
-      ray.addColorStop(0.35, `rgba(255,255,255,${power * 0.3})`);
-      ray.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = ray;
-      g.fillRect(-128, -128, 256, 256);
-      g.restore();
+/** 등불의 번짐. 한가운데는 뾰족하고 꼬리는 길게 스러져요. isSmeared면 와이퍼가 쓸고 간 젖은 유리에서처럼 빛줄기가 뻗어요. */
+export function paintGlow(isSmeared = false): THREE.DataTexture {
+  const size = 256, data = new Uint8Array(size * size * 4);
+  const rays = isSmeared ? [[0.12, 1, 0.16], [1.32, 0.8, 0.11], [1.74, 0.62, 0.07], [2.75, 0.5, 0.06]] : [];
+  for (let i = 0; i < size * size; i++) {
+    const x = ((i % size) + 0.5) / size * 2 - 1, y = Math.floor(i / size + 0.5 / size) / size * 2 - 1, r = Math.min(1, Math.hypot(x, y));
+    let light = (1 - r) ** 3 / (1 + (r / 0.045) ** 1.7);
+    for (const [turn, long, power] of rays) {
+      const t = Math.hypot((x * Math.cos(turn) + y * Math.sin(turn)) / long, (y * Math.cos(turn) - x * Math.sin(turn)) / 0.018);
+      light += power * Math.max(0, 1 - t) ** 2.4;
     }
-  });
+    // 세기를 색과 투명도에 반씩 나눠 담아요. 한쪽에만 담으면 옅은 꼬리가 여덟 비트의 계단으로 끊겨 둥근 고리가 보여요.
+    const half = Math.sqrt(Math.min(1, light));
+    data.fill(255 * half ** (1 / 2.2), i * 4, i * 4 + 3);
+    data[i * 4 + 3] = 255 * half;
+  }
+  const map = new THREE.DataTexture(data, size, size);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = map.needsUpdate = true;
+  return map;
 }

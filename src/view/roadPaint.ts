@@ -102,9 +102,19 @@ export function lining() {
       g.save();
       if (side) { g.translate(0, 1024); g.scale(1, -1); }
       g.fillStyle = '#54514a'; g.fillRect(0, 0, 768, 148);
+      // 줄눈이 짙으면 달릴 때 가로줄만 남아 나무 널빤지처럼 보여요. 타일과 비슷한 빛깔로 두고, 타일마다 조금씩 다르게 바래요.
+      g.fillStyle = '#a9a899'; g.fillRect(0, 20, 768, 126);
       for (let row = 0; row < 9; row++) for (let x = 0; x < 768; x += 24) {
-        g.fillStyle = row === 7 ? '#2b514e' : row === 6 ? '#69827a' : rng() < 0.08 ? '#a6a598' : '#c5c5b6';
+        const isNew = rng() < 0.03, old = isNew ? 0 : rng() * 0.16;
+        g.fillStyle = row === 7 ? '#2b514e' : row === 6 ? '#69827a' : isNew ? '#d8d8cd' : '#c5c5b6';
         g.fillRect(x + 1, 20 + row * 14, 23, 13);
+        g.fillStyle = `rgba(58, 46, 30, ${old * old * 5})`; g.fillRect(x + 1, 20 + row * 14, 23, 13);
+      }
+      // 스친 차가 남긴 긁힌 자국
+      for (let i = 0; i < 26; i++) {
+        const x = rng() * 768, y = 38 + rng() * 34, long = 30 + rng() ** 2 * 260, color = rng() < 0.6 ? '#1a171540' : rng() < 0.5 ? '#6d3a2050' : '#e9e6da38';
+        g.fillStyle = color;
+        for (let j = 0; j < 5; j++) for (const at of [x - 768, x]) g.fillRect(at + rng() * 30, y + rng() * 6, long * rng(), 0.6 + rng() * 1.3);
       }
       for (const [y, color] of [[144, '#272728'], [149, '#b5afa0'], [215, '#3a3936'], [293, '#1c1c19']] as const) {
         g.fillStyle = color; g.fillRect(0, y, 768, 4);
@@ -139,7 +149,9 @@ export function lining() {
   });
   const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, emissiveMap: light, emissive: 0xffffff, emissiveIntensity: 1.9, roughness: 0.95, side: THREE.DoubleSide });
   // 등불이 되튄 빛에도 벽의 때가 보여야 해요. 그대로 더하면 천장이 매끈한 금속 관처럼 빛나요.
-  material.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb;'); };
+  material.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb;')
+    // 벽 아래의 타일은 때가 덜 낀 데가 등불에 번들거려요.
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nfloat up = min(vMapUv.y, 1. - vMapUv.y) * 1024.; roughnessFactor = mix(roughnessFactor, .72 - .5 * sampledDiffuseColor.g, step(20., up) * step(up, 146.));'); };
   return material;
 }
 

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, createRng, noise1 } from '../sim/random.ts';
 import type { Finishes } from './cabin-finish.ts';
 import { batch, bend, dial, group, pad, part, range, skin, tube, type Point } from './cabin-parts.ts';
+import { LAMPS } from './snowfall.ts';
 import { paint } from './textures.ts';
 
 const PIVOTS = [-269, 218];
@@ -211,71 +212,94 @@ export function cracks(parent: THREE.Group, light: THREE.Color) {
   };
 }
 
-export function windscreen(parent: THREE.Group, light: THREE.Color) {
+/** 앞유리. 와이퍼가 닿지 않는 위쪽과 구석에는 젖은 눈이 얼룩지고, 닦인 자리에는 물막이 활처럼 남아요. 둘 다 등불을 마주 볼 때만 그 둘레에서 환하게 떠요. lamps와 tints는 길가의 등(snowfall.ts)이에요. */
+export function windscreen(parent: THREE.Group, light: THREE.Color, lamps: THREE.IUniform, tints: THREE.IUniform) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.FrontSide,
+    // 투명도는 움직임에 흐려지지 않는 몫이에요(post.ts). 짙은 얼룩일수록 풍경과 함께 번지지 않아요.
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     uniforms: {
-      uCycle: { value: 0 }, uPeriod: { value: CYCLE }, uWet: { value: 0.3 }, uLight: { value: light }, uFilm: { value: film() },
+      uCycle: { value: 0 }, uPeriod: { value: CYCLE }, uWet: { value: 0.3 }, uLight: { value: light }, uFilm: { value: film() }, uLamps: lamps, uTints: tints,
       uSpan: { value: SPAN / 1000 }, uOffset: { value: OFFSET / 1000 },
       uPivot: { value: new THREE.Vector2(...PIVOTS.map(x => x * 0.001)) }, uPark: { value: PARK }, uArc: { value: ARC }, uRadius: { value: LENGTH / 1000 },
     },
     vertexShader: `
       uniform float uSpan, uOffset;
-      varying vec2 vPane;
+      varying vec2 vPane; varying vec3 vAt;
       void main() {
         vPane = vec2(position.x, uv.y * uSpan + uOffset);
+        vAt = (modelMatrix * vec4(position, 1.)).xyz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: /* glsl */ `
       uniform float uCycle, uPeriod, uWet, uArc, uRadius, uPark, uSpan, uOffset;
-      uniform vec3 uLight;
+      uniform vec3 uLight, uLamps[${LAMPS}], uTints[${LAMPS}];
       uniform vec2 uPivot;
       uniform sampler2D uFilm;
-      varying vec2 vPane;
+      varying vec2 vPane; varying vec3 vAt;
       vec3 hash(vec2 p) {
         vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
         q += dot(q, q.yxz + 33.33);
         return fract((q.xxy + q.yzz) * q.zyx);
       }
-      float dryFor(vec2 p) {
-        float age = 14.;
+      float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(hash(i).x, hash(i + vec2(1., 0.)).x, f.x), mix(hash(i + vec2(0., 1.)).x, hash(i + 1.).x, f.x), f.y); }
+      // x는 닦인 뒤 지난 시간, y는 닦인 자리에서 밖으로 나간 거리(m)
+      vec2 wiped(vec2 p) {
+        float age = 14., out_ = 9.;
         for (int i = 0; i < 2; i++) {
           vec2 d = p - vec2(uPivot[i], 0.);
           float r = length(d), q = (atan(d.y, d.x) - uPark) / uArc;
+          out_ = min(out_, max(max(r - uRadius, .08 - r), max(-q, q - 1.) * uArc * r));
           if (r < uRadius && r > .08 && q > 0. && q < 1.) {
             float up = q * ${STROKE.toFixed(3)}, down = (2. - q) * ${STROKE.toFixed(3)};
             float since = uCycle > down ? uCycle - down : uCycle > up ? uCycle - up : uCycle + uPeriod - down;
             age = min(age, since);
           }
         }
-        return age;
+        return vec2(age, max(out_, 0.));
       }
       void main() {
-        float age = dryFor(vPane), a = 0.;
+        vec2 past = wiped(vPane), uv = vec2(vPane.x / 1.6 + .5, (vPane.y - uOffset) / uSpan);
+        float drops = 0.;
         for (float k = 0.; k < 2.; k++) {
           vec2 g = vPane * (k == 0. ? 46. : 88.);
           vec3 h = hash(floor(g) + k * 57.);
-          float isOn = step(h.z, uWet * age * .055);
           vec2 d = fract(g) - .25 - h.xy * .5;
-          a += isOn * (1. - smoothstep(.05,.2,length(d * vec2(1., .8 + h.x * .5)))) * (.35 + h.y * .5);
+          drops += step(h.z, uWet * past.x * .05) * (1. - smoothstep(.03, .22, length(d * vec2(1., .8 + h.x * .5)))) * (.35 + h.y * .5);
         }
-        // 어두운 곳에서 유리의 눈송이가 밝으면 밤하늘의 별처럼 보여요. 가로등 밑에서만 환해져요.
-        a *= mix(.3, 1., smoothstep(.07, .3, uLight.r));
-        vec2 uv = vec2(vPane.x / 1.6 + .5, (vPane.y - uOffset) / uSpan);
         vec3 film = texture2D(uFilm, uv).rgb;
-        float side = .8 - .2*uv.y - abs(vPane.x);
-        float edge = min(side, min(uv.y,1.-uv.y)*uSpan);
-        float frost = 1.-smoothstep(.014,.078,edge + (hash(floor(vPane*680.)).x-.5)*.035);
-        float grime = dot(film.rg,vec2(.18,.24)) * (.25+uWet);
-        float reflection = film.b * .18;
-        a = max(a,frost * .38) + grime + reflection;
-        // 진짜 유리 끝의 까만 점무늬는 길을 볼 때 초점이 안 맞아 뿌옇게 옅어져요. 점을 그리면 톱니처럼 보여요.
-        float mask = 1.-smoothstep(.008,.05,edge);
-        vec3 color = mix(uLight, vec3(.002,.003,.005), mask);
-        // 기존 반사막에서 계기 덮개 바로 위만 물들여요. 시야의 투과율은 그대로예요.
+        // 겹마다 돌려 놓아야 칸을 따라 각진 얼룩이 안 생겨요.
+        mat2 turn = mat2(.8, .6, -.6, .8);
+        float blot = soft(vPane * 29.) * .3 + soft(turn * vPane * 71.) * .4 + soft(turn * turn * vPane * 190.) * .3;
+        // 날이 닿지 않는 데에는 잔 물방울과 녹다 만 눈알갱이가 다닥다닥 붙어 있어요.
+        float specks = 0.;
+        for (float k = 0.; k < 3.; k++) {
+          vec2 g = turn * vPane * (k == 0. ? 62. : k == 1. ? 118. : 205.) + k * 19.;
+          vec3 h = hash(floor(g) + k * 31.);
+          float size = .1 + .3 * h.z * h.z;
+          specks += (1. - smoothstep(size * .55, size, length(fract(g) - .5 - (h.xy - .5) * .5))) * step(.45, hash(floor(g) + k * 77.).x) * (.4 + .6 * h.x);
+        }
+        // 날이 밀어 놓은 젖은 눈이 닦인 자리의 테두리를 따라 두둑하게 남아요.
+        float off = past.y + (blot - .5) * .008, ridge = smoothstep(.0, .004, off) * (1. - smoothstep(.006, .024, off));
+        float slush = smoothstep(.0, .01, off) * (.13 + .17 * smoothstep(.3, .75, blot) + .42 * min(specks, 1.)) + ridge * (.15 + .5 * blot);
+        float water = film.r * .5 + film.g * .1 + .03 + .02 * min(past.x, 3.);
+        float edge = min(.8 - .2 * uv.y - abs(vPane.x), min(uv.y, 1. - uv.y) * uSpan);
+        float frost = 1. - smoothstep(.01, .1, edge + (blot - .5) * .09);
+        float dirt = min(1., (max(slush, frost * .8) + water) * (.55 + uWet) + drops);
+        // 유리에 묻은 것은 빛을 앞으로 흩어요. 등을 똑바로 볼수록 환하고, 돌아서면 까만 얼룩이에요.
+        vec3 ray = normalize(vAt - cameraPosition), glare = uLight * .55 + vec3(.0022, .0020, .0018);
+        for (int i = 0; i < ${LAMPS}; i++) {
+          vec3 to = uLamps[i] - cameraPosition; float far = dot(to, to);
+          glare += uTints[i] * 16. / (60. + far) / (1. + 45. * (1. - dot(ray, to) / sqrt(far)));
+        }
+        vec3 light = glare * (dirt + drops * .4);
+        // 계기 덮개 위에 비친 계기판의 푸른 빛
         vec2 panel = (vPane - vec2(-.37,.064)) * vec2(3.8,16.);
-        color += vec3(.034,.11,.074) * film.b * (1. - .76 * mask) * (1. - smoothstep(.1,1.,dot(panel,panel)));
-        gl_FragColor = vec4(color, max(mask,clamp(a,0.,.85)));
+        light += (vec3(.0032) + vec3(.012,.034,.024) * (1. - smoothstep(.1,1.,dot(panel,panel)))) * film.b;
+        // 진짜 유리 끝의 까만 점무늬는 길을 볼 때 초점이 안 맞아 뿌옇게 옅어져요. 점을 그리면 톱니처럼 보여요.
+        float mask = 1. - smoothstep(.008, .05, edge);
+        gl_FragColor = vec4(mix(light, vec3(.0008), mask), max(mask, min(.82, max(slush, frost) * .4 + water * .12 + drops * .3)));
       }`,
   });
   const pane = skin([0, 1].map(t => [-1, 1].map((s): Point =>
