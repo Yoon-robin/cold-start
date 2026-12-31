@@ -49,8 +49,11 @@ export function pasture(parts: Parts, road: Road, from: number, to: number): voi
 }
 
 /** 축의 높이와 날개의 길이(m), 길에서 떨어진 거리(m), 보이기 시작하는 거리(m) */
-const HUB = 62, BLADE = 33, AWAY = 120, SEEN = 520;
+const HUB = 62, BLADE = 33, AWAY = 165, SEEN = 520;
 const COUNT = 4;
+/** 날개의 단면: 길이의 몫, 앞날과 뒷날(m), 도는 쪽의 반대로 휜 만큼(m), 바람에 앞으로 휜 만큼(m), 진하기. 끝은 빨라서 옅게 번져요. */
+const FOIL = [[0.02, -0.6, 0.6, 0, 0, 1], [0.09, -0.65, 0.95, 0, 0.1, 1], [0.2, -0.7, 1.75, 0.02, 0.3, 1], [0.4, -0.62, 1.1, 0.12, 0.8, 0.94], [0.65, -0.56, 0.62, 0.42, 1.8, 0.78], [0.86, -0.5, 0.36, 0.9, 3, 0.55], [1, -0.3, 0.12, 1.4, 4, 0.2]];
+const MOON = new V(-0.5, 0.35, 0.8).normalize();
 
 /** 고원에 선 풍력발전기. 멀어서 안개에 옅어진 색을 바로 칠하고, 꼭대기의 빨간 등이 천천히 깜빡여요. */
 export class Turbines {
@@ -66,15 +69,20 @@ export class Turbines {
     body.box((x, y, z = 0) => new V(x, y, z), 0xf0f0f0, 0, HUB + 0.7, -1.2, 2.6, 2.7, 7.4);
     for (let i = 0; i < 3; i++) {
       const a = i * Math.PI * 2 / 3, c = Math.cos(a), s = Math.sin(a), at = (along: number, across: number) => new V(s * along + c * across, c * along - s * across, 0);
-      rotor.quad(at(0.6, -0.6), at(BLADE * 0.2, -0.7), at(BLADE * 0.2, 1.7), at(0.6, 0.7), 0xe8e8e8);
-      rotor.quad(at(BLADE * 0.2, -0.7), at(BLADE, -0.25), at(BLADE, 0.05), at(BLADE * 0.2, 1.7), 0xf4f4f4);
+      for (const [t, fore, aft, sweep, bend] of FOIL) for (const [side, tint] of [[fore, 0xffffff], [aft, 0x9a9a9a]]) rotor.vertex(at(t * BLADE, side + sweep).setZ(bend), tint, 0, 0);
+      for (let k = 0; k < FOIL.length - 1; k++) { const o = (i * FOIL.length + k) * 2; rotor.join(o, o + 2, o + 3, o + 1); }
     }
     rotor.disc(new V(), new V(0, 0, 1), 1.3, 0xd8d8d8, 12);
     const parts = [body.geometry(), rotor.geometry()];
     // 밑동은 안개에 묻혀요. 꼭짓점의 투명도로 지워서 땅이 없는 먼 곳에서도 떠 보이지 않아요.
     for (const g of parts) {
-      const { color, position } = g.attributes, rgba = new Float32Array(color.count * 4);
-      for (let i = 0; i < color.count; i++) { for (let j = 0; j < 3; j++) rgba[i * 4 + j] = color.array[i * 3 + j]; rgba[i * 4 + 3] = g === parts[0] && position.getY(i) < 1 ? 0 : 1; }
+      const { color, position, normal } = g.attributes, rgba = new Float32Array(color.count * 4), isBody = g === parts[0], n = new V();
+      for (let i = 0; i < color.count; i++) {
+        // 둥근 기둥은 하늘이 밝은 쪽만 희어요.
+        const shade = isBody ? 0.45 + 0.55 * Math.max(0, n.fromBufferAttribute(normal, i).dot(MOON)) : 1;
+        for (let j = 0; j < 3; j++) rgba[i * 4 + j] = color.array[i * 3 + j] * shade;
+        rgba[i * 4 + 3] = isBody ? (position.getY(i) < 1 ? 0 : 1) : FOIL[i >> 1 >= FOIL.length * 3 ? 0 : (i >> 1) % FOIL.length][5];
+      }
       g.setAttribute('color', new THREE.BufferAttribute(rgba, 4));
     }
     this.material.side = THREE.DoubleSide;
@@ -96,7 +104,7 @@ export class Turbines {
     const near = this.land && this.road === road ? Math.max(0, this.land.from - s, s - this.land.to) : Infinity, seen = clamp((SEEN - near) / 220, 0, 1) * (1 - storm);
     this.group.visible = seen > 0.01;
     if (!this.group.visible) return;
-    this.material.color.copy(weather.far);
+    this.material.color.copy(weather.far).multiplyScalar(0.78);
     this.material.opacity = seen;
     for (const { rotor, lamp, phase } of this.towers) {
       rotor.rotation.z = phase + now * 1.15;
@@ -111,7 +119,7 @@ export class Turbines {
     road.extend(land.to + 200);
     this.towers.forEach(({ stand, rotor }, i) => {
       const s = land.from + 90 + (land.to - land.from) * i / COUNT, p = road.at(s), side = (i + Math.floor(hash(land.from, 1, road.seed) * 2)) % 2 ? 1 : -1;
-      const f = frame(p, side * (AWAY + hash(i, land.from, road.seed) * 70));
+      const f = frame(p, side * (AWAY + hash(i, land.from, road.seed) * 110));
       stand.position.copy(f(0, 6 + hash(i, 5, road.seed) * 16));
       stand.rotation.y = 0.5 + hash(land.from, 9, road.seed) * 0.7;
       rotor.rotation.z = 0;

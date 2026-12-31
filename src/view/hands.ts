@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { batch, group, part, range, skin, TAU, tube, type Point } from './cabin-parts.ts';
+import { batch, group, part, skin, TAU, tube, type Point } from './cabin-parts.ts';
 import type { Finishes } from './cabin-finish.ts';
+import { gloveSkin, seam, WRIST } from './glove.ts';
 import { smoothstep } from '../sim/random.ts';
 
 /**
@@ -11,97 +12,15 @@ const GRIP = { both: 0.25, push: 1.25, pull: 1.35, ease: 0.15 } as const;
 /** 테를 흘려보내는 손이 떨어지는 거리(mm) */
 const LOOSE = 9;
 const UP = new THREE.Vector3(0, 1, 0);
-const WRIST = new THREE.Vector3(44, -47, 44);
 /** 기어봉을 쥔 손의 방향(핸들 축에서 본). 핸들이 누운 만큼 세워요. */
 const AT_LEVER = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 0, -0.12));
 /** 기어봉으로 갈 때 팔꿈치가 물러나는 만큼 */
 const ELBOW_BACK = new THREE.Vector3(135, -15, 120);
-type Section = [x: number, y: number, z: number, width: number, depth: number];
 
-// x는 테 바깥쪽, y는 검지 쪽, z는 운전자 쪽이에요. 엄지와 손끝은 테의 곡률을 따라가요.
 function glove(m: Finishes, radius: number) {
   const g = new THREE.Group();
-  const hide = 0x57392a, piping = 0x34201a, thread = 0xc1926a;
-  // 손 안쪽은 테에 눌리므로 중심선에서 가죽 두께만큼 거리를 남겨요.
-  function contact(x: number, y: number, z: number): Point {
-    const r = Math.hypot(radius + x, y);
-    const distance = Math.hypot(r - radius, z);
-    if (distance >= 16.2) return [x, y, z];
-    const k = 16.2 / distance;
-    const scale = (radius + (r - radius) * k) / r;
-    return [(radius + x) * scale - radius, y * scale, z * k];
-  }
-  const palm: Section[] = [
-    [44, -59, 46, 19, 15], [43, -53, 45, 30, 22], [41, -45, 39, 33, 25],
-    [38, -41, 36, 31, 23], [37, -38, 35, 33, 25], [34, -33, 30, 33, 25],
-    [32, -27, 25, 32, 25], [31, -20, 21, 31, 24], [30, -14, 18, 30, 24],
-    [29, -6, 16, 29, 24], [28, 3, 14, 28, 24], [26, 10, 12, 27, 23],
-    [25, 18, 10, 25, 22], [23, 25, 8, 21, 19], [22, 31, 7, 17, 16],
-    [21, 35, 6, 12, 12], [20, 37, 6, 6, 7], [20, 38, 6, 1, 1],
-  ];
-  const back = (i: number, a: number, lift = 0): Point => {
-    const [x, y, z, w, d] = palm[i];
-    const crease = 1.3 * Math.sin(i * 2.36 + a * 2) + 0.7 * Math.sin(a * 6 + i * 0.48);
-    const dx = (w + lift + crease) * Math.cos(a), dz = (d + lift + crease) * Math.sin(a);
-    const X = x + dx * 0.72 + dz * 0.69, Z = z - dx * 0.69 + dz * 0.72;
-    return contact(X, y + Math.sin(a * 3 + i) * 0.8, Z);
-  };
-  part(g, m.hide, skin(palm.map((_, i) => range(23).map(t => back(i, t * TAU * 23 / 24))), true, true), hide);
-  for (const a of [0.58, 1.94]) {
-    const line = palm.slice(1, 16).map((_, i) => back(i + 1, a + Math.sin(i * 0.38) * 0.12, 0.3));
-    part(g, m.hide, tube(line, 0.77, 5, 22), piping);
-    part(g, m.hide, tube(line.map(([x, y, z]) => [x - 0.8, y, z + 0.7]), 0.36, 4, 22), thread);
-  }
-  for (let i = 6; i < 14; i++) for (let j = 0; j < 3; j++) {
-    part(g, m.hide, new THREE.SphereGeometry(0.96, 6, 4).translate(...back(i, 0.99 + j * 0.26 + 0.08 * (i % 2), 0.05)), 0x190f0c);
-  }
-  for (const i of [3, 4, 7, 10, 13]) {
-    part(g, m.hide, tube(range(10).map(t => back(i, 0.3 + t * (i < 5 ? 2.4 : 0.85), 0.35)), i < 5 ? 0.9 : 0.55, 5), 0x442c21);
-  }
-
-  // 마디마다 두께와 굽힘 방향을 따로 잡아 접히는 쪽에 주름을 만들어요.
-  function finger(sections: Section[], axis: THREE.Vector3, isThumb: boolean) {
-    const centres = sections.map(([x, y, z]) => new THREE.Vector3(x - y * y / (2 * radius), y, z));
-    const rings = sections.map(([, , , w, d], i) => {
-      const tangent = centres[Math.min(i + 1, centres.length - 1)].clone().sub(centres[Math.max(i - 1, 0)]).normalize();
-      const b = tangent.clone().cross(axis).normalize(), a = b.clone().cross(tangent);
-      return range(13).map(t => {
-        const angle = t * TAU * 13 / 14;
-        const p = centres[i].clone().addScaledVector(a, Math.cos(angle) * w).addScaledVector(b, Math.sin(angle) * d);
-        return contact(p.x, p.y, p.z);
-      });
-    });
-    part(g, m.hide, skin(rings, true, true), isThumb ? 0x694936 : 0x50352a);
-    for (const j of isThumb ? [1, 6] : [0]) {
-      const edge = rings.map(row => row[j]);
-      part(g, m.hide, tube(edge, 0.62, 5, 18), piping);
-      if (isThumb) part(g, m.hide, tube(edge.map(([x, y, z]) => [x, y, z + 0.5]), 0.3, 4, 18), thread);
-    }
-    if (isThumb) {
-      const seam = rings.slice(2, 14).map(row => row[11]);
-      part(g, m.hide, tube(seam, 0.75, 5, 18), piping);
-      part(g, m.hide, tube(seam.map(([x, y, z]) => [x + 0.4, y, z + 0.62]), 0.39, 4, 18), thread);
-      for (const i of [5, 8, 9]) {
-        const fold = rings[i].slice(11).concat(rings[i + 1].slice(0, 2));
-        part(g, m.hide, tube(fold, 0.44, 4, 6), 0x4c3022);
-      }
-    }
-  }
-  [27, 8, -11, -29].forEach((y, i) => {
-    const l = [0, 2, 0, -3][i], r = [10.8, 11, 10.4, 9.4][i];
-    finger([
-      [33, y, 12, r, 13], [33, y, 1, r, 13], [29, y, -11, r, 12], [23, y, -18, r, 11],
-      [13, y, -24, r, 10], [5, y, -25, r - 0.7, 9.2], [-1, y, -25, r, 10],
-      [-12 - l, y, -22, r, 10], [-18 - l, y, -17, r - 0.8, 9], [-22 - l, y, -10, r, 9],
-      [-24 - l, y, -4, r - 1, 8], [-24 - l, y, 1, r - 2, 6.5], [-23 - l, y, 4, 5, 4], [-23 - l, y, 5, 1, 1],
-    ], UP, false);
-  });
-  finger([
-    [28, -23, 28, 18, 14], [21, -12, 29, 20, 16], [14, 0, 28, 19, 16], [6, 10, 27, 16, 14],
-    [1, 17, 26, 14, 12], [-2, 20, 26, 14.5, 13], [-6, 26, 25, 13.3, 12], [-9, 33, 23, 12.6, 11],
-    [-10, 37, 22, 12, 10], [-11, 40, 21, 12.7, 11], [-15, 47, 19, 12, 10.5],
-    [-17, 53, 17, 11, 10], [-19, 58, 14, 8.6, 8], [-20, 61, 12, 6, 5], [-21, 63, 11, 1, 1],
-  ], new THREE.Vector3(1, 0, 0), true);
+  part(g, m.hide, gloveSkin(radius, new THREE.Color(0x3a2c24)));
+  for (const a of [20, 1, -17]) part(g, m.hide, tube(seam(radius, a, -62, -12), 0.8, 5, 22), 0x1d1410);
   batch(g);
   return g;
 }

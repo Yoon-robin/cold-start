@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { createRng } from '../sim/random.ts';
 import { TUNNEL_REACH } from './haze.ts';
-import { paint } from './textures.ts';
 
 function grain(woven: boolean) {
   const size = 256, rng = createRng(213);
@@ -41,28 +40,6 @@ function grain(woven: boolean) {
   map.magFilter = THREE.LinearFilter;
   map.anisotropy = 4;
   map.needsUpdate = true;
-  return map;
-}
-
-// 창틀과 기둥 사이로 보이는 하늘, 눈밭과 가로등만 작은 반사 지도에 담아요.
-function windows() {
-  const map = paint(256, 128, g => {
-    g.fillStyle = '#08080a';
-    g.fillRect(0, 0, 256, 128);
-    for (const [x, w, y] of [[0, 28, 48], [33, 46, 35], [84, 88, 38], [177, 46, 35], [228, 28, 48]]) {
-      const sky = g.createLinearGradient(0, y, 0, 89);
-      sky.addColorStop(0, '#a5bed3');
-      sky.addColorStop(0.54, '#475564');
-      sky.addColorStop(0.65, '#cad9ed');
-      sky.addColorStop(1, '#657790');
-      g.fillStyle = sky;
-      g.fillRect(x, y, w, 82 - y);
-      g.fillStyle = '#fff9eb';
-      g.fillRect(x, y, w, 2);
-      g.fillRect(x + w * 0.27, y + 2, w * 0.08, 13);
-    }
-  });
-  map.wrapS = THREE.RepeatWrapping;
   return map;
 }
 
@@ -114,19 +91,47 @@ function lacquer(car: THREE.Group, light: THREE.Color) {
   return mat;
 }
 
+// 앞유리와 두 옆유리가 정점에서 얼마나 크게, 어느 쪽으로 보이는지(벡터 하나씩). 앞유리는 대시보드와 계기판 덮개에 가린 만큼 아래를 잘라요.
+const panes = /* glsl */ `
+  uniform mat4 carWorld;
+  varying vec3 cabinPos, ahead, left, right;
+  vec3 arc(vec3 a, vec3 b) { float t = acos(clamp(dot(a, b), -.999, .999)); return cross(a, b) * t / sin(t); }
+  vec3 pane(vec3 p, vec3 a, vec3 b, vec3 c, vec3 d) {
+    a = normalize(a - p); b = normalize(b - p); c = normalize(c - p); d = normalize(d - p);
+    vec3 f = (arc(a, b) + arc(b, c) + arc(c, d) + arc(d, a)) * .159155;
+    return f * sign(dot(f, a + b + c + d));
+  }
+  vec3 door(vec3 p, float s) { return pane(p, vec3(s * .81, .89, -.92), vec3(s * .81, .89, .39), vec3(s * .637, 1.37, .39), vec3(s * .637, 1.37, -.32)); }
+`;
+/** 대시보드 앞 모서리(높이, 앞뒤). 계기판 덮개가 있는 데는 둥글게 더 높고 가까워요. */
+const BROW = 'vec2(max(.905, .82 + .151 * pow(max(0., 1. - pow((p.x + .37) / .24, 2.)), .285)), mix(-.41, -.56, smoothstep(.2, .26, abs(p.x + .37))))';
+
 // 차 안의 한 점에서 등으로 향하는 선이 앞유리와 옆유리를 지나는 자리를 구해요.
 // cabin-glass의 유리 기울기와 같은 평면에 투영하고, 창틀을 지날 때는 반그림자를 남겨요.
 const lighting = /* glsl */ `
-  uniform sampler2D windows;
   uniform vec3 outside;
   uniform mat4 carWorld;
-  varying vec3 cabinPos;
+  varying vec3 cabinPos, ahead, left, right;
+
+  /** 창 쪽으로 기운 만큼 받는 빛 */
+  float gather(vec3 n, vec3 f) { float l = length(f); return max(0., (l * l + dot(n, f)) / (l + 1.)); }
 
   float hash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   float soft(vec3 p) {
     vec3 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); vec2 e = vec2(1., 0.);
     return mix(mix(mix(hash(i), hash(i + e.xyy), f.x), mix(hash(i + e.yxy), hash(i + e.xxy), f.x), f.y),
       mix(mix(hash(i + e.yyx), hash(i + e.xyx), f.x), mix(hash(i + e.yxx), hash(i + 1.), f.x), f.y), f.z);
+  }
+
+  /** l로 뻗은 선이 유리를 지나는지. 거친 면은 blur만큼 넓게 봐요. */
+  float glimpse(vec3 p, vec3 l, float blur) {
+    vec3 f = p + l * (max(0., p.z + 2.13 - 1.256 * p.y) / max(.02, 1.256 * l.y - l.z));
+    float wind = min(f.y - .9, min(1.392 - f.y, 1.104 - abs(f.x) - .36 * f.y));
+    vec2 brow = ${BROW};
+    wind = min(min(wind, (1.256 * l.y - l.z) * .5), p.y < brow.x ? p.z < brow.y ? (.06 - brow.x + p.y) * 4. : p.y + l.y * (p.z - brow.y) / max(.05, -l.z) - brow.x : 1.);
+    vec3 s = p + l * (max(0., 1.13 - sign(l.x) * p.x - .36 * p.y) / max(.02, abs(l.x) + .36 * l.y));
+    float door = min(min(s.y - .89, 1.37 - s.y), min(.39 - s.z, s.z + 2.04 - 1.256 * s.y));
+    return smoothstep(-blur, blur, max(wind, door));
   }
 
   float opening(vec3 p, vec3 l) {
@@ -157,8 +162,6 @@ const shade = /* glsl */ `
   mat3 toCar = mat3(viewMatrix) * mat3(carWorld);
   vec3 p = cabinPos, n = normal * toCar, eye = normalize(vViewPosition) * toCar;
   vec3 ray = reflect(-eye, n);
-  float rim = 1. - saturate(dot(n, eye));
-  float edge = rim * rim;
   vec3 dye = diffuseColor.rgb;
   float worn = soft(p * 5.) * .55 + soft(p * 17.) * .3 + soft(p * 61.) * .15;
   float dust = smoothstep(.3, .95, n.y) * smoothstep(.25, .75, worn) * (1. - .5 * smoothstep(.0, .5, metalness));
@@ -167,31 +170,21 @@ const shade = /* glsl */ `
   float value = max(max(dye.r, dye.g), dye.b);
   float finish = smoothstep(.002, .036, value) * (1. - .7 * dust) * (.55 + .9 * worn);
   float gloss = 2.3 / (roughness * roughness);
-  vec2 st = vec2(.5 + atan(ray.x, -ray.z) * .159155, .5 + ray.y * .5);
-  vec3 env = textureLod(windows, st, roughness * 4.5).rgb;
-  float high = smoothstep(.68, .94, p.y);
-  float sill = smoothstep(.46,.76,abs(p.x));
-  float sky = .22 + .78 * saturate(.65 * n.y - .35 * n.z + .38);
-  float snow = (.18 + .82 * saturate(.42 - .45 * n.y - .63 * n.z)) *
-    (high + sill * .54);
-  vec3 skylight = vec3(.0052) + hemisphereLights[0].skyColor * .6;
-  vec3 bounce = skylight * sky + spotLights[0].color * vec3(.0001,.00013,.00018) * snow + outside * (.4 + .35 * sky);
-  vec3 lit = dye * bounce;
+  // 밖이 어두우면 차 안도 어두워요. 창을 마주 보는 면만 밝고, 운전자를 보는 앞면은 옆창에서 비스듬히 드는 빛뿐이에요.
+  vec3 sky = hemisphereLights[0].skyColor * .36 + outside * .9 + .003;
+  vec3 road = sky * .7 + spotLights[0].color * vec3(.0001,.00013,.00018);
+  vec3 lit = dye * (mix(road, sky, smoothstep(-.35, .25, normalize(ahead + 1e-5).y)) * gather(n, ahead) + sky * (gather(n, left) + gather(n, right) + .05));
   float lining = smoothstep(.88,1.,p.y);
   float reveal = saturate(.47 + .55 * abs(n.x) - .44 * n.z - .47 * n.y);
-  lit += dye * lining * (skylight * .69 * reveal + outside * .2);
-  lit += env * (skylight * 1.17 + outside * .68) * (.14 + 1.18 * edge + metalness * 1.29) *
-    (1.25 - roughness) * finish;
-  // 조수석 창 아래쪽은 눈벽이 비쳐 서랍 모서리와 손잡이만 살아나요.
-  float sideLight = smoothstep(.1,.39,p.x) * (1. - high);
-  lit += skylight * sideLight *
-    (dye * (.77 + saturate(n.x)) + finish * (pow(saturate(ray.x), 4.) * .93 + .27 * saturate(n.y)));
+  // 비스듬히 볼수록 유리창이 비쳐요. 창이 안 비치는 가장자리는 빛나지 않아요.
+  float graze = pow(1. - saturate(dot(n, eye)), 5.);
+  lit += mix(road, sky, smoothstep(-.15, .2, ray.y)) * glimpse(p, ray, .04 + roughness * .3) * finish * (.07 + (1. - roughness) * 4.5 * graze + metalness * .45);
   vec3 mint = vec3(.49,1.,.8);
   vec3 cluster = vec3(-.37,.855,-.43) - p;
   float spill = 1. / (1. + dot(cluster, cluster) * 32.);
   vec3 dial = normalize(cluster + vec3(0.,.025,.035));
   lit += mint * spill * (.21 + .79 * saturate(.15 + dot(dial,n))) *
-    (dye * .29 + finish * (.007 + edge * .035 + .039 * pow(saturate(dot(ray,dial)), 6.)));
+    (dye * .29 + finish * (.007 + .039 * pow(saturate(dot(ray,dial)), 6.)));
   vec3 clock = (p - vec3(.004,.854,-.469)) * vec3(12.,25.,20.);
   vec3 radio = (p - vec3(.025,.715,-.436)) * vec3(9.,21.,18.);
   float keys = 1. / (1. + dot(clock,clock)) + 1. / (1. + dot(radio,radio));
@@ -227,9 +220,6 @@ const shade = /* glsl */ `
   #ifdef USE_NORMALMAP
     lit *= .52 + .99 * texture2D(normalMap, vNormalMapUv).a;
   #endif
-  // 얇은 광택은 가죽과 플라스틱의 굽은 면을 따라 길게 번져요.
-  float polish = finish * max(.6 - roughness, 0.);
-  lit += skylight * polish * (1. + 3. * edge) * saturate(n.y + .14) * (1. - high);
   lit *= 1. - smoothstep(1.31,1.395,p.y) * smoothstep(-.31,.07,p.z) * .82;
   // 등 바로 아래의 크롬이나 종이에 눈이 부시지 않도록 밝은 쪽만 눌러요.
   lit /= 1. + 3. * max(0., max(lit.r, max(lit.g,lit.b)) - .095);
@@ -237,7 +227,7 @@ const shade = /* glsl */ `
 `;
 
 export function finishes(car: THREE.Group, light: THREE.Color) {
-  const env = windows(), leather = grain(false), weave = grain(true);
+  const leather = grain(false), weave = grain(true);
   const base = (roughness: number, normalMap: THREE.Texture | null, relief: number, metalness = 0) => {
     const mat = new THREE.MeshStandardMaterial({
       side: THREE.DoubleSide, vertexColors: true, roughness, metalness,
@@ -254,11 +244,16 @@ export function finishes(car: THREE.Group, light: THREE.Color) {
     mat.defines!.CABIN = '';
     mat.onBeforeCompile = shader => {
       shader.uniforms.carWorld = { value: car.matrixWorld };
-      shader.uniforms.windows = { value: env };
       shader.uniforms.outside = { value: light };
-      shader.vertexShader = 'uniform mat4 carWorld; varying vec3 cabinPos;\n' + shader.vertexShader.replace(
-        '#include <project_vertex>', `#include <project_vertex>
-        cabinPos = ((modelMatrix * vec4(transformed, 1.)).xyz - carWorld[3].xyz) * mat3(carWorld);`);
+      shader.vertexShader = panes + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+        vec3 p = ((modelMatrix * vec4(transformed, 1.)).xyz - carWorld[3].xyz) * mat3(carWorld);
+        vec2 brow = ${BROW};
+        float sill = .9;
+        if (p.z < brow.y) sill = mix(.9, 1.39, smoothstep(.02, .11, brow.x - p.y)); else if (p.y < brow.x) sill = clamp(p.y + (1.256 * p.y - 2.13 - p.z) / (brow.y - p.z - 1.256 * (brow.x - p.y)) * (brow.x - p.y), .9, 1.39);
+        vec3 low = vec3(1.104 - .36 * sill, sill, 1.256 * sill - 2.13);
+        cabinPos = p;
+        ahead = pane(p, low * vec3(-1., 1., 1.), low, vec3(.603, 1.392, -.382), vec3(-.603, 1.392, -.382));
+        left = door(p, -1.); right = door(p, 1.);`);
       // 조명 누적만 갈아 끼워서 three.js의 광원 목록과 법선 지도, cabin.ts의 알파 처리를 그대로 써요.
       shader.fragmentShader = shader.fragmentShader
         .replace('void main()', lighting + 'void main()')
