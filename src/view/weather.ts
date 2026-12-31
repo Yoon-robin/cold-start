@@ -28,8 +28,8 @@ const WEATHERS: readonly Weather[] = [
     flakes: 1, bare: 0, dawn: 0, far: new THREE.Color(0.0065, 0.0070, 0.0078), air: new THREE.Color(0.0011, 0.0014, 0.0018), lit: 0,
   },
   {
-    name: '새벽', fog: new THREE.Color(0.125, 0.160, 0.225), haze: 0.0075, hemi: { sky: 0x7d9bd2, ground: 0x39435a, power: 1.3 }, moon: { color: 0xd8b9ae, power: 0.5 },
-    flakes: 0.3, bare: 0.4, dawn: 1, far: new THREE.Color(0.150, 0.185, 0.250), air: new THREE.Color(0.020, 0.027, 0.041), lit: 1,
+    name: '새벽', fog: new THREE.Color(0.146, 0.158, 0.206), haze: 0.0075, hemi: { sky: 0x8f98c2, ground: 0x414355, power: 1.32 }, moon: { color: 0xd8b9ae, power: 0.5 },
+    flakes: 0.3, bare: 0.4, dawn: 1, far: new THREE.Color(0.170, 0.183, 0.232), air: new THREE.Color(0.0235, 0.0265, 0.0355), lit: 1,
   },
 ];
 

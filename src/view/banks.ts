@@ -118,44 +118,51 @@ function icicles(b: Batch, a: Vector3, c: Vector3, out: Vector3, rng: Rng) {
   }
 }
 
-// 기존 처마의 난수 순서를 지켜 같은 길의 제설 자국이 달라지지 않게 해요.
-function rubble(b: Batch, a: Vector3, c: Vector3, rng: Rng) {
-  const count = Math.ceil(a.distanceTo(c) * 17), size = 0.04 + rng() * 0.09;
-  for (let j = 0; j < count; j++) {
-    const p = a.clone().lerp(c, (j + rng()) / count);
-    const r = size * (0.38 + rng()), h = r * (0.5 + rng()), i = b.size;
-    b.vertex(p.clone().add(new V(0, h, 0)), 0xffffff, 1, 0.07);
-    for (let k = 0; k < 3; k++) {
-      const t = k * 2.094 + j;
-      b.vertex(p.clone().add(new V(r * Math.cos(t), -h, r * Math.sin(t))), 0xffffff, 1, 1, 0.26);
-      b.triangle(i, i + (k + 1) % 3 + 1, i + k + 1);
-    }
+/** 바위를 세로로 나누는 올려본 각(라디안). 아래는 땅속까지 곧게 내려요. */
+const ROWS = [-0.12, 0.24, 0.56, 0.88, 1.2] as const;
+/** 평면 여러 장으로 깎아 낸 바위. 판자를 얹은 것처럼 보이지 않게, 눈은 윗면 가장자리에서 얇고 가운데로 갈수록 두꺼워요. */
+function rock(b: Batch, f: Frame, w: number, d: number, h: number, grade: number, dip: number, side: number, rng: Rng, n: number, isIcy = false) {
+  const base = b.size, rows = ROWS.length + 1, deep = 0.55 + rng() * 0.2, light = 0.74 + rng() * 0.5;
+  const snow = Math.min(0.34, w * (0.13 + rng() * 0.22));
+  const cuts: [number, number, number, number][] = [];
+  function cut(x: number, y: number, z: number, r: number) {
+    const long = Math.hypot(x, y, z);
+    cuts.push([x / long, y / long, z / long, r]);
   }
-}
-
-const ROCK = [[1, -6, 0.13], [0.98, 0.09, 0.34], [0.7, 0.48, 0.31], [0.79, 0.55, 1], [0.68, 1.01, 0.85], [0.37, 1.07, 1]] as const;
-function outcrop(b: Batch, f: Frame, w: number, h: number, d: number, tilt: number, side: number, rng: Rng) {
-  const base = b.size, n = 9, rows = ROCK.length * 2;
-  const grade = rng() * 0.24, hasShelf = w > 0.62 && rng() < 0.22, edge: Vector3[] = [];
-  for (let j = 0; j < n; j++) {
-    const a = (j + rng() * 0.6) * 6.283 / n, reach = 0.74 + rng() * 0.26;
-    const isFace = j === (side > 0 ? 4 : 0) || j === (side > 0 ? 5 : 8);
-    for (const [m, [wide, high, light]] of ROCK.entries()) {
-      const r = reach * wide * (m && m < 5 ? 0.88 + rng() * 0.12 : 1) * (hasShelf && isFace && m < 3 ? 0.84 : 1);
-      const x = w * Math.cos(a) * r, z = d * Math.sin(a) * r;
-      const point = f(x, h * (high + (m > 1 ? (rng() - 0.5) * 0.17 : 0)) + tilt * z + grade * x * side, z);
-      if (isFace && m === 3) edge.push(point);
-      const tone = light * (0.68 + rng() * 0.56);
-      b.vertex(point, 0xffffff, 1, m > 3 ? 0 : 0.5, tone);
-      b.vertex(point, 0xffffff, 1, m > 3 ? 0 : 0.5, tone);
-      if (!m) continue;
-      const i = base + j * rows + m * 2, k = base + (j + 1) % n * rows + m * 2 + 1;
-      b.join(i - 2, i, k, k - 2);
-    }
-    b.triangle(base + (j + 1) * rows - 2, base + n * rows, base + ((j + 1) % n + 1) * rows - 1);
+  cut(-grade * side, 1, -dip * d / w, h / w + deep);
+  for (let j = 0, a = rng() * 6.28; j < 6; j++, a += 0.8 + rng() * 0.5) cut(Math.cos(a), rng() * 0.44 - 0.08, Math.sin(a), 0.66 + rng() * 0.3);
+  for (let j = 0; j < 4; j++) {
+    const a = rng() * 6.28;
+    cut(Math.cos(a), 0.45 + rng() * 0.75, Math.sin(a), (0.62 + rng() * 0.24) * Math.min(1.1, h / w + deep));
   }
-  b.vertex(f(0, h * 1.08, 0), 0xffffff, 1, 0);
-  if (hasShelf) rubble(b, edge[0], edge[1], rng);
+  /** 가운데에서 이 방향으로 나가다 처음 만나는 면 위의 점 */
+  function point(a: number, tall: number, flat: number): Vector3 {
+    const x = Math.cos(a) * flat, z = Math.sin(a) * flat;
+    let top = 0, r = Infinity;
+    for (const [i, [nx, ny, nz, away]] of cuts.entries()) {
+      const long = away / Math.max(0.05, x * nx + tall * ny + z * nz);
+      if (i) r = Math.min(r, long); else top = long;
+    }
+    const pillow = clamp((r - top) / 0.17 + 0.12, 0, 1);
+    r = Math.min(Math.min(top, r), 1 / Math.max(0.01, flat));
+    return f(x * r * w, (tall * r - deep) * w + snow * pillow * (2 - pillow), z * r * d);
+  }
+  for (let j = 0; j < n; j++) for (let m = 0; m < rows; m++) {
+    const a = (j + (m % 2) * 0.5 + (rng() - 0.5) * 0.5) * 6.283 / n;
+    const e = m ? ROWS[m - 1] + (rng() - 0.5) * 0.14 : 0;
+    const p = m ? point(a, Math.sin(e), Math.cos(e)) : f(Math.cos(a) * w * 0.8, -0.8 - w * 1.13, Math.sin(a) * d * 0.8);
+    b.vertex(p, 0xffffff, 1, m > 3 ? 0 : 0.12, m ? Math.min(1, light * [0.36, 0.72, 0.95, 1.1, 1.2][m - 1] * (0.82 + rng() * 0.36)) : 0.05);
+    if (!m) continue;
+    const i = base + j * rows + m, k = base + (j + 1) % n * rows + m;
+    b.join(i - 1, i, k, k - 1);
+  }
+  for (let j = 0; j < n; j++) b.triangle(base + (j + 1) * rows - 1, base + n * rows, base + ((j + 1) % n + 1) * rows - 1);
+  b.vertex(point(0, 1, 0), 0xffffff, 1, 0);
+  if (isIcy) {
+    const out = side > 0 ? Math.PI : 0;
+    const [left, right] = sides.map((turn) => point(out + turn * 0.5, Math.sin(0.42), Math.cos(0.42)));
+    icicles(b, left, right, f(-side, 0).sub(f(0, 0)), rng);
+  }
 }
 
 // 발치 돌의 밑면은 도로 리본의 불규칙한 눈 표면 아래까지 내려요.
@@ -174,40 +181,6 @@ function scree(b: Batch, f: Frame, rng: Rng) {
       b.triangle(l + 1, i, m + 1);
     }
   }
-}
-
-function ledge(b: Batch, f: Frame, w: number, d: number, h: number, dip: number, side: number, rng: Rng, ice: boolean) {
-  const edge: Vector3[] = [];
-  const n = 6, start = b.size, grade = rng() * 0.52 + 0.03;
-  const snow = Math.min(0.31, w * (0.135 + rng() * 0.24)), light = 0.68 + rng() * 0.73;
-  const center = f(0, h + snow * 0.94, 0);
-  b.vertex(center, 0xffffff);
-  for (let j = 0; j < n; j++) {
-    const a = (j + 0.26 + rng() * 0.47) * 6.283 / n, r = (ice ? 0.82 : 0.35) + rng() * (ice ? 0.12 : 0.42);
-    const x = Math.cos(a) * w, z = Math.sin(a) * d;
-    const y = h + grade * side * x * r + dip * z * r + (rng() - 0.5) * w * 0.37;
-    const foot = 0.72 + rng() * 0.28;
-    const low = f(x * foot, -0.8 - w * 1.13, z * foot), top = f(x * r, y, z * r);
-    if (ice && (side > 0 ? j === 2 || j === 3 : j === 5 || j === 0)) edge.push(top);
-    const i = start + 1 + j * 9, k = start + 1 + (j + 1) % n * 9;
-    const reach = (ice ? 0.42 : 0.58) + rng() * 0.42;
-    const mid = f(x * reach, y - w * (0.18 + rng() * 0.51), z * reach);
-    for (let m = 0; m < 2; m++) {
-      b.vertex(low, 0xffffff, 1, 1, 0.04);
-      b.vertex(mid, 0xffffff, 1, 1, light * (0.21 + rng() * 0.82));
-      b.vertex(top, 0xffffff, 1, 1, light * 0.43);
-    }
-    b.join(i, i + 1, k + 4, k + 3);
-    b.join(i + 1, i + 2, k + 5, k + 4);
-    const depth = snow * (0.25 + rng() * 0.88);
-    b.vertex(top, 0xffffff, 0.82, 0.23, 0.13);
-    b.vertex(f(x * (r + 0.058), y + depth * 0.47, z * (r + 0.058)), 0xffffff, 0.25, 0, 0.66);
-    b.vertex(f(x * r * 0.77, y + depth, z * r * 0.77), 0xffffff);
-    b.join(i + 6, i + 7, k + 7, k + 6);
-    b.join(i + 7, i + 8, k + 8, k + 7);
-    b.triangle(i + 8, start, k + 8);
-  }
-  if (ice) icicles(b, edge[0], edge[1], f(-side, 0).sub(f(0, 0)), rng);
 }
 
 // 조사 지점 사이로 굽은 길에서도 눈 처마와 고드름까지 7.3 m 밖에 두어요.
@@ -255,7 +228,7 @@ export function* banks(b: Batch, road: Road, from: number) {
         const lat = side * (7.37 + margin + w + cut() ** 2 * (ice ? 0.14 : j ? 0.79 : 2.1));
         const at = frame(p, lat)(0, 0), site = road.survey(at.x, at.z);
         if (site.tunnel || site.yard || !hasRoom(road, at, p.psi, w + margin, d + margin)) continue;
-        ledge(b, frame(p, lat, site.y - p.y), w, d, w * (ice ? 0.58 : 0.04 + cut() * 0.54), dip, side, cut, ice);
+        rock(b, frame(p, lat, site.y - p.y), w, d, w * (ice ? 0.58 : 0.04 + cut() * 0.54), cut() * 0.52 + 0.03, dip, side, cut, j ? 7 : 10, ice);
       }
     }
     if (loose() < 0.15 && !road.inYard(s, Math.sign(p.slope) * 7)) slump(b, road, p, loose);
@@ -268,7 +241,7 @@ export function* banks(b: Batch, road: Road, from: number) {
       const at = frame(q, lat)(0, 0), site = road.survey(at.x, at.z);
       if (site.gap < Math.abs(lat) - 0.1 || site.tunnel || road.inYard(q.s, lat)) continue;
       const h = w * (0.51 + rng() * 0.83), d = w * (1.32 + rng() * 0.83);
-      if (hasRoom(road, at, q.psi, w, d)) outcrop(b, frame(q, lat, site.y - q.y - w * 0.54), w, h, d, tilt, side, rng);
+      if (hasRoom(road, at, q.psi, w, d)) rock(b, frame(q, lat, site.y - q.y - w * 0.3), w, d, h, rng() * 0.24, tilt, side, rng, 11);
     }
   }
   yield;

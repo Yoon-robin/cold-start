@@ -100,9 +100,9 @@ const CRUST = /* glsl */ `
     vec4 drift = texture2D(uCrust, q * .011);
     vec4 swell = texture2D(uCrust, mat2(.8,.6,-.6,.8)*q*.043);
     vec2 bed = vec2(q.x-.86*q.y, p.y-.12*q.x+.21*q.y);
-    vec4 slab = texture2D(uRock, bed*vec2(.091,.159)+swell.rg*.023);
+    vec4 slab = texture2D(uRock, bed*vec2(.043,.079)+swell.rg*.036);
     vec2 crossBed = vec2(q.y+.82*q.x,p.y+.17*q.x+.08*q.y);
-    vec4 chip = texture2D(uRock,crossBed*vec2(.187,.337)+swell.gr*.026);
+    vec4 chip = texture2D(uRock,crossBed*vec2(.083,.197)+swell.gr*.05);
     vec4 grit = texture2D(uCrust, (q+p.y*vec2(.41,-.59))*.65);
     vec4 run = texture2D(uCrust, vec2(q.x-.67*q.y,p.y*.084)*.62);
     vec4 grain = texture2D(uCrust, vec2(q.x-.57*q.y,p.y+.08*q.x)*1.63);
@@ -120,7 +120,7 @@ const CRUST = /* glsl */ `
     vec2 tilt = (slab.rg-.5)*1.54+(chip.rg-.5)*.88*detail+(fracture.rg-.5)*.51*fine;
     float stoneGrain = (grain.g-.5)*across*(1.-smoothstep(.006,.028,span));
     // 틈은 군데군데 닫혀 있어요. 다 이어지면 판석을 붙인 벽처럼 보여요.
-    float closed = smoothstep(.38,.56,grit.r*.35+swell.g*.65);
+    float closed = smoothstep(.33,.5,grit.r*.35+swell.g*.65);
     float joint = mix(mix(.11,1.,closed),1.,slab.b)*(1.-.72*(1.-chip.b)*detail)*(1.-.34*(1.-fracture.b)*fine);
     float bare = .82-up+(drift.r-.5)*.83+(swell.r-.5)*.85
       -tilt.y*.46+(grit.g-.5)*.29+stoneGrain*.32;
@@ -137,7 +137,7 @@ const CRUST = /* glsl */ `
     vec3 snow = vec3(.845,.89,.96)*(.97+.14*swell.r+.055*(grit.g-.5))*(1.-.28*lip);
     float stain = across*smoothstep(.55,.82,run.r+.43*(run.g-.5)+.26*(drift.g-.5));
     vec3 granite = mix(vec3(.174,.167,.158),vec3(.085,.054,.033),stain);
-    float tone = -.09+2.1*slab.a+1.14*(chip.a-.5)*detail+.91*(grit.g-.5)+1.16*(fracture.a-.5)*fine+2.42*stoneGrain;
+    float tone = .28+1.2*slab.a+.7*(drift.g-.5)+.62*(chip.a-.5)*detail+.91*(grit.g-.5)+1.16*(fracture.a-.5)*fine+2.42*stoneGrain;
     granite *= clamp(tone,.16,1.91)*(.03+.97*joint)*(.4+1.17*slab.g)*(1.-.55*lip);
     // 눈은 바위에서 칼로 자른 듯 끝나지 않고, 얇은 가루눈으로 옅어져요.
     granite = mix(granite, vec3(.5,.545,.62), (.24+.6*smoothstep(.48,.62,grit.r*.5+grain.g*.5))*(1.-smoothstep(.0,.2,edge)));

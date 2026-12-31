@@ -10,7 +10,7 @@
 | [docs/REALISM.md](docs/REALISM.md) | 진짜 사진과 견준 점수, 티가 나는 곳의 차례 | 보이는 것을 고칠 때 |
 | [docs/MOMENTS.md](docs/MOMENTS.md) | 조작·소리·기기·메뉴의 잰 값 | 그 밖을 고칠 때 |
 | [docs/IMPROVEMENT_LOG.md](docs/IMPROVEMENT_LOG.md) | 지금 상태, 최근 차례, 다음에 볼 것 | 일을 시작할 때마다 |
-| [docs/HISTORY.md](docs/HISTORY.md) | 1~170차례에 고친 것과 까닭 | 같은 것을 또 고치려 할 때 찾아봐요 |
+| [docs/HISTORY.md](docs/HISTORY.md) | 1~175차례에 고친 것과 까닭 | 같은 것을 또 고치려 할 때 찾아봐요 |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | 다른 게임에서 배운 것, 만들 후보 | 새 기능을 고를 때 |
 
 한 가지 사실은 한 곳에만 적어요. 잰 값은 REALISM이나 MOMENTS에, 한 일은 IMPROVEMENT_LOG에, 규칙은 LOOP에요.

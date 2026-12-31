@@ -5,7 +5,7 @@ export const SIZE = 1024;
 export type Tile = readonly [number, number, number, number];
 export const profile: Tile[] = [[0, 0, 448, 224], [0, 224, 448, 224], [0, 448, 448, 224]];
 export const fan: Tile[] = [[448, 0, 448, 320], [448, 320, 448, 320]];
-export const pine: Tile = [896, 0, 128, 608], birch: Tile = [896, 608, 128, 416];
+export const pine: Tile = [896, 0, 128, 304], redPine: Tile = [896, 304, 128, 304], birch: Tile = [896, 608, 128, 416];
 export const twigs: Tile[] = [[0, 672, 320, 352], [320, 672, 320, 352]];
 export const brush: Tile = [640, 672, 256, 208], grass: Tile = [640, 880, 256, 144];
 export const powder: Tile = [640, 640, 256, 32];
@@ -187,7 +187,7 @@ function sedges(data: Pixels, rng: Rng) {
   }
 }
 
-function bark(data: Pixels, tile: Tile, rng: Rng, white: boolean) {
+function bark(data: Pixels, tile: Tile, rng: Rng, white: boolean, isRed = false) {
   const [left, top, w, h] = tile;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const p = ((y + top) * SIZE + left + x) * 4;
@@ -198,9 +198,9 @@ function bark(data: Pixels, tile: Tile, rng: Rng, white: boolean) {
     const c = white ? 172 + 30 * peel + 22 * flake - (flake + peel * 0.52 > 0.79 ? 88 : 0)
       : 71 + 21 * flake + 32 * crack - (Math.abs(crack) < 0.13 ? 27 : 0);
     const v = c + grain * 29;
-    data[p] = v + 6;
-    data[p + 1] = v - (white ? 1 : 9);
-    data[p + 2] = v - (white ? 12 : 19);
+    data[p] = isRed ? v * 1.08 + 8 : v + 6;
+    data[p + 1] = isRed ? v * 0.84 + 3 : v - (white ? 1 : 9);
+    data[p + 2] = isRed ? v * 0.68 : v - (white ? 12 : 19);
     data[p + 3] = 255;
   }
   const line = pen(data, tile);
@@ -254,6 +254,7 @@ export function paintForest(): THREE.DataTexture {
   sedges(data, rng);
   bark(data, pine, rng, false);
   bark(data, birch, rng, true);
+  bark(data, redPine, rng, false, true);
   for (let y = 640; y < 672; y++) for (let x = 640; x < 896; x++) {
     const p = (y * SIZE + x) * 4, c = 212 + rng() * 28;
     data[p] = c - 6; data[p + 1] = c; data[p + 2] = c + 10;

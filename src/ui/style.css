@@ -370,7 +370,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
   .trip:has(#rank:not([hidden])) + .notes { margin-top: 1.75rem; }
   #count { top: 2vh; font-size: 17vh; }
   /* 결과가 길어도 다시 보는 차가 위에 남고, 단추는 넘겨 보는 동안에도 아래에 있어요. */
-  #result { max-height: 82dvh; } #result .row { position: sticky; bottom: calc(-1 * var(--foot)); margin-bottom: calc(-1 * var(--foot)); padding: .75rem 0 var(--foot); background: linear-gradient(#0a101a00, #0a101a .75rem); }
+  #result { max-height: 88dvh; } #result .row { position: sticky; bottom: calc(-1 * var(--foot)); margin-bottom: calc(-1 * var(--foot)); padding: .75rem 0 var(--foot); background: linear-gradient(#0a101a00, #0a101a .75rem); }
   /* 핸들 바로 위에 속도를 놓으면 그 위로 안내 세 줄이 앞유리 아래에 들어가요. */
   .touch .speed { bottom: calc(var(--foot) + 7.75rem); }
   .touch #hint { bottom: calc(var(--foot) + 12.25rem); }

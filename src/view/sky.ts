@@ -56,8 +56,8 @@ export class Sky {
           vec2 slope = vec2(turn * 26. + rise * 9., rise * 34.);
           float snowy = rough(slope), side = clamp(.5 + 3.2 * (snowy - rough(slope + vec2(.34, -.26))), 0., 1.), glow = uBare * (1. - uDawn);
           float bald = smoothstep(.45, .6, snowy) * .55 + .45 * side, mist = exp(-max(rise + .01, 0.) * 21.) * max(uDawn, glow);
-          vec3 view = mix(vec3(.0030, .0034, .0040) + vec3(.0290, .0445, .0710) * glow * (.35 + 1.1 * bald) + vec3(.128, .160, .222) * uDawn * (.78 + .34 * bald), night, smoothstep(far - edge, far + edge, rise));
-          view = mix(vec3(.0018, .0020, .0024) + vec3(.0175, .0280, .0470) * glow * (.2 + 1.3 * bald) + vec3(.074, .096, .138) * uDawn * (.62 + .72 * bald), view, smoothstep(near - edge, near + edge, rise));
+          vec3 view = mix(vec3(.0030, .0034, .0040) + vec3(.0290, .0445, .0710) * glow * (.35 + 1.1 * bald) + vec3(.143, .158, .206) * uDawn * (.78 + .34 * bald), night, smoothstep(far - edge, far + edge, rise));
+          view = mix(vec3(.0018, .0020, .0024) + vec3(.0175, .0280, .0470) * glow * (.2 + 1.3 * bald) + vec3(.083, .094, .125) * uDawn * (.62 + .72 * bald), view, smoothstep(near - edge, near + edge, rise));
           view = mix(view, fogColor, mist * .62);
           // 골짜기 건너편의 창과 가로등. 산 아래쪽에 모여 있고 저마다 조금씩 일렁여요.
           vec2 lot = vec2(turn * 210., rise * 260.), home = floor(lot);
