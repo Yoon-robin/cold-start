@@ -89,6 +89,7 @@ function createCarOn(road: Road, s: number, lat = 1.1): Car {
   return createCar(p.x + Math.cos(p.psi) * lat, p.z + Math.sin(p.psi) * lat, p.psi);
 }
 
+
 /**
  * 눈이 차를 붙잡는 세기(1/s). 길 가운데에서 from(m)까지는 still(m/s²)과 1 m/s마다 rush를 받아요.
  * 나무가 가까운 to(m)부터는 속도의 deep배로 붙잡되 most(m/s², 중력보다 조금 센 만큼)를 넘지 않아요. 넘으면 눈이 아니라 벽이에요.
@@ -116,7 +117,7 @@ const SCRAPE = { slow: 0.12, fade: 0.1 } as const;
 const EASE = { lift: 0.5, full: 1.5, brake: 0.6 } as const;
 
 /** 기어갈 때 빙판을 무는 힘. 달릴 때는 0.3이에요. */
-const ICE_CRAWL = 0.4;
+const ICE_CRAWL = 0.5;
 
 /** 눈길에서 브레이크를 끝까지 밟았을 때 줄어드는 빠르기(m/s²) */
 const HARD = 6;

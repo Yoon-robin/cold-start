@@ -14,6 +14,7 @@ import { NEAR, Post } from './post.ts';
 import { Neck } from './neck.ts';
 import { settle, type Body } from './ride.ts';
 import { nextFrame } from './frame.ts';
+import { Turbines } from './pasture.ts';
 import { Friends, type Crew } from './friends.ts';
 import { buildParts } from './other.ts';
 import { Rival } from './rival.ts';
@@ -24,6 +25,7 @@ import { Summit, type Portrait } from './summit.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
 import { Ruts } from './ruts.ts';
 import { Sharpness } from './sharpness.ts';
+import { Shore } from './shore.ts';
 import { canSee, fitLens, planShots, type Room, type Shot } from './shots.ts';
 import { MOON, Sky } from './sky.ts';
 import { Stand, type Pose } from './stand.ts';
@@ -33,6 +35,7 @@ import { Terrain } from './terrain.ts';
 import { BEAM_REACH, paintBeam } from './textures.ts';
 import { Trees } from './trees.ts';
 import { CURB } from './tunnel.ts';
+import { weatherOf, type Weather } from './weather.ts';
 import { Wreck } from './wreck.ts';
 
 type View = 'cabin' | 'hood';
@@ -53,9 +56,6 @@ const OPEN = 3;
 const FLARE_FAR = 0.3;
 /** 다시 보기를 되감는 가장 짧은 간격(초) */
 const SHORTEST = 6;
-/** 등이 먼 곳에서 눈밭이 되비추는 달빛. 1/(10 + 거리²)로 재는 가로등과 같은 자예요. */
-const MOONLIT = new THREE.Color(0.0011, 0.0014, 0.0018);
-const FOG = new THREE.Color(0.0040, 0.0044, 0.0050);
 /** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
 const WHITEOUT = new THREE.Color(0.05, 0.05, 0.052);
 
@@ -71,8 +71,9 @@ if (!THREE.ShaderChunk.lights_fragment_begin.includes(UNPAINTED)) throw new Erro
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(UNPAINTED, 'inSpotLightMap ? directLight.color * spotColor.rgb : vec3( 0. )');
 
 const PRESET = {
-  low: { trees: 105, land: 125, ahead: 200, shadow: 768, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3, shades: 3, hasWetRuts: false },
-  high: { trees: 165, land: 190, ahead: 300, shadow: 1536, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2, shades: 6, hasWetRuts: true },
+  /** mist는 나무가 나타나는 거리를 안개로 가리는 가장 옅은 짙기예요. */
+  low: { mist: 0.0125, trees: 105, land: 125, ahead: 200, shadow: 768, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3, shades: 3, hasWetRuts: false },
+  high: { mist: 0.006, trees: 165, land: 190, ahead: 300, shadow: 1536, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2, shades: 6, hasWetRuts: true },
 } as const;
 
 /** 주행 상태를 읽어 화면을 그려요. 주행을 바꾸지는 않아요. */
@@ -98,9 +99,9 @@ export class World {
   /** 뒤쪽만 비춰요. 점광원이면 실내까지 빨개져요. 거울을 그릴 때만 켜고, 그동안 앞차의 전조등은 꺼요. 등의 수가 늘 같아서 더 느려지지 않아요. */
   private readonly tail = new THREE.SpotLight(0xff3812, 0, 16, 1.25, 0.8, 2);
   private readonly lamps: THREE.PointLight[] = [];
-  private readonly hemi = new THREE.HemisphereLight(0x8a93a3, 0x2a2c30, 0.1);
-  private readonly moon = new THREE.DirectionalLight(0xb4bccc, 0.07);
-  private readonly fog = new THREE.FogExp2(FOG, 0.0105);
+  private readonly hemi = new THREE.HemisphereLight();
+  private readonly moon = new THREE.DirectionalLight();
+  private readonly fog = new THREE.FogExp2(0, 0.0105);
   private readonly snowfall: Snowfall;
   private readonly burst: Burst;
   /** 미끄러질 때 앞바퀴가 던지는 눈. 짧고 많아서, 같이 담으면 오래 떠 있는 눈가루를 밀어내요. */
@@ -116,6 +117,9 @@ export class World {
   private readonly deer = new Deer();
   private readonly wreck = new Wreck();
   private readonly sky = new Sky();
+  private readonly shore = new Shore();
+  private readonly turbines = new Turbines();
+  private weather!: Weather;
   private drive!: Drive;
   private readonly terrain: Terrain;
   private readonly roadside: Roadside;
@@ -194,10 +198,10 @@ export class World {
     this.burst = new Burst(this.preset.burst * 1.6, this.snowfall.light);
     this.spray = new Burst(this.preset.burst * 1.5, this.snowfall.light);
     this.front = new Stormfront(this.snowfall.light);
-    this.terrain = new Terrain(this.preset.land);
+    this.terrain = new Terrain(this.preset.land, this.shore.lights);
     this.roadside = new Roadside(this.preset.ahead, this.ruts);
     this.trees = new Trees(this.preset.trees);
-    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.deer.group, this.flares.group, this.wreck.group, this.sky.mesh);
+    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.deer.group, this.flares.group, this.wreck.group, this.sky.mesh, this.shore.group, this.turbines.group);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples, this.preset.shades);
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
@@ -245,6 +249,10 @@ export class World {
     if (!isSameRoad || this.drive.mode !== drive.mode) this.roadside.reset(drive.road, drive.mode);
     this.drive = drive;
     if (!isSameRoad) {
+      this.weather = weatherOf(drive.course.code);
+      this.hemi.color.setHex(this.weather.hemi.sky);
+      this.hemi.groundColor.setHex(this.weather.hemi.ground);
+      this.moon.color.setHex(this.weather.moon.color);
       this.terrain.reset(drive.road);
       this.trees.reset(drive.course.forest);
       this.flares.place(drive.road);
@@ -463,11 +471,15 @@ export class World {
     // 바로 뒤까지 온 눈보라는 앞으로도 넘어와요. 뒤만 덮으면 거울 없는 보닛 시점에서는 숫자로만 쫓겨요.
     const engulfed = drive.gust ** 2 * (1 - tunnel);
     // 눈이 짙을수록 빛이 퍼져 먼 곳과 하늘이 희뿌예져요.
-    this.fog.color.copy(FOG).multiplyScalar(1 + storm * storm * 1.6).lerp(WHITEOUT, Math.max(this.buried, engulfed * 0.45));
-    this.fog.density = lerp(0.0145 + storm * 0.0105, 0.0045, tunnel) + engulfed * 0.012 + this.buried ** 2 * 0.1;
-    this.sky.update(this.now, storm);
-    this.hemi.intensity = lerp(0.045, 0.02, tunnel);
-    this.moon.intensity = 0.07 * (1 - tunnel) * (1 - storm * 0.6);
+    const { weather } = this;
+    this.fog.color.copy(weather.fog).multiplyScalar(1 + storm * storm * 1.6).lerp(WHITEOUT, Math.max(this.buried, engulfed * 0.45));
+    this.fog.density = lerp(Math.max(weather.haze, this.preset.mist) + storm * 0.0105, 0.0045, tunnel) + engulfed * 0.012 + this.buried ** 2 * 0.1;
+    this.sky.update(this.now, storm, weather);
+    const seen = Math.max(0, 1 - storm * 1.25) * (1 - tunnel), dim = this.replay ? FLARE_FAR : 1;
+    this.shore.update(road, spot.s, seen * dim);
+    this.turbines.update(this.now, road, spot.s, weather, 1 - seen, dim);
+    this.hemi.intensity = lerp(weather.hemi.power, 0.02, tunnel);
+    this.moon.intensity = weather.moon.power * (1 - tunnel) * (1 - storm * 0.6);
     const spots = findLamps(road, spot.s, LAMPS, [
       ...this.summit.update(this.now, spot.s, this.replay ? FLARE_FAR : 1),
       ...this.stops.update(this.now, drive.course, spot.s, this.shake, this.replay ? FLARE_FAR : 1),
@@ -501,14 +513,14 @@ export class World {
     this.spray.update(dt, velocity);
     this.snowfall.update(dt, eye, carInverse, velocity,
       this.lamps, this.fog.density, this.findDoor(), storm,
-      new THREE.Vector3(s, 0, -c).multiplyScalar(this.drive.gust * 34));
+      new THREE.Vector3(s, 0, -c).multiplyScalar(this.drive.gust * 34), weather.flakes);
 
     const light = new THREE.Color(0.0045, 0.0048, 0.0052);
     for (const { at, color } of spots) light.add(color.clone().multiplyScalar(2.6 / (10 + at.distanceToSquared(eye))));
     // 가로등이 먼 곳에서는 전조등까지 덜어 새까매져요. 길가의 카메라는 차에 닿는 빛이 적으면 조리개를 열어요. 눈보라는 이미 환해서 덜 열어요. 뒤에 다가온 벽까지 밝히면 하늘이 잿빛 얼룩이 돼요.
     // 불꽃이 켜지거나 등이 바뀌는 순간 밝기가 튀지 않게 천천히 따라가요.
-    const lit = smoothstep(0.001, 0.0095, spots.reduce((sum, { at }) => sum + 1 / (10 + at.distanceToSquared(this.body.position)), 0));
-    const ease = this.post.isCut ? 1 : Math.min(1, dt * 3), tint = MOONLIT.clone();
+    const lit = Math.max(weather.lit * (1 - tunnel), smoothstep(0.001, 0.0095, spots.reduce((sum, { at }) => sum + 1 / (10 + at.distanceToSquared(this.body.position)), 0)));
+    const ease = this.post.isCut ? 1 : Math.min(1, dt * 3), tint = weather.air.clone();
     for (const { at, color } of spots) tint.add(color.clone().multiplyScalar(1 / (10 + at.distanceToSquared(this.body.position))));
     // 터널의 빛은 벽에 여러 번 튕길수록 색이 짙어져요.
     tint.lerp(tint.clone().multiply(tint).multiplyScalar(1 / tint.r), tunnel);

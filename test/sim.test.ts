@@ -820,7 +820,7 @@ test('그냥 달리기는 눈보라도 끝도 없고, 사고가 나면 온 거�
 
 test('사고 뒤에 오르막 빙판에서 다시 서도 헛돌지 않고 6초에 20 m는 간다', () => {
   const far: number[] = [];
-  for (const [code, s] of [[45, 1126], [5, 730], [66, 1463], [30, 752], [34, 569]]) {
+  for (const [code, s] of [[45, 1126], [5, 730], [66, 1463], [30, 752], [34, 569], [1234, 7840], [7, 5254], [43, 5604]]) {
     const drive = placeAt(new Course(code), s, 0, 10, 'free');
     assert.ok(drive.road.at(s).ice > 0.7 && drive.road.at(s + 5).y > drive.road.at(s).y);
     drive.recover();

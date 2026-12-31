@@ -89,18 +89,42 @@ function terminal(parts: Parts, p: Sample, side: Side, dir: number, from: number
   mound(parts.snow, f, side * 0.16, 0.153, 0, 0.18, 0.066, 0.183);
 }
 
+/** 호수를 가리지 않는 가드케이블: 줄의 높이는 길에서 잰 값(m)이고, 부딪히는 자리는 철판 난간과 같아요. */
+const CABLES = [0.33, 0.47, 0.61, 0.75, 0.89];
+const isCabled = (p: Sample) => p.land.kind === 'lake' && p.rail === p.land.side && p.ease > 0.25;
+
+function cables(parts: Parts, road: Road, s: number, side: Side) {
+  const p = road.at(s), { railFrom } = p, m = parts.metal, sink = -side * RAIL_LAT * p.bank;
+  const at = (q: Sample, out: number) => frame(q, latAt(q, side, railFrom) + side * out, -side * RAIL_LAT * q.bank);
+  const f = at(p, 0.085), lean = 0.014 * kink(s, 9);
+  m.rod(f(0, -0.6), f(lean, 1), 0.057, 0xa4aaad, 8);
+  mound(parts.snow, f, lean, 0.995, 0, 0.074, 0.075, 0.078, frost, 6);
+  mound(parts.snow, f, 0, crossSection(latAt(p, side, railFrom), p) - sink - 0.02, 0, 0.3, 0.14 + hash(s, 1, 4) * 0.12, 0.5 + hash(s, 2, 1) * 0.3, frost, 8);
+  reflector(parts, frame(p, latAt(p, side, railFrom) - side * 0.01, sink + 0.82, p.psi + side * 0.18), side, 0.045);
+  const steps = Math.abs(p.k) < 0.012 ? 1 : 2;
+  for (const [i, y] of CABLES.entries()) {
+    m.box(f, iron, -side * 0.066, y, 0, 0.03, 0.05, 0.09);
+    for (let j = 0; j < steps; j++) {
+      const a = at(road.at(s + (4 * j) / steps), 0), b = at(road.at(s + (4 * (j + 1)) / steps), 0), dip = 0.012 * hash(s, i, 12);
+      m.rod(a(0, y - (j ? dip : 0)), b(0, y - (j + 1 < steps ? dip : 0)), 0.0125, 0xb9c0c4, 5);
+    }
+  }
+}
+
 export function rails(parts: Parts, road: Road, from: number, to: number) {
   const { zinc, snow, soft } = parts;
   for (let s = from; s < to; s += 4) {
     const first = road.at(s), mid = road.at(s + 2);
     const p = first.rail ? first : mid, side = p.rail, { railFrom } = p;
     if (!side) continue;
+    if (isCabled(p)) { cables(parts, road, s, side); continue; }
     // 충돌은 가장 가까운 2 m 표본으로 판정해서 시작과 끝은 표본 사이에 있어요.
     const entry = road.at(p.s - 2).rail !== side;
     const begin = entry ? p.s - 1 : p.s;
     const end = mid.rail !== side ? s + 1 : road.at(s + 4).rail !== side ? s + 3 : s + 4;
     if (entry) terminal(parts, road.at(begin), side, 1, railFrom);
-    if (end < s + 4) terminal(parts, road.at(end), side, -1, railFrom);
+    if (end < s + 4 || isCabled(road.at(s + 4))) terminal(parts, road.at(end), side, -1, railFrom);
+    if (!entry && isCabled(road.at(s - 2))) terminal(parts, road.at(begin), side, 1, railFrom);
     post(parts, p, side);
     // 다시 단 새 판과 녹물이 밴 판이 섞여 있어요.
     const wear = hash(s, 4, 8), tint = wear < 0.12 ? 0.5 : wear > 0.9 ? 1.3 : 0.68 + 0.4 * wear, shift = hash(s, 5, 4) * 0.03;

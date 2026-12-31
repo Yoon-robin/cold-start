@@ -196,7 +196,8 @@ const shade = /* glsl */ `
   vec3 radio = (p - vec3(.025,.715,-.436)) * vec3(9.,21.,18.);
   float keys = 1. / (1. + dot(clock,clock)) + 1. / (1. + dot(radio,radio));
   lit += mint * keys * (dye * .26 + finish * (.005 + .017 * abs(n.y)));
-  lit += shine(p, n, ray, dye, directionalLights[0].color * .84, directionalLights[0].direction * toCar, gloss);
+  // 달은 높아서 지붕에 가려요. 앞유리로 비스듬히 드는 만큼만 남겨요.
+  lit += shine(p, n, ray, dye, min(directionalLights[0].color * .84, vec3(.42, .5, .62)), directionalLights[0].direction * toCar, gloss);
   for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
     vec3 d = (pointLights[i].position + vViewPosition) * toCar;
     float r2 = dot(d,d);

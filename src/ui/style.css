@@ -61,6 +61,7 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 .route { flex: none; background: #f4bd17; color: #12326b; border-radius: 4px; box-shadow: inset 0 0 0 2px #f4bd17, inset 0 0 0 4px #12326b; padding: .5625rem .8125rem .5rem; text-align: center; line-height: 1; }
 .route small { display: block; font-weight: 700; font-size: .6875rem; margin-bottom: .25rem; }
 .route b { font-size: 1.1875rem; font-weight: 400; }
+#sky { flex: none; font-weight: 700; font-size: .875rem; text-shadow: 0 1px 6px #070d17; }
 #map { flex: 1; max-width: 22rem; min-width: 0; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 6px #070d17); }
 #map .from, #map .top { fill: var(--lamp); stroke: none; } #map .tunnel { stroke: #070d17; stroke-width: 2; stroke-linecap: butt; }
 .way { width: 100%; display: grid; grid-template-columns: 1fr auto; row-gap: .125rem; align-items: baseline; text-align: left; padding: .6875rem .5rem .625rem 1.375rem; }
@@ -347,7 +348,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
 /* 낮은 화면에서는 길 그림이 차를 가로지르고 "설정"이 화면 밖으로 밀려요. */
 @media (max-height: 46em) and (orientation: portrait) {
   #menu { gap: .5rem; padding-bottom: max(.375rem, env(safe-area-inset-bottom)); }
-  .choose { position: relative; } .road { position: absolute; right: 0; bottom: 100%; margin: 0; } #map { display: none; }
+  .choose { position: relative; } .road { position: absolute; right: 0; bottom: 100%; margin: 0; } :is(#map, #sky) { display: none; }
   .way { padding-block: .1875rem; line-height: 1.2; } #menu .keys { display: none; }
   #week::before { display: none; }
   .under { margin-top: .25rem; }
@@ -400,7 +401,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
 }
 @media (max-height: 35em) and (orientation: landscape) {
   #menu { gap: .375rem; padding-block: max(.75rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-bottom)); } h1, .title { font-size: min(21vh, 5.25rem); } #menu:has(#week:not([hidden])) h1 { font-size: min(18vh, 4.5rem); }
-  .choose { position: relative; width: min(31rem, 100%); } .road { position: absolute; right: 0; bottom: .5rem; margin: 0; } #map { display: none; }
+  .choose { position: relative; width: min(31rem, 100%); } .road { position: absolute; right: 0; bottom: .5rem; margin: 0; } :is(#map, #sky) { display: none; }
   .way { padding-block: .4375rem; } .way .to { font-size: 1.5rem; } .way .km { font-size: 1.25rem; } .keys { display: none; }
   #week { margin: 0; grid-template-columns: auto repeat(7, 1fr); align-items: center; }
   #week::before { grid-column: auto; margin-right: 1rem; }

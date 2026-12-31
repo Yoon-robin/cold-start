@@ -68,7 +68,7 @@ function find(road: Road, forest: Forest, n: number): Deer | null {
 /** 나무와 가파른 비탈을 비켜 숲으로 들어가는 방향 */
 function findWay(road: Road, forest: Forest, s: number, side: Side): number | null {
   const p = road.at(s);
-  for (let at = -10; at <= 20; at += 5) { const q = road.at(s + at); if (q.tunnel || q.rail === -side) return null; }
+  for (let at = -10; at <= 20; at += 5) { const q = road.at(s + at); if (q.tunnel || q.rail === -side || (q.ease && (q.land.kind === 'village' || q.land.side === -side && q.land.kind === 'lake'))) return null; }
   const x = p.x + Math.cos(p.psi) * DEER.lat * side, z = p.z + Math.sin(p.psi) * DEER.lat * side;
   for (const turn of TURNS) {
     const psi = p.psi - side * (Math.PI / 2 - turn), dx = Math.sin(psi), dz = -Math.cos(psi);

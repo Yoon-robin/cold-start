@@ -8,9 +8,12 @@ import { rails } from './rail.ts';
 import { board as backing, convexMirror, cornerSign, gantry, streetLight } from './signs.ts';
 import { CAR } from '../sim/car.ts';
 import { SPRINT, type Mode } from '../sim/drive.ts';
+import { housesOf, type Land } from '../sim/land.ts';
 import { hash } from '../sim/random.ts';
 import { GATE, LAMP_GAP, lampSide, START, TUNNEL_LAMP_GAP, type Road, type Sample } from '../sim/road.ts';
 import { layRoad, LENGTH } from './roadbed.ts';
+import { pasture } from './pasture.ts';
+import { house, NEON, softLight, windows } from './village.ts';
 import type { Ruts } from './ruts.ts';
 import { createSlope, createSurface } from './snow.ts';
 import { SHINE } from './snowfall.ts';
@@ -27,6 +30,12 @@ const HOT = 5;
 /** 91은 출발선에서 앞의 첫 등이 나트륨, 그다음이 LED가 되는 씨앗이에요. */
 const bulbAt = (p: Sample): keyof typeof STREET => (hash(Math.round(p.s / LAMP_GAP), 0, 91) < 0.36 ? 'led' : 'sodium');
 type Surface = 'road' | 'bank' | keyof Parts;
+/** 땅마다 붙이는 이름 */
+const PLACES = {
+  village: ['상촌리', '대곡리', '신기리', '하평리', '송정리'],
+  field: ['고원목장', '큰골목장', '솔밭목장', '삼정목장'],
+  lake: ['상촌저수지', '대곡저수지', '송정저수지', '용담호'],
+} as const;
 
 function place(p: Sample, lat: number, y: number): THREE.Vector3 {
   return new THREE.Vector3(p.x + Math.cos(p.psi) * lat, p.y + y, p.z + Math.sin(p.psi) * lat);
@@ -148,6 +157,9 @@ export class Roadside {
       led: new THREE.MeshBasicMaterial({ ...shared, color: new THREE.Color(8, 10.5, 13) }),
       sign: yieldTo(retro({ map: sheeting(), vertexColors: true }, 2.6, this.uCar, 0.14), this.uCar),
       glass: yieldTo(mirrorGlass(), this.uCar),
+      pane: new THREE.MeshBasicMaterial({ ...shared, map: windows(), color: new THREE.Color(1.5, 1.5, 1.5) }),
+      neon: new THREE.MeshBasicMaterial({ ...shared, color: NEON }),
+      shine: new THREE.MeshBasicMaterial({ ...shared, map: softLight(), ...SHINE, transparent: true, depthWrite: false }),
     };
     const glow = { map: paintGlow(true), ...SHINE, depthWrite: false, fog: true };
     this.glows = {
@@ -242,6 +254,11 @@ export class Roadside {
 
     rails(parts, road, from, to);
     verge(parts, road, from, to);
+    pasture(parts, road, from, to);
+    for (const land of new Set([road.at(from).land, road.at(to).land])) {
+      for (const home of housesOf(road, land)) if (home.s >= from && home.s < to) house(parts, road, home);
+      this.addPlace(group, parts, land, from, to);
+    }
     for (let s = Math.ceil(from / LAMP_GAP) * LAMP_GAP; s < to; s += LAMP_GAP) {
       const p = road.at(s);
       if (!p.isLit || p.tunnel) continue;
@@ -310,29 +327,44 @@ export class Roadside {
     }
   }
 
+  /** 땅이 바뀌는 곳에 선 이름표. 마을은 초록, 목장과 저수지는 관광지처럼 밤색이에요. */
+  private addPlace(group: THREE.Group, parts: Parts, land: Land, from: number, to: number): void {
+    const { road } = this, s = land.from + 26, p = road.at(s);
+    if (land.kind === 'forest' || s < from || s >= to || p.ease < 0.2 || p.tunnel) return;
+    const names = PLACES[land.kind], name = names[Math.floor(hash(land.from, 77, road.seed) * names.length)];
+    this.addBoard(group, parts, p, 1.9, land.kind === 'village' ? '#00623f' : '#5b3417', (g) => { g.textAlign = 'center'; g.font = font(104); g.fillText(name, 243, 136, 420); });
+  }
+
   /** 1 km마다 서 있는 초록 거리 표지 */
   private addMilestone(group: THREE.Group, parts: Parts, km: number): void {
-    const p = this.road.at(km * 1000);
-    const isInside = p.tunnel > 0;
+    this.addBoard(group, parts, this.road.at(km * 1000), 1.5, '#00623f', (g) => {
+      g.textAlign = 'center';
+      g.font = font(128); g.fillText(`${km}`, 150, 136, 190);
+      g.font = font(68); g.fillText('km', 296, 156);
+    });
+  }
+
+  /** 길가 기둥에 단 높이 1 m, 너비 wide(m)의 반사 표지. 그림은 1 m에 256점이에요. */
+  private addBoard(group: THREE.Group, parts: Parts, p: Sample, wide: number, color: string, write: (g: CanvasRenderingContext2D) => void): void {
+    const isInside = p.tunnel > 0, width = Math.round(wide * 256);
     const lat = (p.rail || 1) * (isInside ? 4.59 : 5.7);
     const stand = new THREE.Group();
     stand.position.set(p.x + Math.cos(p.psi) * lat, p.y, p.z + Math.sin(p.psi) * lat);
     stand.rotation.y = -p.psi - Math.sign(lat) * (isInside ? 1.2 : 0.15);
-    const board = paint(384, 256, (g) => {
-      g.fillStyle = '#00623f'; g.fillRect(0, 0, 384, 256);
+    const board = paint(width, 256, (g) => {
+      g.fillStyle = color; g.fillRect(0, 0, width, 256);
       g.strokeStyle = '#f4f7f5'; g.lineWidth = 9;
-      g.beginPath(); g.roundRect(12, 12, 360, 232, 26); g.stroke();
-      g.fillStyle = '#f4f7f5'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = font(128); g.fillText(`${km}`, 150, 136, 190);
-      g.font = font(68); g.fillText('km', 296, 156);
+      g.beginPath(); g.roundRect(12, 12, width - 24, 232, 26); g.stroke();
+      g.fillStyle = '#f4f7f5'; g.textBaseline = 'middle';
+      write(g);
       patina(g);
     });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1), yieldTo(retro({ map: board }, 1.7, this.uCar), this.uCar));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(wide, 1), yieldTo(retro({ map: board }, 1.7, this.uCar), this.uCar));
     sign.userData.owned = true;
     sign.position.set(0, 2.3, 0.003);
     stand.add(sign);
     const f = frame(p, lat, 2.3, -stand.rotation.y);
-    backing(parts, f, 1.5, 1, true);
+    backing(parts, f, wide, 1, true);
     if (!isInside) parts.soft.rod(f(0, -4, -0.14), f(0, 0.38, -0.14), 0.052, 0x949999, 8);
     group.add(stand);
   }

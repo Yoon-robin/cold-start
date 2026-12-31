@@ -26,8 +26,12 @@ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replac
     #endif
 `);
 
+/** 눈이 그친 맑은 공기에서는 등이 훨씬 덜 번져요. 눈 오는 밤이 1이에요. LAMP_HAZE의 airGlow와 같은 식이에요. */
+export const airGlow = (fog: number): number => Math.min(1, fog * 69);
+
 /** 가로등 빛이 눈안개에 번지는 모습: 눈에서 far(m)까지 가는 동안 안개가 되비추는 빛(점광원의 산란 적분). at은 눈에서 본 등의 자리, up은 위쪽이에요. 갓이 없는 등은 up을 0으로 둬요. 안개의 짙기는 따로 곱해요. */
 export const LAMP_HAZE = /* glsl */ `
+  float airGlow(float fog) { return min(1., fog * 69.); }
   vec3 lampHaze(vec3 at, vec3 ray, float far, vec3 lamp, vec3 up) {
     float along = dot(at, ray), aside = max(dot(at, at) - along * along, 0.), off = sqrt(aside + .6);
     float seen = (atan((far - along) / off) + atan(along / off)) / off;
@@ -51,7 +55,7 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
     vec3 hazeRay = -vViewPosition / hazeFar;
     for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
       if (pointLights[i].distance < ${LAMP_REACH.toFixed(1)}) continue;
-      gl_FragColor.rgb += lampHaze(pointLights[i].position, hazeRay, hazeFar, pointLights[i].color, pointLights[i].distance < ${(LAMP_REACH + 1).toFixed(1)} ? viewMatrix[1].xyz : vec3(0.)) * fogDensity * (pointLights[i].distance > ${(TUNNEL_REACH - 0.5).toFixed(1)} ? .3 : 1.);
+      gl_FragColor.rgb += lampHaze(pointLights[i].position, hazeRay, hazeFar, pointLights[i].color, pointLights[i].distance < ${(LAMP_REACH + 1).toFixed(1)} ? viewMatrix[1].xyz : vec3(0.)) * fogDensity * (pointLights[i].distance > ${(TUNNEL_REACH - 0.5).toFixed(1)} ? .3 : airGlow(fogDensity));
     }
   #endif
   #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_SPOT_LIGHTS > 0 && !defined( INDOORS )

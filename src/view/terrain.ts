@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { noise2, smoothstep } from '../sim/random.ts';
 import { COVER, COVER_HALF, coverHeight, type Road } from '../sim/road.ts';
-import { createSlope } from './snow.ts';
+import type { Shore } from './shore.ts';
+import { createIce, createSlope } from './snow.ts';
 
 const SIZE = 48, CELLS = 20;
 
@@ -25,14 +26,18 @@ export class Terrain {
   /** 터널의 문마다 하나씩, 문의 자리(길을 따라 잰 m)로 찾아요. */
   private readonly covers = new Map<number, THREE.Mesh>();
   private readonly material: THREE.MeshStandardMaterial;
+  private readonly ice: THREE.MeshStandardMaterial;
+  /** 호수가 걸친 타일에만 얹는 얼음 */
+  private readonly sheets = new Map<string, THREE.Mesh>();
   private road!: Road;
   /** 출발선. 다시 달리면 늘 여기로 돌아와서 둘레의 타일을 버리지 않아요. */
   private home!: { x: number; z: number };
   private readonly radius: number;
 
-  constructor(radius: number) {
+  constructor(radius: number, lights: Shore['lights']) {
     this.radius = radius;
     this.material = createSlope();
+    this.ice = createIce(lights);
     this.group.matrixAutoUpdate = false;
   }
 
@@ -40,8 +45,9 @@ export class Terrain {
   reset(road: Road): void {
     this.road = road;
     this.home = road.at(0);
-    for (const mesh of [...this.tiles.values(), ...this.covers.values()]) mesh.geometry.dispose();
+    for (const mesh of [...this.tiles.values(), ...this.covers.values(), ...this.sheets.values()]) mesh.geometry.dispose();
     this.tiles.clear();
+    this.sheets.clear();
     this.covers.clear();
     this.group.clear();
   }
@@ -60,8 +66,11 @@ export class Terrain {
     for (const [key, mesh] of this.tiles) {
       const [i, j] = key.split(',').map(Number);
       const isNear = (to: { x: number; z: number }) => Math.hypot((i + 0.5) * SIZE - to.x, (j + 0.5) * SIZE - to.z) < this.radius + SIZE * 2;
+      const sheet = this.sheets.get(key);
       mesh.visible = isNear({ x, z });
+      if (sheet) sheet.visible = mesh.visible;
       if (mesh.visible || isNear(this.home)) continue;
+      if (sheet) { sheet.geometry.dispose(); this.group.remove(sheet); this.sheets.delete(key); }
       mesh.geometry.dispose();
       this.group.remove(mesh);
       this.tiles.delete(key);
@@ -141,5 +150,26 @@ export class Terrain {
     mesh.matrixAutoUpdate = false;
     this.tiles.set(`${ix},${iz}`, mesh);
     this.group.add(mesh);
+    this.addSheet(`${ix},${iz}`, ix, iz, (i, j) => spots[(j + 1) * row + i + 1]);
+  }
+
+  /** 땅이 얼음보다 낮은 칸을 얼음으로 덮어요. 물가의 모양은 땅과 만나는 데서 저절로 나와요. */
+  private addSheet(key: string, ix: number, iz: number, spot: (i: number, j: number) => { y: number; ice: number }): void {
+    const at: number[] = [], step = SIZE / CELLS;
+    for (let i = 0; i < CELLS; i++) for (let j = 0; j < CELLS; j++) {
+      const corners = [spot(i, j), spot(i + 1, j), spot(i, j + 1), spot(i + 1, j + 1)], y = Math.max(...corners.map(({ ice }) => ice));
+      if (!corners.some((c) => c.y < y)) continue;
+      const x = ix * SIZE + i * step, z = iz * SIZE + j * step, far = x + step, low = z + step;
+      at.push(x, y, z, x, y, low, far, y, z, far, y, z, x, y, low, far, y, low);
+    }
+    if (!at.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(at.map((_, i) => Number(i % 3 === 1)), 3));
+    const sheet = new THREE.Mesh(g, this.ice);
+    sheet.receiveShadow = true;
+    sheet.matrixAutoUpdate = false;
+    this.sheets.set(key, sheet);
+    this.group.add(sheet);
   }
 }

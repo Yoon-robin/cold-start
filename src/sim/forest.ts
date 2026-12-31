@@ -1,5 +1,6 @@
 import { clamp, createRng, hash } from './random.ts';
-import { coverHeight, type Road } from './road.ts';
+import { HOUSE_CLEAR, housesOf, thin } from './land.ts';
+import { coverHeight, type Road, type Sample } from './road.ts';
 
 export const CELL = 32;
 type Species = 'fir' | 'birch' | 'shrub';
@@ -46,17 +47,19 @@ export class Forest {
       const x = x0 + (((i % side) + rng()) / side) * CELL;
       const z = z0 + ((Math.floor(i / side) + rng()) / side) * CELL;
       const roll = rng(), size = rng(), turn = rng() * Math.PI * 2, lean = (rng() - 0.5) * 0.09;
-      let d2 = Infinity, birch = 0, tunnel = 0, s = 0, lat = 0;
+      let d2 = Infinity, tunnel = 0, s = 0, lat = 0, by: Sample | undefined;
       for (const p of near) {
         const d = (p.x - x) ** 2 + (p.z - z) ** 2;
-        if (d < d2) { d2 = d; birch = p.birch; tunnel = p.tunnel; s = p.s; lat = (x - p.x) * Math.cos(p.psi) + (z - p.z) * Math.sin(p.psi); }
+        if (d < d2) { d2 = d; by = p; tunnel = p.tunnel; s = p.s; lat = (x - p.x) * Math.cos(p.psi) + (z - p.z) * Math.sin(p.psi); }
       }
       const d = Math.sqrt(d2);
       // 터널 위를 덮은 산에도 숲이 이어져요. 문 바로 위는 비워요.
       const cover = tunnel ? coverHeight(road, s, d) : -Infinity, isAbove = d < 14 && cover > -Infinity;
       if (isAbove ? cover < road.at(s).y + 11 : d < 7.6 || (tunnel && d < 14) || road.inYard(s, lat) > 0.3) continue;
-      const y = Math.max(road.hill(x, z), cover) - 0.15;
-      const species: Species = d < 11 && roll > 0.72 ? 'shrub' : roll < birch * 0.85 ? 'birch' : 'fir';
+      const land = road.survey(x, z);
+      if (by && isBare(road, by, lat, x, z, land)) continue;
+      const y = Math.max(land.y, cover) - 0.15;
+      const species: Species = d < 11 && roll > 0.72 ? 'shrub' : roll < (by?.birch ?? 0) * 0.85 ? 'birch' : 'fir';
       const scale = species === 'fir' ? 0.55 + size * 0.75 : species === 'birch' ? 0.75 + size * 0.5 : 0.7 + size * 0.7;
       // 부딪힘은 위에서 본 자리로만 따져서, 위의 나무가 터널 안의 차를 막지 않게 해요.
       const radius = isAbove ? 0 : species === 'fir' ? 0.24 * scale : species === 'birch' ? 0.15 * scale : 0;
@@ -64,4 +67,15 @@ export class Forest {
     }
     return trees;
   }
+}
+
+/** 땅마다 나무를 솎는 정도. 호수는 물가 쪽 비탈만 비워서 길에서 얼음이 보여요. */
+const THINNED = { forest: 0, field: 0.97, lake: 0.93, village: 0.62 };
+
+/** 나무가 없는 자리: 얼음 위, 집 둘레, 솎아 낸 땅 */
+function isBare(road: Road, { land, ease, across }: Sample, lat: number, x: number, z: number, ground: { y: number; ice: number }): boolean {
+  if (ground.y < ground.ice + 0.6) return true;
+  if (land.kind === 'lake' && (Math.sign(lat) !== land.side || Math.abs(lat) > across)) return false;
+  if (thin(x, z, road.seed) < ease * THINNED[land.kind]) return true;
+  return housesOf(road, land).some((house) => Math.hypot(house.x - x, house.z - z) < HOUSE_CLEAR);
 }

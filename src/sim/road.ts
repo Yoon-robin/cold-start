@@ -1,3 +1,4 @@
+import { acrossOf, buildLand, easeOf, landIndex, ridgeOf, slopeAt, type Land, type LandKind } from './land.ts';
 import { clamp, createRng, lerp, noise1, noise2, smoothstep, type Rng } from './random.ts';
 
 // 좌표: y가 위, 길은 -z 쪽으로 나아가요. psi는 위에서 볼 때 시계 방향(오른쪽 굽음)이 +예요.
@@ -43,16 +44,30 @@ export interface Sample {
   railFrom: number;
   /** 자작나무 비율 0..1 */
   birch: number;
+  /** 둘레의 땅과, 그 땅다운 정도 0..1. 0이면 숲이 있는 산비탈이에요. */
+  land: Land;
+  ease: number;
+  /** 호수에서만: 끝의 둔덕이 솟는 정도 0..1, 길 가장자리에서 건너편 물가까지의 거리(m) */
+  ridge: number;
+  across: number;
 }
 
 export interface Spot { s: number; lat: number; index: number }
 
 export const GRADE_RADIUS: Record<Grade, number> = { 0: 14, 1: 21, 2: 31, 3: 46, 4: 68, 5: 100, 6: 155 };
 
-const lateralRise = (lat: number, slope: number) => {
-  const out = Math.max(0, Math.abs(lat) - 5);
-  const signed = Math.sign(lat) * slope;
-  return signed * 34 * Math.tanh(out / 34) * (signed > 0 ? 1.25 : 1);
+/** 땅마다 평평한 정도와, 그 땅이 평평해지기까지 비탈이 이어지는 거리(m). 길 바로 옆의 비탈은 어디서나 같아서, 미끄러진 차를 똑같이 돌려보내요. */
+const LEVEL = { forest: 0, field: 1, lake: 0, village: 0.9 }, TERRACE = 3.4;
+
+/** 길 가운데에서 lat만큼 떨어진 땅이 길보다 높은 정도(m) */
+const lateralRise = (lat: number, { y, slope, land, ease, across }: Sample) => {
+  const out = Math.max(0, Math.abs(lat) - 5), signed = Math.sign(lat) * slope;
+  const run = lerp(34 * Math.tanh(out / 34), TERRACE * Math.tanh(out / TERRACE) + 4 * Math.tanh(out / 34), ease * LEVEL[land.kind]);
+  const rise = signed * run * (signed > 0 ? 1.25 : 1);
+  if (land.kind !== 'lake' || Math.sign(lat) !== land.side) return rise;
+  // 호수 쪽은 얼음 밑까지 내려갔다가 건너편 산으로 올라가요. 얼음은 화면에서 따로 덮어요(terrain.ts).
+  const over = Math.max(0, out - across), bed = -1.4 + 4 * smoothstep(-5, 9, out - across) + 34 * Math.tanh(over / 75);
+  return lerp(rise, land.level + bed - y, ease * smoothstep(4, 22, out));
 };
 
 /** 길 가운데에서 lat만큼 떨어진 곳의 단면 높이(눈둑 포함) */
@@ -109,7 +124,10 @@ export class Road {
   private lastSide: Side = 1;
   private untilTunnel: number;
   private tunnelFrom = Infinity;
-  private tunnelTo = -Infinity;
+  private tunnelTo = -1000;
+  private land: Land | null = null;
+  private past: LandKind[] = [];
+  private landIndex = NaN;
   private found: Yard | null | undefined;
 
   constructor(seed: number) {
@@ -135,7 +153,7 @@ export class Road {
       s, x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t), psi: lerp(a.psi, b.psi, t),
       k: lerp(a.k, b.k, t), bank: lerp(a.bank, b.bank, t), slope: lerp(a.slope, b.slope, t),
       ice: lerp(a.ice, b.ice, t), tunnel: lerp(a.tunnel, b.tunnel, t),
-      isLit: a.isLit, rail: a.rail, railFrom: a.railFrom, birch: a.birch,
+      isLit: a.isLit, rail: a.rail, railFrom: a.railFrom, birch: a.birch, land: a.land, ease: lerp(a.ease, b.ease, t), ridge: lerp(a.ridge, b.ridge, t), across: lerp(a.across, b.across, t),
     };
   }
 
@@ -200,14 +218,14 @@ export class Road {
     return lo;
   }
 
-  /** 길 바깥 산비탈의 높이. 가까운 표본들이 저마다 예측한 높이를 거리로 섞어요. */
-  hill(x: number, z: number): number { return this.survey(x, z).y; }
+  /** 길 바깥 산비탈이나 호수 얼음의 높이. 가까운 표본들이 저마다 예측한 높이를 거리로 섞어요. */
+  hill(x: number, z: number): number { const { y, ice } = this.survey(x, z); return Math.max(y, ice); }
 
-  /** 산비탈 높이, 길까지의 거리, 가장 가까운 길이 터널인 정도, 정상의 평평한 마당인 정도 */
-  survey(x: number, z: number): { y: number; gap: number; tunnel: number; yard: number } {
+  /** 산비탈 높이, 길까지의 거리, 가장 가까운 길이 터널인 정도, 정상의 평평한 마당인 정도, 호수의 얼음 높이(호수가 아니면 -Infinity) */
+  survey(x: number, z: number): { y: number; gap: number; tunnel: number; yard: number; ice: number } {
     const reach = 36;
     const list = this.samples;
-    let sum = 0, total = 0, nearest = Infinity, tunnel = 0, by = 0, lean = 0;
+    let sum = 0, total = 0, nearest = Infinity, tunnel = 0, by = 0, lean = 0, shore = 0, wet = 0, level = 0;
     for (let i = this.firstBelow(z + reach); i < list.length && list[i].z > z - reach; i += 2) {
       const p = list[i];
       const dx = x - p.x, dz = z - p.z;
@@ -216,16 +234,22 @@ export class Road {
       const edge = 1 - (dz / reach) ** 2, near = d2 + 1;
       const w = (edge * edge) / (near * near * near);
       const mound = p.tunnel > 0 ? p.tunnel * 13 * smoothstep(8.5, 12.5, Math.abs(lat)) : 0;
-      sum += w * (p.y + lateralRise(lat, p.slope) + mound);
+      sum += w * (p.y + lateralRise(lat, p) + mound);
       total += w;
+      if (p.ridge && Math.sign(lat) === p.land.side) { shore += w * p.ridge; wet += w * p.ease; level = p.land.level; }
       if (d2 < nearest) { nearest = d2; tunnel = p.tunnel; by = i; lean = lat; }
     }
-    if (total === 0) return { y: list[z > list[0].z ? 0 : list.length - 1].y, gap: Infinity, tunnel: 0, yard: 0 };
+    if (total === 0) return { y: list[z > list[0].z ? 0 : list.length - 1].y, gap: Infinity, tunnel: 0, yard: 0, ice: -Infinity };
     const gap = Math.sqrt(nearest);
     const rough = clamp((gap - 5) / 12, 0, 1);
-    const y = sum / total + rough * (noise2(x / 13, z / 13, this.seed) * 1.5 + noise2(x / 4, z / 4, this.seed + 1) * 0.35);
-    const near = list[by], along = near.s + (x - near.x) * this.sin[by] - (z - near.z) * this.cos[by], flat = this.inYard(along, lean);
-    return { y: flat ? lerp(y, this.at(along).y - 0.08, flat) : y, gap, tunnel, yard: flat };
+    const near = list[by], { land, ease } = near, open = land.kind === 'field' ? ease : 0;
+    // 고원은 잔 굴곡 대신 크고 완만하게 굽이쳐요.
+    let y = sum / total + rough * (noise2(x / 13, z / 13, this.seed) * 1.5 * (1 - 0.7 * open) + noise2(x / 4, z / 4, this.seed + 1) * 0.35)
+      + open * smoothstep(10, 40, gap) * noise2(x / 47, z / 47, this.seed + 2) * 4;
+    // 호수의 양 끝은 둔덕으로 막혀요. 표본을 섞은 높이로는 낮은 데가 남아서 얼음이 칼로 자른 듯 끊겨요.
+    if (shore) y = lerp(y, Math.max(y, level + 1.3), smoothstep(0.1, 0.5, shore / total) * (1 - smoothstep(0.05, 0.6, wet / total)) * smoothstep(7, 15, gap));
+    const along = near.s + (x - near.x) * this.sin[by] - (z - near.z) * this.cos[by], flat = this.inYard(along, lean);
+    return { y: flat ? lerp(y, this.at(along).y - 0.08, flat) : y, gap, tunnel, yard: flat, ice: shore / total > 0.5 ? level : -Infinity };
   }
 
   /** 차가 밟는 높이. 화면의 길 메시도 같은 함수를 써요. */
@@ -306,21 +330,42 @@ export class Road {
     }
   }
 
+  /** s에서 길이 오르는 정도 */
+  private gradeAt(s: number): number {
+    return (0.02 + 0.05 * noise1(s / 150, this.seed + 2) + 0.028 * noise1(s / 38, this.seed + 3)) * smoothstep(20, 120, s);
+  }
+
+  /** 지금 만드는 자리 from에서 아직 안 만든 자리 to까지 올라갔을 때의 높이 */
+  private climb(from: number, to: number): number {
+    let y = this.y;
+    for (let s = from; s < to; s += STEP) y += this.gradeAt(s) * STEP;
+    return y;
+  }
+
   private emit(curvature: (d: number) => number, length: number): void {
     const count = Math.max(1, Math.round(length / STEP));
     for (let i = 0; i < count; i++) {
       const s = START + this.samples.length * STEP;
       const k = curvature(i * STEP);
       const { seed } = this;
-      const grade = 0.02 + 0.05 * noise1(s / 150, seed + 2) + 0.028 * noise1(s / 38, seed + 3);
-      const slope = clamp(noise1(s / 210, seed + 4) * 1.5, -0.75, 0.75);
+      const slope = slopeAt(seed, s), n = landIndex(s);
+      if (n !== this.landIndex) {
+        if (n % 4 === 0) this.past = [];
+        this.landIndex = n;
+        this.land = buildLand(seed, n, { heightAt: (at) => this.climb(s, at), open: [this.tunnelTo + 60, this.untilTunnel - 50], past: this.past });
+        this.past.push(this.land.kind);
+      }
+      const land = this.land!;
+      // 터널은 산을 뚫으니 그 앞뒤는 늘 산비탈이에요.
+      const ease = easeOf(land, s) * smoothstep(this.untilTunnel, this.untilTunnel - 50, s) * smoothstep(this.tunnelTo + 10, this.tunnelTo + 60, s);
       const tunnel = s >= this.tunnelFrom && s <= this.tunnelTo ? 1 : 0;
       // 가로등은 거의 이어지고, 이따금 200 m쯤 끊겨서 전조등만 남아요.
       const isLit = !tunnel && s > -60 && (s < 90 || noise1(s / 90, seed + 5) > -0.3);
       const last = this.samples.at(-1);
       const rail = tunnel || Math.abs(slope) < 0.22 ? 0 : slope > 0 ? -1 : 1;
       this.samples.push({
-        s, k, slope, tunnel, isLit, ice: 0,
+        s, k, tunnel, isLit, ice: 0, land, ease, ridge: ridgeOf(land, s), across: land.kind === 'lake' ? acrossOf(seed, s) : 0,
+        slope,
         x: this.x, y: this.y, z: this.z, psi: this.psi,
         bank: clamp(k * 1.4, -0.055, 0.055) * (1 - tunnel),
         rail,
@@ -333,7 +378,7 @@ export class Road {
       const mid = this.psi + (k * STEP) / 2;
       this.x += Math.sin(mid) * STEP;
       this.z -= Math.cos(mid) * STEP;
-      this.y += grade * STEP * smoothstep(20, 120, s);
+      this.y += this.gradeAt(s) * STEP;
       this.psi += k * STEP;
     }
   }

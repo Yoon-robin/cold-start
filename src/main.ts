@@ -23,6 +23,7 @@ import type { Room } from './view/shots.ts';
 import type { Crew } from './view/friends.ts';
 import { SHUT } from './view/stand.ts';
 import { nextFrame } from './view/frame.ts';
+import { weatherOf } from './view/weather.ts';
 import { World } from './view/world.ts';
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -95,6 +96,7 @@ function paintMenu(): void {
   const goal = nextGoal(), rival = chooseTarget(best, goals, friend);
   const next = rival?.name === '친구' ? `친구 기록 ${formatTime(rival.time)}` : '';
   get('code').textContent = String(code);
+  get('sky').textContent = weatherOf(code).name;
   get('map').innerHTML = drawMap(course.road);
   get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint.at(-1)!)}, ${next || (goal ? `다음 목표 ${formatGoal(goal)}` : '목표 모두 달성')}` : next || `목표 ${formatGoal(goals[0])}`;
   get('pips').hidden = !best.sprint;

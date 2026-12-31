@@ -1,4 +1,5 @@
 import { CELL, type Forest } from './forest.ts';
+import { housesOf } from './land.ts';
 import { LAMP_GAP, lampSide, STEP, type Road, type Side } from './road.ts';
 
 /** 길가에서 만나는 불 켜진 자리. 정류장과 제설차가 번갈아 나와요. */
@@ -65,6 +66,7 @@ function isOpen(road: Road, forest: Forest, s: number, side: Side, half: number)
     }
   }
   const p = road.at(s), c = Math.cos(p.psi), d = Math.sin(p.psi), lat = side * (STOP.near + STOP.far) / 2, x = p.x + c * lat, z = p.z + d * lat;
+  if (housesOf(road, p.land).some((house) => Math.hypot(house.x - x, house.z - z) < 13)) return false;
   const ix = Math.floor(x / CELL), iz = Math.floor(z / CELL);
   for (let i = ix - 1; i <= ix + 1; i++) for (let j = iz - 1; j <= iz + 1; j++) for (const tree of forest.cell(i, j)) {
     const dx = tree.x - x, dz = tree.z - z;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TUNNEL_LAMP_GAP } from '../sim/road.ts';
 import { LAMP_WEAR } from './roadPaint.ts';
+import { FAR_LIGHTS, type Shore } from './shore.ts';
 import { RUT_REACH, RUT_ROWS, type Ruts } from './ruts.ts';
 import { bakeClumps, bakeRock, bakeRoad, bakeSnow, ROAD_SPAN } from './textures.ts';
 
@@ -159,6 +160,36 @@ export function createSlope(): THREE.MeshStandardMaterial {
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(.76+.18*snowy,.31,glaze);`)
       .replace('#include <normal_fragment_maps>', `
         normal = glow(perturbNormalArb(-vViewPosition, normalize(normal+facet), slopeOf(relief), 1.), snowy, vViewPosition);`);
+  });
+}
+
+/** 언 호수. 바람이 쓸고 간 검은 얼음 사이에 눈이 얇게 깔렸고, 얼음에는 건너편 불빛이 길게 비쳐요. */
+export function createIce(lights: Shore['lights']): THREE.MeshStandardMaterial {
+  return addSnow(new THREE.MeshPhysicalMaterial({ ...ROUGH, roughness: 0.9, specularIntensity: 0.22 }), (shader) => {
+    Object.assign(shader.uniforms, lights);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform vec3 uFar[${FAR_LIGHTS}], uFarTint[${FAR_LIGHTS}];`)
+      .replace('#include <map_fragment>', `
+        vec2 q = vGround.xz;
+        vec4 wide = texture2D(uCrust, q * .0071), strip = texture2D(uCrust, mat2(.94, .34, -.34, .94) * q * vec2(.017, .052)), fine = texture2D(uCrust, q * .21);
+        float snowy = smoothstep(.46, .59, wide.r * .46 + strip.r * .4 + fine.g * .14);
+        // 얼음이 갈라진 금. 멀리서는 화소보다 가늘어서 지워요.
+        vec4 slab = texture2D(uRock, q * .023);
+        float crack = (1. - smoothstep(.0, .5, slab.b)) * (1. - smoothstep(.02, .3, length(fwidth(q))));
+        diffuseColor.rgb = mix(mix(vec3(.016, .024, .032) * (.6 + .9 * fine.r), vec3(.34, .39, .44), crack * .6), vec3(.80, .85, .93) * (.88 + .22 * strip.g), snowy);
+        float relief = snowy * (.05 + .03 * fine.g);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.2, .92, snowy);')
+      .replace('#include <normal_fragment_maps>', 'normal = glow(perturbNormalArb(-vViewPosition, normalize(normal), slopeOf(relief), 1.), snowy, vViewPosition);')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        vec3 ray = normalize(-vViewPosition) * mat3(viewMatrix), up = vec3(ray.x, abs(ray.y), ray.z);
+        float graze = pow(1. - up.y, 4.) * (1. - .82 * snowy);
+        // 매끈한 얼음은 비스듬히 볼수록 지평선의 하늘을 비춰요.
+        totalEmissiveRadiance += fogColor * graze * .85;
+        for (int i = 0; i < ${FAR_LIGHTS}; i++) {
+          vec3 to = uFar[i] - vGround; float gap = length(to.xz);
+          float aside = (up.x * to.z - up.z * to.x) / gap, rise = up.y - to.y / gap;
+          totalEmissiveRadiance += uFarTint[i] * graze * step(0., dot(up.xz, to.xz)) * (exp(-aside * aside * 9000.) * exp(-abs(rise) * 13.) * (2.4 + 2. * fine.r) + .2 * exp(-aside * aside * 500.) * exp(-abs(rise) * 9.));
+        }`);
   });
 }
 

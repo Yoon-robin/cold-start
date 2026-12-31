@@ -163,6 +163,7 @@ export function batches() {
   return {
     fence: new Batch(), metal: new Batch(), soft: new Batch(), snow: new Batch(), zinc: new Batch(),
     sign: new Batch(), lamp: new Batch(), led: new Batch(), concrete: new Batch(), tunnel: new Batch(), glass: new Batch(),
+    pane: new Batch(), neon: new Batch(), shine: new Batch(),
   };
 }
 export type Parts = ReturnType<typeof batches>;
