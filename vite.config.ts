@@ -86,13 +86,64 @@ const dropUnused: Plugin = {
   },
 };
 
+type Node = { type: string; start: number; end: number; key?: Node & { name?: string }; value?: unknown; quasis?: Node[] };
+type Cut = [start: number, end: number, text: string];
+const isNode = (v: unknown): v is Node => typeof (v as Node | null)?.type === 'string';
+function visitNodes(node: unknown, see: (node: Node) => void): void {
+  if (Array.isArray(node)) { for (const each of node) visitNodes(each, see); return; }
+  if (!isNode(node)) return;
+  see(node);
+  for (const each of Object.values(node)) if (typeof each === 'object') visitNodes(each, see);
+}
+const cutOut = (code: string, cuts: Cut[]) => cuts.sort((a, b) => b[0] - a[0]).reduce((text, [start, end, put]) => text.slice(0, start) + put + text.slice(end), code);
+
+/** 장면을 JSON으로 담고 꺼내는 three의 메서드 예순 개(33 KB). 우리는 장면을 저장하지 않아요. */
+const dropJson: Plugin = {
+  name: 'drop-json',
+  apply: 'build',
+  transform(code, id) {
+    if (!/\/three\//.test(id) || !/\b(to|from)JSON\(/.test(code)) return;
+    const cuts: Cut[] = [];
+    visitNodes(this.parse(code), ({ type, start, end, key }) => { if (type === 'MethodDefinition' && /^(to|from)JSON$/.test(key?.name ?? '')) cuts.push([start, end, '']); });
+    return { code: cutOut(code, cuts), map: null };
+  },
+};
+
+/** 셰이더 글에서 뜻 없는 빈칸, 줄바꿈, 줄 끝 주석을 걷어요. #으로 시작하는 줄은 그대로 둬요. */
+const squeeze = (glsl: string) => glsl.split('\n').map((line, i, all) => {
+  if (/^\s*#/.test(line)) return line + '\n';
+  const tight = line.replace(/\s*\/\/.*/, '').replace(/[ \t]*([=*/,;{}<>?:()])[ \t]*/g, '$1');
+  return /[;{}]$/.test(tight) && i < all.length - 1 && !/^\s*(#|$)/.test(all[i + 1]) ? tight : tight + '\n';
+}).join('').slice(0, -1);
+/** three의 글과 그 글을 찾아 바꾸는 우리 글이 어긋나지 않게, 그림 쪽의 글에는 모두 똑같이 해요. 한글이 든 표지 글만 둬요. */
+const squeezeShaders: Plugin = {
+  name: 'squeeze-shaders',
+  apply: 'build',
+  transform(code, id) {
+    if (!/\/src\/view\/|\/three\//.test(id)) return;
+    const cuts: Cut[] = [];
+    const add = (start: number, end: number) => {
+      // three는 줄바꿈과 탭을 글자(\\n, \\t)로 적어요.
+      const text = code.slice(start, end).replaceAll('\\t', '\t');
+      if (/\\(?!n)|[가-힣]/.test(text.replace(/\/\/.*?(\\n|\n|$)/g, ''))) return;
+      const tight = squeeze(text.replaceAll('\\n', '\n'));
+      if (tight !== code.slice(start, end)) cuts.push([start, end, text.includes('\\n') ? tight.replaceAll('\n', '\\n') : tight]);
+    };
+    visitNodes(this.parse(code), (node) => {
+      if (node.type === 'Literal' && typeof node.value === 'string') add(node.start + 1, node.end - 1);
+      if (node.type === 'TemplateElement') add(node.start, node.end);
+    });
+    return { code: cutOut(code, cuts), map: null };
+  },
+};
+
 /** HTML의 들여쓰기도 걷어요. 줄바꿈은 낱말 사이의 빈칸이라 남겨요. */
 const trimPage: Plugin = { name: 'trim-page', apply: 'build', transformIndexHtml: (html) => html.replace(/\n\s+/g, '\n') };
 
 // 빌드 결과는 더블클릭으로도 열리는 HTML 파일 하나예요.
 export default defineConfig({
   base: './',
-  plugins: [dropUnused, trimShaders, trimPage, viteSingleFile()],
+  plugins: [dropUnused, trimShaders, dropJson, squeezeShaders, trimPage, viteSingleFile()],
   server: { port: 5183, strictPort: true },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
 });

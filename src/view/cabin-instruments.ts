@@ -87,7 +87,7 @@ function scales() {
     }
     // 전구는 눈금판 위쪽 두 곳에만 있어서 멀어질수록 눈금이 어두워요. 오른쪽 전구는 더 낡았어요.
     g.globalCompositeOperation = 'multiply';
-    for (const [x, near, end] of [[-92, '#ffffff', '#5d6b60'], [84, '#e8e2cd', '#4c5a50']] as const) {
+    for (const [x, near, end] of [[-92, '#fffdf2', '#46524a'], [84, '#d6cfb4', '#333e37']] as const) {
       const bulb = g.createRadialGradient(x, -46, 8, x, -30, 128);
       bulb.addColorStop(0, near); bulb.addColorStop(1, end);
       g.fillStyle = bulb; g.fillRect(x < 0 ? -200 : 0, -75, 200, 150);

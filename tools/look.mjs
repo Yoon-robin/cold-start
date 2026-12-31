@@ -142,7 +142,9 @@ const jobs = {
       const tap = async (hold) => { await key('keyDown', 'KeyW', 'w'); await sleep(hold); await key('keyUp', 'KeyW', 'w'); };
       const shown = `!document.getElementById('result').hidden`;
       const crash = `rally.drive.outcome = { kind: 'crash', cause: 'rail' }; 1`;
-      await take('메뉴', 900); await press('#openSettings'); await take('설정', 400); await press('#closeSettings');
+      await take('메뉴', 900); await press('#openSettings');
+      // 창이 미끄러져 들어오는 도중에 재면 섬에 걸친 것으로 나와요.
+      await until(`!document.querySelector('dialog[open]').getAnimations({ subtree: true }).some((a) => a.playState === 'running')`); await take('설정', 400); await press('#closeSettings');
       await press('.way'); await key('keyDown', 'KeyW', 'w'); await until('rally.drive.started'); await sleep(1500); await key('keyUp', 'KeyW', 'w'); await take('출발 직후');
       // 구간 차이 판이 떠 있는 동안, 그리고 굽이 기록이 없는 이른 사고. 바쁘면 손 떼는 신호가 늦어 그새 가로등에 박아 결과 창이 뜨니(가속만 9초), 새 판에서 봐요.
       await until(`!document.getElementById('delta').hidden`, { first: `rally.start('sprint'); rally.place(640, 20)` }); await take('구간 차이', 300);

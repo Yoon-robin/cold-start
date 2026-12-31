@@ -11,11 +11,19 @@ const profile = [
 
 const cap = [[-1, -0.45, 0.52], [-0.87, 0.53, 0.98], [0.05, 1, 1], [0.88, 0.62, 0.96], [1, -0.88, 0.52]];
 
+/** 기둥마다 조금씩 다르게 박히고 처져서, 판이 이어지는 기둥에서 꺾여요. 매끄럽게만 휘면 그려 넣은 곡선처럼 보여요. -1..1 */
+function kink(s: number, seed: number): number {
+  const at = s / 4, i = Math.floor(at), one = hash(i, seed, 71) * 2 - 1;
+  return one + (hash(i + 1, seed, 71) * 2 - 1 - one) * (at - i);
+}
+/** 차나 제설차가 들이받아 우그러진 깊이(m) */
+const crush = (s: number) => 0.15 * Math.max(0, noise1(s * 0.73, 577) - 0.5);
+
 /** 난간이 지나는 자리. 첫머리는 바깥으로 벌어져요. 제설차가 밀어 붙인 눈에 해마다 조금씩 휘고 기둥이 처져서, 부딪히는 자리(sim)와 몇 cm 달라요. */
-const latAt = (p: Sample, side: Side, from: number) => side * (railAt(p.s, from).lat + 0.035 * noise1(p.s * 0.21, 61));
+const latAt = (p: Sample, side: Side, from: number) => side * (railAt(p.s, from).lat + 0.035 * noise1(p.s * 0.21, 61) + 0.032 * kink(p.s, 3));
 
 function height(p: Sample, side: Side) {
-  return 0.704 - side * RAIL_LAT * p.bank + 0.016 * noise1(p.s * 0.4, 53) + 0.034 * noise1(p.s * 0.13, 29);
+  return 0.704 - side * RAIL_LAT * p.bank + 0.034 * noise1(p.s * 0.13, 29) + 0.03 * kink(p.s, 5);
 }
 
 function reflector(parts: Parts, f: Frame, side: Side, radius: number, soft = false) {
@@ -94,7 +102,8 @@ export function rails(parts: Parts, road: Road, from: number, to: number) {
     if (entry) terminal(parts, road.at(begin), side, 1, railFrom);
     if (end < s + 4) terminal(parts, road.at(end), side, -1, railFrom);
     post(parts, p, side);
-    const tint = 0.82 + 0.3 * hash(s, 4, 8), shift = hash(s, 5, 4) * 0.012;
+    // 다시 단 새 판과 녹물이 밴 판이 섞여 있어요.
+    const wear = hash(s, 4, 8), tint = wear < 0.12 ? 0.5 : wear > 0.9 ? 1.3 : 0.68 + 0.4 * wear, shift = hash(s, 5, 4) * 0.03;
     const isBent = railAt(begin, railFrom).lean !== 0;
     const count = end - begin, n = profile.length;
     for (let j = 0; j <= count + 1; j++) {
@@ -102,7 +111,7 @@ export function rails(parts: Parts, road: Road, from: number, to: number) {
       if (j === 3 && count === 4 && !isBent && Math.abs(p.k) < 0.018) continue;
       const t = j === 0 ? -0.109 : j - 1;
       const q = road.at(begin + t), f = frame(q, latAt(q, side, railFrom), height(q, side) + shift);
-      const dent = 0.048 * Math.max(0, noise1(q.s * 0.73, 577) - 0.46);
+      const dent = crush(q.s);
       for (let k = 0; k < n; k++) {
         const [x, y] = profile[k], i = zinc.size;
         const overlap = j === 0 ? -0.009 : 0.005 * t / count;
@@ -112,7 +121,7 @@ export function rails(parts: Parts, road: Road, from: number, to: number) {
     }
     // 겹친 판 끝의 얇은 절단면이 옆에서 보이는 두께를 만들어요.
     const lip = road.at(begin - 0.109), edge = frame(lip, latAt(lip, side, railFrom), height(lip, side) + shift);
-    const edgeStart = zinc.size, dent = 0.048 * Math.max(0, noise1(lip.s * 0.73, 577) - 0.46);
+    const edgeStart = zinc.size, dent = crush(lip.s);
     for (const [x, y] of profile) {
       const i = zinc.size;
       const face = x - 0.009 + dent * (1 - 4 * y);
@@ -125,7 +134,8 @@ export function rails(parts: Parts, road: Road, from: number, to: number) {
     const steps = Math.ceil(count * 2.25);
     for (let j = 0; j <= steps; j++) {
       const q = road.at(begin + j * count / steps), f = frame(q, latAt(q, side, railFrom), height(q, side));
-      const depth = 0.042 + 0.067 * noise1(q.s * 0.67, 16) + 0.041 * noise1(q.s * 2.9, 15);
+      // 덩어리째 떨어져 나간 데와 소복한 데가 섞여요. 고르면 난간 위에 흰 띠를 두른 것 같아요.
+      const depth = 0.03 + 0.05 * noise1(q.s * 0.19, 17) + 0.07 * noise1(q.s * 0.67, 16) + 0.05 * noise1(q.s * 2.9, 15);
       const h = Math.max(0, depth), wide = 0.009 + h * 0.63;
       for (const [x, y, l] of cap) {
         const i = snow.size;

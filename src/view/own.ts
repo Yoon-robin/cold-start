@@ -41,10 +41,6 @@ const REFLECTION = /* glsl */ `
     if (melt < .06) discard;
     outgoingLight *= (.49 + .51 * melt) * (.65 + .47 * grainy + .23 * clump);
   }
-  // 빨리 구르는 휠은 셔터가 열린 동안 홈이 여러 번 지나가서, 홈과 살이 한 빛으로 섞여요.
-  float spokes = abs(vBody.x) < .12 && abs(vBody.z) < .2 && vBody.y < .2 ? length(vBody.yz) : 0.;
-  spokes = spin * smoothstep(.09, .112, spokes) * (1. - smoothstep(.165, .18, spokes));
-  outgoingLight = mix(outgoingLight, outgoingLight / max(diffuseColor.rgb, .002) * vec3(.11, .126, .137), spokes);
   if (vGloss > 0.) {
     vec3 ray = reflect(-geometryViewDir, normal);
     vec3 r = ray * mat3(viewMatrix);
@@ -154,7 +150,7 @@ const REFLECTION = /* glsl */ `
       outgoingLight += (air * vec3(.05, .053, .057) + lamps * .3) * crust;
       coat *= 1. - .9 * max(salt, film);
     }
-    outgoingLight += coat * (1. - .85 * spokes) * fresnel * (night + glint);
+    outgoingLight += coat * (1. - .85 * vSpokes) * fresnel * (night + glint);
   }
   #ifdef FLIP_SIDED
     outgoingLight = vec3(.0006, .0011, .0013);
@@ -186,15 +182,27 @@ const REFLECTION = /* glsl */ `
   }
 `;
 
+/** 빨리 구르는 휠은 셔터가 열린 동안 홈이 여러 번 지나가요. 홈의 색과 그늘과 깊이가 한 바퀴로 번져서 매끈한 접시처럼 보여요. */
+const SMEAR = /* glsl */ `
+  float hub = length(position.yz), smear = position.x > .06 && position.x < .12 && hub > .02 && hub < .1835 ? spin : 0.;
+  vSpokes = smear * smoothstep(.09, .112, hub) * (1. - smoothstep(.165, .18, hub));
+  #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+    vColor.rgb = mix(vColor.rgb, vec3(.11, .126, .137), vSpokes);
+  #endif`;
+
 /** 카메라가 차를 따라 돌 때 차까지 흐려지지 않게, 차 안처럼 투명도를 0으로 남겨요(post.ts). */
 function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'glass' | 'shade' | 'lamp' = 'lamp', uniforms: Record<string, THREE.IUniform> = {}): T {
   material.onBeforeCompile = (shader) => {
     if (uniforms.grain) {
-      const varying = 'varying vec3 vBody; varying vec2 vPanel; varying float vGloss, vAxleHeight;\n';
+      const varying = 'varying vec3 vBody; varying vec2 vPanel; varying float vGloss, vAxleHeight, vSpokes;\n';
       Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = varying + 'attribute float gloss;\n' + shader.vertexShader.replace('#include <project_vertex>',
-        '#include <project_vertex>\n vPanel = uv; vBody = position; vAxleHeight = (mat3(modelMatrix) * position).y; vGloss = gloss;');
-      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform vec3 tail; uniform vec3 air; uniform float spin;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
+      shader.vertexShader = varying + 'attribute float gloss; uniform float spin;\n' + shader.vertexShader
+        .replace('#include <color_vertex>', '#include <color_vertex>\n' + SMEAR)
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n objectNormal = normalize(mix(objectNormal, vec3(1., position.yz * 1.6), smear));')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.x = mix(position.x, .113 - .01 * smoothstep(.1, .18, hub), smear * .85);')
+        .replace('#include <project_vertex>',
+          '#include <project_vertex>\n vPanel = uv; vBody = position; vAxleHeight = (mat3(modelMatrix) * position).y; vGloss = gloss;');
+      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform vec3 tail; uniform vec3 air;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
     }
     const shadow = kind === 'shade' ? 'if (gl_FragColor.a < .01) discard; gl_FragColor.rgb = vec3(gl_FragColor.a);' : '';
     if (kind !== 'glass') shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>',

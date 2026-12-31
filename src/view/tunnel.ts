@@ -95,7 +95,7 @@ function fixture(parts: Parts, p: Sample) {
     m.box(fit, steel, 0, -0.096, 0, 0.373, 0.057, 1.39);
     m.box(fit, rubber, 0, -0.124, 0, 0.347, 0.023, 1.315);
     const lamp = lampWear(p.s / TUNNEL_LAMP_GAP, side < 0 ? 0 : 1);
-    const tint = lamp < 0.3 ? 0x120b06 : lamp < 0.6 ? 0x6a3a1c : hash(p.s, side, 4) < 0.5 ? 0xffd193 : 0xffe7b7;
+    const tint = lamp < 0.3 ? 0x120b06 : lamp < 0.6 ? 0x6a3a1c : lamp < 0.95 ? 0xcf9a5c : hash(p.s, side, 4) < 0.5 ? 0xffcf8e : 0xffe9c4;
     for (const z of sides) {
       parts.lamp.box(fit, tint, 0, -0.15, z * 0.31, 0.271, 0.047, 0.592);
       m.box(fit, rubber, 0, -0.163, z * 0.563, 0.308, 0.041, 0.026);
@@ -175,26 +175,33 @@ export function interior(parts: Parts, road: Road, a: number, b: number, start: 
 }
 
 function rim(parts: Parts, f: Frame) {
-  const { concrete, metal } = parts;
+  // 한 번에 부어 만든 테두리예요. 돌을 하나씩 쌓은 것처럼 이음매를 고르게 그으면 그림책 속 터널이 돼요.
+  const { concrete, metal, snow } = parts, z = 0.4, wide = 0.69;
   for (let i = 0; i < segments; i++) {
-    const a = arch(i), b = arch(i + 1), c = arch(i + 1, 0.69), d = arch(i, 0.69);
-    const color = hash(i, 8, 6) < 0.32 ? 0xc3c1b6 : 0xe9e7e0;
-    const z = 0.392 + hash(i, 94, 2) * 0.024;
-    concrete.quad(f(a[0], a[1], z), f(b[0], b[1], z), f(c[0], c[1], z), f(d[0], d[1], z), color, 0, 0.03, 0.16, 0.18);
-    concrete.quad(f(a[0], a[1], -0.116), f(b[0], b[1], -0.116), f(b[0], b[1], z), f(a[0], a[1], z), 0xbcb9ad, 0, 0, 0.17, 0.14);
-    concrete.quad(f(d[0], d[1]), f(c[0], c[1]), f(c[0], c[1], z), f(d[0], d[1], z), 0xaca79a);
-    metal.rod(f(a[0], a[1], z), f(d[0], d[1], z), 0.013, 0x494439, 4);
+    const a = arch(i), b = arch(i + 1), c = arch(i + 1, wide), d = arch(i, wide), k = concrete.size;
+    for (const [[x, y], u, v] of [[a, i, 0], [b, i + 1, 0], [c, i + 1, 1], [d, i, 1]] as const) {
+      const tone = 0.62 + 0.2 * noise1(u * 0.7, 94) + 0.12 * noise1(u * 2.3, 8) - 0.1 * v;
+      concrete.vertex(f(x, y, z), 0xd0cfc9, u * 0.079, 0.31 + v * 0.13, tone);
+    }
+    concrete.join(k, k + 1, k + 2, k + 3);
+    concrete.quad(f(a[0], a[1], -0.116), f(b[0], b[1], -0.116), f(b[0], b[1], z), f(a[0], a[1], z), 0x918e84, i * 0.079, 0, 0.079, 0.14);
+    concrete.quad(f(d[0], d[1]), f(c[0], c[1]), f(c[0], c[1], z), f(d[0], d[1], z), 0x7c786e);
+    if (i % 8 === 4) metal.rod(f(a[0], a[1], z - 0.004), f(d[0], d[1], z - 0.004), 0.009, 0x3a362f, 4);
+  }
+  // 테두리 어깨에 얹힌 눈. 가파른 옆에서는 흘러내려 없어요.
+  for (let i = 0; i <= 40; i++) {
+    const u = 6 + i * 0.3, [x, y] = arch(u, wide - 0.02), level = Math.sin(Math.PI * u / segments) ** 3, k = snow.size;
+    const h = level * Math.max(0, 0.05 + 0.09 * noise1(u * 1.7, 31) + 0.05 * noise1(u * 5, 12)), out = z + 0.03 * noise1(u * 3, 5);
+    for (const [up, at] of [[0, 0], [h, 0.13], [h * 0.8, out - 0.07], [-0.02, out]]) snow.vertex(f(x, y + up, at), frost);
+    if (i) for (let j = k; j < k + 3; j++) snow.join(j - 4, j, j + 1, j - 3);
   }
   for (const side of sides) {
-    for (let i = 0; i < 4; i++) {
-      const y = spring - (i + 1) * 0.79;
-      concrete.box(f, 0xe1ded6, side * (wall + 0.345), y + 0.386, 0.16, 0.69, 0.778, 0.487);
-    }
+    concrete.box(f, 0xb3b0a7, side * (wall + 0.345), spring / 2 - 0.25, 0.16, wide, spring + 0.5, 0.487);
     for (let i = 0; i < 8; i++) {
       const y = i * 0.265 + 0.124, x = side * (wall + 0.35);
       const a = y - side * 0.155, b = y + side * 0.155;
       metal.quad(f(x - 0.272, a, 0.417), f(x + 0.272, b, 0.417),
-        f(x + 0.272, b + 0.262, 0.417), f(x - 0.272, a + 0.262, 0.417), i % 2 ? 0x302e27 : 0xfbb126);
+        f(x + 0.272, b + 0.262, 0.417), f(x - 0.272, a + 0.262, 0.417), i % 2 ? 0x2b2923 : hash(i, side, 7) < 0.3 ? 0x86662c : 0xb5852f);
     }
   }
 }

@@ -220,7 +220,7 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           if (indoor > 0.) {
             // 터널 어귀에는 바퀴가 끌고 온 눈이 얼룩져 있고, 더 들어가면 녹은 물만 남아요.
             float drag = soft(vec2(lat * 1.9, along * .24)) * .6 + soft(vec2(lat * 5., along * 1.1) + 9.) * .25 + path * .16;
-            float strewn = smoothstep(-.03, .13, drag + .5 * exp(-deep / 2.) - .4 - deep * .018);
+            float strewn = smoothstep(-.12, .24, drag + .5 * exp(-deep / 2.) - .4 - deep * .018);
             // 물기는 어귀에서 몇십 미터 안에 말라요. 가장자리는 또렷하지 않고 서서히 말라요.
             float damp = soft(vec2(lat * .8 + 30., along * .13)) * .55 + path * .55 + (chunk.a - .4) * .1;
             wet = indoor * (1. - strewn) * smoothstep(-.2, .4, damp - .46 - deep * .011);

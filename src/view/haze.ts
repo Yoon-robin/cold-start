@@ -23,7 +23,8 @@ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replac
       float ahead = dot(-light.direction, (viewMatrix * vec4(cos(aim), 0., sin(aim), 0.)).xyz);
       light.color *= mix(.32, 1., smoothstep(-.75, -.12, ahead));
     }
-    #endif`);
+    #endif
+`);
 
 /** 가로등 빛이 눈안개에 번지는 모습: 눈에서 far(m)까지 가는 동안 안개가 되비추는 빛(점광원의 산란 적분). at은 눈에서 본 등의 자리, up은 위쪽이에요. 갓이 없는 등은 up을 0으로 둬요. 안개의 짙기는 따로 곱해요. */
 export const LAMP_HAZE = /* glsl */ `
@@ -58,7 +59,8 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
     vec3 beamRay = normalize(-vViewPosition), beamWay = -spotLights[0].direction;
     float inBeam = smoothstep(.78, 1., dot(beamRay, beamWay)), lift = dot(beamRay, (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
     gl_FragColor.rgb += spotLights[0].color * inBeam * inBeam * (1. - smoothstep(-.02, .34, lift)) * (1. - exp(-length(vViewPosition) * .035)) * fogDensity * .0042 * (1. - smoothstep(3.5, 6., length(spotLights[0].position)));
-  #endif`);
+  #endif
+`);
 
 // 눈밭은 빛을 거의 다 되비춰요. 전조등과 가로등이 비춘 눈이 둘레를 아래에서 은은하게 밝혀요.
 const LIGHTS = '#if defined( RE_IndirectDiffuse )';
@@ -80,4 +82,5 @@ THREE.ShaderChunk.lights_fragment_maps = THREE.ShaderChunk.lights_fragment_maps.
         irradiance += pointLights[i].color * under * .009 / (1. + dot(foot, foot) * .03);
       }
     #endif
-  #endif`);
+  #endif
+`);

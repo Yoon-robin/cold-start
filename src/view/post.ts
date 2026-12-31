@@ -21,10 +21,10 @@ const HULL = { y: 0.85, half: new THREE.Vector3(1.08, 0.79, 2.6), most: 3 } as c
 // 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 함께 달리는 차(uHull 안의 점)는 그 차가 있던 자리로 되짚어요. 길처럼 서 있다고 보면 바짝 따라갈 때 번져요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
 // 두 번에 나눠 찍어요. 먼저 짧게(uIsShort) 번져 둔 것을 다시 성기게 찍으면, 열넷씩 두 번으로 이백 번 가까이 찍은 것처럼 이어져요. 한 번에 찍으면 반짝이는 눈이 점선으로 끊기고, 어긋나게 찍어 감추면 천 같은 무늬가 깔려요.
 const Rush = {
-  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, tDepth: { value: null as THREE.Texture | null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 }, uTick: { value: 0 }, uIsShort: { value: false } },
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, tDepth: { value: null as THREE.Texture | null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 }, uTick: { value: 0 }, uIsShort: { value: false }, uNear: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen, uTick; uniform bool uIsShort; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen, uTick, uNear; uniform bool uIsShort; varying vec2 vUv;
     void main() {
       vec4 own = texture2D(tDiffuse, vUv);
       highp vec4 seen = vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.), was = uBack * seen;
@@ -47,8 +47,9 @@ const Rush = {
       if (!uIsShort && own.a < .4) {
         // 눈은 먼 길에 초점을 맞춰요. 코앞의 계기판과 핸들은 살짝 번져요.
         vec2 tall = vec2(float(textureSize(tDiffuse, 0).y) / float(textureSize(tDiffuse, 0).x), 1.);
-        still *= .22;
-        for (float k = 0.; k < 6.; k++) still += texture2D(tDiffuse, vUv + .002 * tall * vec2(cos(k * 1.0472 + .4), sin(k * 1.0472 + .4))).rgb * .13;
+        // 넓게 번질수록 촘촘히 찍어야 물방울 하나가 여러 점으로 갈라지지 않아요.
+        float dots = uNear > .004 ? 40. : 8.; still /= dots + 1.;
+        for (float k = 0.; k < dots; k++) still += texture2D(tDiffuse, vUv + uNear * sqrt((k + .6) / dots) * tall * vec2(cos(k * 2.4), sin(k * 2.4))).rgb / (dots + 1.);
         // 틈, 손과 핸들이 맞닿은 곳, 송풍구 안에는 빛이 못 들어가요. 양옆의 점이 둘 다 더 가까우면 움푹 팬 자리예요.
         // 깊이 값은 평평한 면에서 화면을 따라 곧게 변해서, 양옆의 가운데와 견주기만 하면 돼요.
         highp float here = texture2D(tDepth, vUv).r, far = ${NEAR.toFixed(2)} / max(1. - here, 1e-4);
@@ -281,6 +282,7 @@ export class Post {
     this.rush.uniforms.uOpen.value = this.isCut ? 0 : move / Math.max(dt, 0.004);
     this.isCut = false;
     this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 10;
+    this.rush.uniforms.uNear.value = body ? 0.0055 : 0.0025;
     this.rush.uniforms.uTick.value = Math.floor(this.grade.uniforms.uTime.value * 30) * 0.37;
     this.grade.uniforms.uFade.value = fade;
     this.composer.render(dt);

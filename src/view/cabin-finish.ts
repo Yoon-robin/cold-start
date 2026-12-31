@@ -99,7 +99,7 @@ function lacquer(car: THREE.Group, light: THREE.Color) {
       float frost = smoothstep(.42, .8, crust * .62 + cold * .52);
       // 물방울은 바람이 몰아 놓은 데에 모이고, 서로 붙어서 둥글지 않아요.
       float gather = smoothstep(.32, .7, soft(spot * vec2(13., 5.) + 40.)); vec2 bent = spot + (vec2(soft(spot * 70.), soft(spot * 70. + 31.)) - .5) * .011;
-      vec3 drop = beads(bent * 95., .12 + .6 * gather) + beads(bent * 41. + 7., (.05 + .3 * gather) * (1. - cold));
+      vec3 drop = beads(bent * 95., .05 + .4 * gather) + beads(bent * 41. + 7., .22 * gather * (1. - cold));
       drop *= 1. - frost;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.46, .5, .54) * (.55 + .8 * grain), frost * .85);
       float gloss = (1. - frost) * (1. - .6 * min(drop.z, 1.));`)
