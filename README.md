@@ -82,6 +82,6 @@ npm run party    # 같이 달리는 방의 서버(5186). 개발 서버의 게임
 
 `node tools/party.mjs`는 브라우저 둘을 한 방에 넣어 같이 달려 봐요.
 
-개선 기록과 재는 법은 [docs/IMPROVEMENT_LOG.md](docs/IMPROVEMENT_LOG.md)에 있어요.
+일하는 규칙, 잰 값, 개선 기록이 어디에 있는지는 [AGENTS.md](AGENTS.md)에 있어요.
 
 손맛은 `src/sim/car.ts`의 `steeringAngle`·`CAR`·`lateral`, 길의 난이도는 `src/sim/road.ts`의 `GRADE_RADIUS`·`addPiece`, 목표 시간은 `src/sim/goal.ts`의 `GRIPS`에서 바꿔요.
