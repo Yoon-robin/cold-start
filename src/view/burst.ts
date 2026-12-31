@@ -104,7 +104,7 @@ export class Burst {
               }
               if (kind < .5) {
                 // 판이 차체와 만나는 자리는 칼로 자른 듯 끊겨요. 차 밖의 가루는 판 크기만큼 앞에, 차 밑의 가루는 뒤에 그려요.
-                push = size * (2. * smoothstep(-.15, .15, max(abs(car.x) - .86, abs(car.z) - 2.2)) - 1.) * (1. - smoothstep(3.5, 5., length(car.xz)));
+                push = size * (2. * smoothstep(-.15, .15, max(abs(car.x) - .938, abs(car.z - .055) - 2.055)) - 1.) * (1. - smoothstep(3.5, 5., length(car.xz)));
                 // 카메라를 보는 판이라 낮은 길가 카메라에서는 아래가 땅에 칼로 자른 듯 잘려요. 땅 위에 얹고, 땅에 닿기 전에 옅어지게 해요.
                 float sunk = look.z + look.w * (1. - exp(-drag * t)) / drag + size * .3 - p.y;
                 vec3 up = (viewMatrix * vec4(0., 1., 0., 0.)).xyz;
@@ -116,12 +116,12 @@ export class Burst {
             }
             float a = kind < .5 ? (kind < -.5 ? .14 : kind < .1 ? .46 : .24) * smoothstep(0., .05, t) * (1. - age) * (1. - age) / (1. + 1.6 * (1. - exp(-2.2 * t))) : (1. - smoothstep(.7, 1., age));
             // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
-            vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .6 * exp(-.8 * length(car - vec3(0., .7, -2.8)));
+            vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .6 * exp(-.8 * length(car - vec3(0., .72, -2.28)));
             // 떠 있는 눈가루는 그 하늘의 뿌연 공기만큼 밝고, 차 뒤에서는 미등에 붉게 물들어요.
             lit += uAir + vec3(.010, .011, .0125);
             // 등불이 번진 안개 속에서는 가루도 그 빛에 잠겨요. 빼면 주황 불빛 속에서 혼자 새파랗게 떠요.
             for (int i = 0; i < ${LAMPS}; i++) lit += lampHaze((viewMatrix * vec4(uLamps[i], 1.)).xyz, normalize(at.xyz), near, uTints[i], viewMatrix[1].xyz * uShade[i]) * uHaze[i] + uTints[i] * 4. / (12. + dot(uLamps[i] - p, uLamps[i] - p));
-            if (kind < .5) lit += vec3(1., .05, .02) * uTail * exp(-1.1 * length(car - vec3(0., .7, 2.6))) * smoothstep(1.8, 2.6, car.z);
+            if (kind < .5) lit += vec3(1., .05, .02) * uTail * exp(-1.1 * length(car - vec3(0., .79, 2.15))) * smoothstep(1.78, 2.21, car.z);
             // 바람에 깔린 눈은 얇아서 등 앞에서도 솜뭉치처럼 하얗게 타지 않아요.
             if (kind > -.5 && kind < .5) lit /= 1. + (kind > .1 ? 1.4 : .7) * max(lit.r, lit.b);
             vTint = vec4(lit * vec3(.92, .97, 1.08) * (kind < .5 ? 1. : 1.4), a * (kind < .5 ? smoothstep(.6, 1.6, near) : smoothstep(.35, .7, near) * look.x / (size * (1. + vLong * .2))));

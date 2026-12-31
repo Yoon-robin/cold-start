@@ -3,11 +3,23 @@ import { clamp, smoothstep } from '../sim/random.ts';
 import type { Room } from './shots.ts';
 
 /** 차에 타는 데 걸리는 시간(초)과, 문을 지나 차 안으로 바뀌는 때(0..1) */
-const BOARD = 0.95, DOORWAY = 0.52;
+export const BOARD = 0.95;
+const DOORWAY = 0.52;
 /** 타기 시작해서 문이 닫힐 때까지(초) */
 export const SHUT = BOARD * DOORWAY;
+/**
+ * 타기 전에 출발선을 보여 주는 중계 화면. long(초) 동안 from에서 to로 옮겨 가며 look을 봐요. 자리는 차에서 본 좌표, tan은 세로 시야 절반의 탄젠트예요.
+ * 마지막 컷은 운전석 문 앞에서 끝나야 차에 타는 길로 이어져요.
+ */
+const CUTS = [
+  { long: 2.6, from: [1.9, 2.9, 10.5], to: [0.8, 1.9, 7.4], look: [-2.4, 1.9, -12], tan: 0.36 },
+  { long: 2.1, from: [-3.5, 0.62, -5.2], to: [-2.7, 1, -1.6], look: [0, 0.78, -0.3], tan: 0.4 },
+] as const;
+const CUTS_LONG = CUTS.reduce((sum, { long }) => sum + long, 0);
+/** 중계 화면이 시작되고 운전석에 앉을 때까지(초) */
+export const OPENING = CUTS_LONG + BOARD;
 /** 메뉴에서 차와 둘레가 담겨야 하는 크기의 절반(m). LENS는 세로 시야 절반의 탄젠트예요. */
-const FIT = { w: 2.55, h: 1.24 } as const, LENS = 0.437;
+const FIT = { w: 2.44, h: 1.24 } as const, LENS = 0.437;
 
 /** 차에서 본 카메라의 자리와 방향. tan은 세로 시야 절반의 탄젠트, shift는 화면을 민 만큼이에요. */
 export interface Pose { at: THREE.Vector3; turn: THREE.Quaternion; tan: number; shift: { x: number; y: number } }
@@ -39,6 +51,8 @@ export function fitPicture(picture: Picture, room: Room, width: number, height: 
 export class Stand {
   /** 타기 시작한 뒤 지난 시간. 아직 밖에 서 있으면 null */
   private boarding: number | null = null;
+  /** 중계 화면이 시작된 뒤 지난 시간. 안 보여 주는 동안에는 null */
+  private opening: number | null = null;
   private from: Pose | null = null;
   private now = 0;
   private readonly side: 1 | -1;
@@ -48,7 +62,13 @@ export class Stand {
   constructor(side: 1 | -1, isStill: boolean) { this.side = side; this.isStill = isStill; }
 
   get isBoarding(): boolean { return this.boarding !== null; }
-  board(): void { this.boarding ??= 0; }
+  /** 차에 타요. hasOpening이면 출발선의 중계 화면부터 보여 줘요. */
+  board(hasOpening = false): void { if (hasOpening) this.opening = 0; else this.boarding ??= 0; }
+  get isOpening(): boolean { return this.opening !== null; }
+  /** 지금 몇 번째 컷인지. 바뀌는 장에서는 번짐을 끊어요. */
+  get cut(): number { let t = this.opening ?? 0; return CUTS.findIndex(({ long }) => (t -= long) < 0); }
+  /** 중계 화면을 건너뛰고 바로 타요. */
+  skip(): void { this.opening = null; this.boarding ??= 0; }
   get isOver(): boolean { return this.boarding !== null && this.boarding >= BOARD; }
   /** 아직 문을 지나지 않았는지 */
   get isOutside(): boolean { return this.boarding === null || this.boarding < BOARD * DOORWAY; }
@@ -58,13 +78,22 @@ export class Stand {
   update(dt: number): void {
     this.now += dt;
     if (this.boarding !== null) this.boarding += dt;
+    if (this.opening !== null && (this.opening += dt) >= CUTS_LONG) this.skip();
+  }
+
+  /** 중계 화면의 지금 자리. 세로 화면에서는 옆이 좁아서 그만큼 넓혀 봐요. */
+  show(aspect: number): Pose {
+    const n = Math.max(0, this.cut), { long, from, to, look, tan } = CUTS[n], t = this.opening! - CUTS.slice(0, n).reduce((sum, each) => sum + each.long, 0);
+    const at = new THREE.Vector3(...from).lerp(new THREE.Vector3(...to), ease(clamp(t / long, 0, 1)));
+    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(at, new THREE.Vector3(...look), new THREE.Vector3(0, 1, 0)));
+    return this.from = { at, turn, tan: tan * Math.max(1, 1.1 / aspect), shift: { x: 0, y: 0 } };
   }
 
   /** 뒤쪽 옆에서 차와 그 앞의 길을 함께 봐요. 아주 천천히 맴돌아요. */
   watch(room: Room, aspect: number): Pose {
     const sway = this.isStill ? 0 : 1, { far, tan } = fit(room, aspect);
     const around = 0.534 + Math.sin(this.now * 0.085) * 0.091 * sway, at = new THREE.Vector3(Math.sin(around) * far * this.side, 1.02 + far * 0.044 + Math.sin(this.now * 0.061 + 1) * 0.084 * sway, Math.cos(around) * far);
-    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(at, new THREE.Vector3(0, 0.72, .405), new THREE.Vector3(0, 1, 0)));
+    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(at, new THREE.Vector3(0, 0.75, .316), new THREE.Vector3(0, 1, 0)));
     return { at, turn, tan, shift: { x: 0.5 - room.x - room.w / 2, y: 0.5 - room.y - room.h / 2 } };
   }
 

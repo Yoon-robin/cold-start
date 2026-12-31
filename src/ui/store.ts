@@ -3,7 +3,7 @@ import { SPLIT, SPRINT, type Mode } from '../sim/drive.ts';
 import { TRACE_STEP } from '../sim/trace.ts';
 
 export interface Settings {
-  quality: 'low' | 'high'; view: 'cabin' | 'hood';
+  quality: 'low' | 'high'; view: 'cabin' | 'hood' | 'chase';
   /** 화면 밝기. 1이 본래 밝기 */
   light: number;
   /** 세로 시야(도) */
@@ -76,7 +76,7 @@ export function loadSettings(): Settings {
     // 예전에는 켜고 끄기(hasAssist)뿐이었어요.
     assist: s.assist === 'off' || s.assist === 'normal' || s.assist === 'high' ? s.assist : s.hasAssist === false ? 'off' : 'normal',
     hasShake: bool('hasShake', !matchMedia('(prefers-reduced-motion: reduce)').matches),
-    view: s.view === 'hood' ? 'hood' : 'cabin',
+    view: s.view === 'hood' || s.view === 'chase' ? s.view : 'cabin',
   };
 }
 

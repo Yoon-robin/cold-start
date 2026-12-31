@@ -16,6 +16,8 @@ if (existsSync(built)) for (const [, path] of readFileSync(built, 'utf8').matchA
   const reply = await fetch(new URL(path, site), { cache: 'no-store' });
   check(`${path}를 내준다`, reply.ok, `${reply.status} ${reply.headers.get('content-type')}`);
 }
+const { tag } = JSON.parse(readFileSync('src/audio/takes.json', 'utf8')), sound = await fetch(new URL(`sounds.mp3?v=${tag}`, site), { cache: 'no-store' });
+check('녹음한 소리가 내 것과 같다', Buffer.from(await sound.arrayBuffer()).equals(readFileSync('public/sounds.mp3')), `${sound.status} ${sound.headers.get('content-type')}`);
 check('방 서버가 돈다', !spawnSync(process.execPath, [fileURLToPath(new URL('rooms.mjs', import.meta.url)), site], { stdio: 'inherit' }).status);
 const gates = new Map();
 const gate = (key) => { if (!gates.has(key)) { let open; const wait = new Promise((d) => { open = d; }); gates.set(key, { open, wait }); } return gates.get(key); };

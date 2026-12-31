@@ -1,6 +1,8 @@
 import { Music } from './audio/music.ts';
 import { Samples } from './audio/samples.ts';
 import { Sound } from './audio/sound.ts';
+import { buildField, rankIn, trimRows, type Row } from './sim/field.ts';
+import { fetchTakes } from './audio/takes.ts';
 import { Voice } from './audio/voice.ts';
 import type { Controls } from './sim/car.ts';
 import { Course, Drive, PENALTY, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive.ts';
@@ -21,7 +23,7 @@ import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveR
 import { dayCode, listDays } from './ui/week.ts';
 import type { Room } from './view/shots.ts';
 import type { Crew } from './view/friends.ts';
-import { NIGHT, SHUT, fitPicture } from './view/stand.ts';
+import { BOARD, NIGHT, OPENING, SHUT, fitPicture } from './view/stand.ts';
 import { nextFrame } from './view/frame.ts';
 import { weatherOf } from './view/weather.ts';
 import { World } from './view/world.ts';
@@ -189,6 +191,8 @@ function openAudio(): Promise<void> {
   void audio.suspend();
   sound = new Sound(audio, samples);
   tuneSound();
+  const mine = sound;
+  void fetchTakes().then((takes) => takes && mine.useTakes(takes)).catch((error: unknown) => console.warn('녹음한 소리를 풀지 못해서 계산한 엔진 소리를 써요', error));
   return audioReady = sound.load();
 }
 
@@ -265,6 +269,9 @@ function showResult(): void {
   if (!isStill()) world.play(tape);
 }
 
+/** 출발 신호를 세는 시간(초). 메뉴에서 출발하면 운전석에 앉으며 다섯부터, 다시 달리면 셋부터 세요. */
+const COUNT = 5, RECOUNT = 3;
+
 /** 연습하러 가기 전에 사고가 난 판. 연습을 마치면 여기로 돌아와요. */
 let crashed: Drive | null = null;
 
@@ -279,6 +286,7 @@ function start(mode: Mode, corner?: Corner): void {
   caller = new Caller();
   best = loadBest(code);
   resultDelay = 0;
+  if (mode === 'sprint') drive.hold(isBoarding ? OPENING + COUNT : RECOUNT);
   hud.reset();
   applySettings();
   pickTarget();
@@ -319,8 +327,17 @@ function showDrive(isBoarding = false): void {
   const { mode } = drive, isGuide = mode === 'sprint' && isNewcomer();
   const company = mode === 'sprint' ? { trace: isGuide ? goals[GUIDE].trace : target?.trace ?? [], isGuide } : { farthest: mode === 'endless' ? best.endless : 0 };
   if (!isBoarding) return world.show(drive, company);
-  world.board(drive, company);
-  sound?.board(SHUT);
+  const hasOpening = drive.wait > 0;
+  world.board(drive, company, hasOpening);
+  if (hasOpening) openSlate();
+  sound?.board(SHUT, hasOpening ? OPENING - BOARD : 0);
+}
+
+/** 출발선을 보여 주는 동안 어느 스테이지인지 알려 줘요. */
+function openSlate(): void {
+  const [where, what] = get('slate').querySelectorAll('span');
+  where.textContent = `길 ${course.code}, ${weatherOf(course.code).name}`;
+  what.textContent = describeRoad(course.road);
 }
 
 /** 사고 난 굽이만 다시 돌아 봐요. 연습을 마친 뒤에 누르면 한 번 더 돌아요. */
@@ -627,17 +644,21 @@ function paintWhy(): void {
   box.replaceChildren(...told.flatMap((text) => [Object.assign(document.createElement('span'), { textContent: text }), ' ']));
 }
 
-/** 다섯 목표를 정상으로 오르는 계단으로 보여 줘요. 이번에 넘은 칸은 솟아올라요. */
-function paintSteps(record: number): void {
-  const steps = buildSteps(goals, record, drive.isRanked ? drive.time : record), box = get('steps');
-  box.setAttribute('aria-label', `목표 ${goals.length}개 중 ${steps.filter((step) => step === 'had' || step === 'new').length}개 달성`);
-  box.replaceChildren(...goals.map((goal, i) => {
-    const step = document.createElement('span');
-    step.className = steps[i];
-    step.append(document.createElement('i'), formatGoal(goal));
-    return step;
+/** 순위표에 보일 줄의 수. 내 둘레만 보여도 누구를 따라잡을지 알 수 있어요. */
+const LINES = 5;
+/** 먼저 달린 선수들 사이에서 몇 위인지. 줄은 아래에서부터 하나씩 떠서 내 자리에 닿아요. */
+function paintBoard(rows: readonly Row[]): void {
+  const mine = rows.find((row) => row.isMe)!;
+  get('board').replaceChildren(...trimRows(rows, LINES).map((row) => {
+    const line = document.createElement('li'), gap = row.time - rows[0].time;
+    line.classList.toggle('me', row.isMe);
+    line.append(...[String(row.place), `#${row.number}`, row.name, row.place === 1 ? formatTime(row.time) : `+${gap.toFixed(2)}`].map((text) => Object.assign(document.createElement('span'), { textContent: text })));
+    line.style.setProperty('--turn', String(rows.length - row.place));
+    return line;
   }));
+  if (mine.place <= PODIUM) for (let i = 0; i < 4 - mine.place; i++) sound?.notch(0.5 + 0.14 * i, 0.8);
 }
+const PODIUM = 3;
 
 /** 내 최고 기록이나 목표보다 어느 굽이에서 벌고 잃었는지. 사고 난 까닭을 말했으면 멈춘 자리만 보여 줘요. */
 function paintBends(): void {
@@ -708,7 +729,7 @@ function finishPractice(corner: Corner): void {
   get('resultMain').replaceChildren(String(Math.round(drive.entry!.speed * 3.6)), Object.assign(document.createElement('small'), { textContent: 'km/h로 진입' }));
   const longest = Math.round(drive.longestSlide);
   paintMore([['권장 속도', `${paceOf(corner)} km/h`], ...(longest > 10 ? [['가장 긴 드리프트', `${longest}\u00a0m`] as [string, string]] : [])]);
-  for (const id of ['resultWhy', 'steps', 'bends', 'send', 'photo']) get(id).hidden = true;
+  for (const id of ['resultWhy', 'board', 'bends', 'send', 'photo']) get(id).hidden = true;
   paintButtons('처음부터 달리기', '한 번 더 연습');
   showResult();
 }
@@ -726,8 +747,8 @@ function finish(): void {
   const before = best;
   const record = before.sprint?.at(-1) ?? Infinity;
   const isFriend = isFinish && target?.name === '친구', isWin = isFriend && gapTo(target!, drive.time) <= 0;
-  const passed = isFinish && isRanked ? goals.findLast((goal) => gapTo(goal, drive.time) <= 0 && gapTo(goal, record) > 0) : undefined;
-  get('resultTitle').textContent = outcome.kind === 'finish' ? (isWin ? '친구 기록을 이겼어요' : passed ? `목표 ${formatGoal(passed)} 달성` : isBest ? '최고 기록 갱신' : '정상 도착') : CAUSE[outcome.cause];
+  const rows = isFinish ? rankIn(buildField(goals, course.code), drive.time) : [], place = rows.find((row) => row.isMe)?.place;
+  get('resultTitle').textContent = outcome.kind === 'finish' ? (isWin ? '친구 기록을 이겼어요' : place === 1 ? '스테이지 우승' : `${place}위로 결승 통과`) : CAUSE[outcome.cause];
   // 단위를 작게 써야 10 km를 넘어도 좁은 화면에서 한 줄에 들어가요.
   const [ran, unit] = formatDistance(drive.distance).split('\u00a0');
   get('resultMain').textContent = isFinish ? formatTime(drive.time) : ran;
@@ -756,12 +777,8 @@ function finish(): void {
     if (farthest) more.unshift(farthest);
   }
   paintMore(more);
-  get('steps').hidden = !isFinish;
-  if (isFinish) {
-    paintSteps(record);
-    // 계단이 솟는 때(style.css의 climb)에 맞춰요.
-    get('steps').querySelectorAll('.new').forEach((step) => sound?.notch(0.45 + 0.13 * [...step.parentElement!.children].indexOf(step), 0.8));
-  }
+  get('board').hidden = !isFinish;
+  if (isFinish) paintBoard(rows);
   paintWhy();
   spills = isFinish ? 0 : spills + Number(outcome.cause !== 'storm');
   offerAssist();
@@ -876,12 +893,13 @@ function act(action: Action): boolean {
     else if (chosen?.type === 'text') chosen.form!.requestSubmit();
     else if (chosen) chosen.click();
     else if (pauseBox.open) closePause();
+    else if (screen === 'driving' && world.isOpening) skipOpening();
     else if (screen === 'menu') start('sprint');
     else if (screen === 'result') get('result').querySelector<HTMLElement>('.go')!.click();
     else if (screen === 'party') choices().find((c) => c.classList.contains('go'))?.click();
     else return false;
   } else if (action === 'view' && screen === 'driving') {
-    settings.view = settings.view === 'cabin' ? 'hood' : 'cabin';
+    settings.view = ({ cabin: 'hood', hood: 'chase', chase: 'cabin' } as const)[settings.view];
     saveSettings(settings);
     applySettings();
   } else if (action === 'mute') {
@@ -916,6 +934,7 @@ function bind(): void {
   addEventListener('click', (e) => { if ((e.target as Element).closest('button, input:not([type=range])')) sound?.click(); });
   form.addEventListener('input', (e) => { if ((e.target as HTMLInputElement).type === 'range') sound?.notch(0, 0.6); });
   world.glance = input.glance;
+  get('stage').addEventListener('pointerdown', () => { if (world.isOpening) skipOpening(); });
   for (const way of document.querySelectorAll<HTMLElement>('.way[data-mode]')) way.onclick = () => start(way.dataset.mode as Mode);
   get('openParty').hidden = !lobby.canPlay;
   get('openParty').onclick = () => openParty(null);
@@ -1024,6 +1043,22 @@ function bind(): void {
 
 /** 마지막으로 소리 낸 출발까지의 초 */
 let countdown = 0;
+const NUMBERS = ['출발', '하나', '둘', '셋', '넷', '다섯'];
+/** 출발 신호를 셀 때마다 코드라이버가 말하고 불이 하나씩 켜져요. */
+function countDown(wait: number): void {
+  const left = Math.ceil(wait);
+  if (left === countdown) return;
+  if (left < countdown && left <= COUNT) { sound?.notch(0, left ? 0.6 : 1); voice.say(NUMBERS[left]); }
+  countdown = left;
+}
+
+/** 중계 화면을 건너뛰고 바로 운전석에 앉아요. */
+function skipOpening(): void {
+  world.skipOpening();
+  sound?.cut();
+  sound?.board(SHUT);
+  drive.hold(BOARD + COUNT);
+}
 
 /** 주소가 가리키는 길이나 방을 열어요. */
 function openLink(): void {
@@ -1045,6 +1080,10 @@ function advance(dt: number): void {
     advanceRace(screen === 'driving' ? controls : COAST, dt);
     hud.update(drive, best, undefined, undefined, dt, lobby.stand(drive));
   } else if (screen === 'driving') {
+    if (world.isOpening && (controls.throttle > 0.5 || controls.brake > 0.5)) skipOpening();
+    get('slate').hidden = !world.isOpening;
+    document.documentElement.classList.toggle('opening', world.isOpening);
+    countDown(drive.wait);
     drive.step(settings.hasAutoGas ? holdGas(controls, drive.started) : controls, dt);
     tape.record(drive, dt);
     for (const impact of drive.impacts) { world.hit(impact); sound?.hit(impact, drive.car); }
@@ -1080,7 +1119,7 @@ function frame(dt: number): void {
   // 장치가 멈춰 있으면 소리의 시계도 멈춰서, 바꾸라는 말이 한때에 쌓이기만 해요.
   if (audio?.state === 'running') {
     sound!.duck(voice.isSpeaking);
-    sound!.update(world.seen, isHeld() ? null : world.ear, world.neighbour);
+    sound!.update(world.seen, isHeld() ? null : world.ear, world.neighbour, world.fans);
   }
   const { isFilling } = world;
   if (!isHeld() || isStale || isFilling) world.render(isHeld() ? 0.0005 : dt);
@@ -1134,7 +1173,7 @@ async function run(): Promise<void> {
 // 준비하는 동안 화면이 멈추니, 안내 글이 먼저 보인 다음에 시작해요.
 // 제목은 글꼴이 없어도 읽혀서, 못 불러와도 이어 가요.
 await document.fonts.load('1em "Cold Start"').catch(() => {});
-await nextFrame();
+await warmTo(0.3);
 try { await run(); } catch (error) {
   console.error(error);
   get('loading').textContent = '화면을 띄우지 못했어요. 브라우저의 하드웨어 가속(WebGL)이 켜져 있는지 확인해 주세요.';

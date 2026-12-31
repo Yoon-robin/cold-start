@@ -5,7 +5,7 @@ import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
 import { findSteer } from '../sim/trace.ts';
 import type { Burst } from './burst.ts';
 import { SHINE } from './snowfall.ts';
-import { buildHeadlamps, buildPlates, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './sedan.ts';
+import { HALF_TRACK, livery, buildHeadlamps, buildPlates, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './rally.ts';
 import { paintGlow } from './textures.ts';
 
 // 미등은 늘 옅게 번지고, 브레이크를 밟으면 확 밝아져요. 번짐이 없으면 멀리 있는 차의 꽁무니가 까맣게 꺼져 보여요.
@@ -22,7 +22,7 @@ const TAIL = new THREE.Color(1.9, 0.05, 0.03);
 
 /** 여러 대가 함께 쓰는 모양 */
 export const buildParts = () => ({
-  shell: buildShell(), tails: buildTails(), headlamps: buildHeadlamps(), wheel: buildWheel(), shade: buildShade(), glow: paintGlow(),
+  shell: buildShell(), tails: buildTails(), headlamps: buildHeadlamps(), wheel: buildWheel(true), shade: buildShade(), glow: paintGlow(),
   pool: new THREE.PlaneGeometry(5.5, 9).rotateX(-Math.PI / 2).translate(0, 0.15, CAR.rear + 2),
 });
 export type Parts = ReturnType<typeof buildParts>;
@@ -51,7 +51,7 @@ export class Other {
   /** 바퀴가 구른 각 */
   private wheel = 0;
   // 판판한 뒷면이 전조등을 그대로 되비추면 하얗게 타서, 윤이 없는 재질을 써요.
-  private readonly shell = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
+  private readonly shell = new THREE.MeshLambertMaterial({ vertexColors: true, map: livery(), transparent: true });
   private readonly wheels: readonly THREE.Mesh[];
   private readonly red = new THREE.MeshBasicMaterial({ color: TAIL, vertexColors: true, transparent: true });
   private readonly white = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.3, 1.7), transparent: true });
@@ -66,7 +66,7 @@ export class Other {
     this.glow = new THREE.SpriteMaterial({ map: parts.glow, ...SHINE, depthWrite: false, fog: true });
     this.halos = [-1, 1].map((side) => {
       const halo = new THREE.Sprite(this.glow);
-      halo.position.set(side * (CAR.halfWidth - 0.19), 0.69, 2.4);
+      halo.position.set(side * 0.65, 0.79, 2.13);
       return halo;
     });
     this.haze = new THREE.Sprite(this.glow.clone());
@@ -87,7 +87,7 @@ export class Other {
 
   /** 이 차의 전조등으로 앞길을 비춰요. show한 뒤에 불러요. */
   shine(beam: THREE.SpotLight, lit: number): void {
-    beam.position.set(0, 0.7, -2.1).applyMatrix4(this.group.matrixWorld);
+    beam.position.set(0, 0.72, -2.02).applyMatrix4(this.group.matrixWorld);
     beam.target.position.set(0, 0.5, -20).applyMatrix4(this.group.matrixWorld);
     beam.intensity = POWER * lit;
   }
@@ -119,7 +119,7 @@ export class Other {
     if (p.tunnel <= 0 && gap < 90) for (const edge of [-1, 1]) {
       const c = Math.cos(psi), n = Math.sin(psi), back = CAR.rear + 0.3;
       // 뒤따르며 보면 눈가루가 겹겹이 쌓여요. 내 차만큼 피우면 브레이크등까지 가려서, 바퀴 높이로만 깔아요.
-      burst.wake(x + c * edge * 0.75 - n * back, rear, z + n * edge * 0.75 + c * back, n * v, -c * v, shown * smoothstep(4, 18, v) * 90 * snow * dt, 0, 0.2);
+      burst.wake(x + c * edge * HALF_TRACK - n * back, rear, z + n * edge * HALF_TRACK + c * back, n * v, -c * v, shown * smoothstep(4, 18, v) * 90 * snow * dt, 0, 0.2);
     }
     this.brake += (Number(isBraking) - this.brake) * Math.min(1, dt * 14);
     this.red.color.copy(TAIL).multiplyScalar(lerp(0.6, 3, this.brake));

@@ -138,6 +138,8 @@ const CATCH_TIME = 1.8, SHORT = 10;
 /** 여럿이 달릴 때: 출발까지 남은 시간(초), 지금 등수와 달리는 사람 수, 바로 앞의 친구와 그까지의 거리(m) */
 export interface Race { wait: number; place: number; count: number; next?: { name: string; ahead: number } }
 
+/** 출발 신호는 다섯부터 세고, 떨어지면 이만큼(초) "출발"을 보여 줘요. */
+const COUNT = 5, GO = 0.9;
 /** 글은 1초에 서른 번쯤만 고쳐요(초). 글이 바뀌는 장마다 브라우저가 화면의 자리를 다시 셈해요. */
 const REST = 0.03;
 
@@ -308,20 +310,24 @@ export class Hud {
       : classList.contains('touch') ? ['가속을 누르면', '브레이크를 길게 누르면 후진', '브레이크를 눌러'] : ['W나 ↑를 누르면', `S를 길게 누르면 후진 · R은 ${afresh}`, 'S를 눌러'];
     const go = hasAutoGas ? '핸들을 꺾으면' : press;
     const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, side: car.vy, isCaught: isNewCatch, speed: drive.speed, isOff: drive.isOff, isOver: Boolean(drive.outcome), hasCorner: next?.kind === 'corner' && next.grade > 0 }, slow) : '';
-    const text = race?.wait ? '' : race && drive.outcome?.kind === 'crash' ? '곧 길 위로 돌아가요' : !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n연습할 코너: ${callCorner(drive.practice).replace(' 코너', '')}, 권장 속도 ${paceOf(drive.practice)} km/h` : isFree ? `\n부딪혀도 끝나지 않아요${this.isNew || drive.assist !== 'normal' ? '' : `\n코너 앞에서 반대로 꺾었다가\n${hasAutoGas ? '브레이크를 밟으며' : '가속을 떼며'} 되꺾으면 크게 미끄러져요`}` : ''}${mode === 'endless' ? '\n눈보라에 따라잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n최고 기록 ${formatDistance(best.endless)}` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
-      : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : race && drive.spot.s < 5 ? `${go} 출발해요` : isResting ? `${go} 이어서 달려요` : race ? back.split(' · ')[0] : back;
+    const text = drive.wait ? (this.isNew ? `신호가 떨어지면 출발이에요\n${go} 달려요` : '') : race?.wait ? '' : race && drive.outcome?.kind === 'crash' ? '곧 길 위로 돌아가요' : !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n연습할 코너: ${callCorner(drive.practice).replace(' 코너', '')}, 권장 속도 ${paceOf(drive.practice)} km/h` : isFree ? `\n부딪혀도 끝나지 않아요${this.isNew || drive.assist !== 'normal' ? '' : `\n코너 앞에서 반대로 꺾었다가\n${hasAutoGas ? '브레이크를 밟으며' : '가속을 떼며'} 되꺾으면 크게 미끄러져요`}` : ''}${mode === 'endless' ? '\n눈보라에 따라잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n최고 기록 ${formatDistance(best.endless)}` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
+      : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : drive.spot.s < 5 && drive.distance < 5 ? `${go} 출발해요` : isResting ? `${go} 이어서 달려요` : race ? back.split(' · ')[0] : back;
     write(this.hint, text);
     this.hint.hidden = !text;
     // 세로 화면에서는 두 글이 같은 자리에 와요.
     if (text) this.slide.hidden = true;
   }
 
-  private showRace(race: Race | null, { outcome }: Drive): void {
+  private showRace(race: Race | null, { outcome, started, time, wait, rescues, distance, mode }: Drive): void {
     const wasVisible = !this.rank.hidden;
     this.rank.hidden = !race || race.wait > 0 || outcome?.kind === 'finish';
-    this.count.hidden = !race?.wait;
+    const isGo = started && time > 0 && time < GO && rescues === 0 && distance < 60 && (race !== null || mode === 'sprint'), left = race?.wait || (wait <= COUNT ? wait : 0);
+    this.count.hidden = !left && !isGo;
+    const text = isGo ? '출발' : String(Math.ceil(left));
+    this.count.classList.toggle('green', isGo);
+    if (!this.count.hidden && this.count.textContent !== text) { this.count.textContent = text; move(this.count, { transform: 'scale(1.12)', opacity: 0 }, 260); }
     if (!race) return;
-    const { wait, place, count, next } = race;
+    const { place, count, next } = race;
     const number = this.rank.querySelector('b')!, before = Number(number.textContent);
     if (wasVisible && !this.rank.hidden && place !== before) {
       const up = place < before, color = up ? 'var(--lamp)' : '#ff9585', arrow = this.rank.querySelector('i')!;
@@ -333,8 +339,6 @@ export class Hud {
     write(this.rank.querySelector('small')!, `/${count}위`);
     write(this.rank.querySelector('bdi')!, next?.name ?? '');
     write(this.rank.querySelector('strong')!, next ? `${Math.max(5, Math.round(next.ahead / 5) * 5)} m 앞` : '');
-    const left = String(Math.ceil(wait));
-    if (wait && this.count.textContent !== left) { this.count.textContent = left; move(this.count, { transform: 'scale(1.12)', opacity: 0 }, 260); }
   }
 
   private pop(words: string, isAhead: boolean, now: number, number = ''): void {

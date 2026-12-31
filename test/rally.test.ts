@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { CAR } from '../src/sim/car.ts';
 import { addMark, findMark, findPull, findSteer, TRACE_STEP } from '../src/sim/trace.ts';
 import { Road } from '../src/sim/road.ts';
-import { buildShell, buildTails, dent, poseWheel } from '../src/view/sedan.ts';
+import { buildShell, buildOwnShell, buildDriver, buildHeadlamps, buildPlates, buildShade, buildWheel, buildTails, dent, poseWheel, repaint, MY_NUMBER } from '../src/view/rally.ts';
 
 const shell = buildShell();
 
@@ -29,10 +29,12 @@ test('앞차는 뒤에서도 옆에서도 속이 비쳐 보이지 않는다', ()
   assert.ok(hits > 1000 && holes / hits < 0.01, `${holes}/${hits}`);
 });
 
-test('앞차의 크기는 부딪힘에 쓰는 차와 같고, 등은 차체보다 뒤에 보인다', () => {
+test('랠리카는 길이 4.10 m로 충돌 범위 안에 있고, 등은 차체보다 뒤에 보인다', () => {
   shell.computeBoundingBox();
   const { min, max } = shell.boundingBox!;
-  assert.ok(Math.abs(max.z - CAR.halfLength) < 0.03 && Math.abs(min.z + CAR.halfLength) < 0.03);
+  assert.ok(max.z <= CAR.halfLength && min.z >= -CAR.halfLength);
+  assert.ok(Math.abs(max.z - min.z - 4.10) < .02);
+  assert.ok(Math.abs(max.y - 1.5) < .025);
   assert.ok(max.x > CAR.halfWidth && max.x < CAR.halfWidth + 0.2);
   const at = buildTails().getAttribute('position');
   for (let i = 0; i < at.count; i += 11) assert.ok(reach(THREE.FrontSide, new THREE.Vector3(at.getX(i), at.getY(i), 9), new THREE.Vector3(0, 0, -1)) > 9 - at.getZ(i));
@@ -42,6 +44,7 @@ test('앞차의 바퀴는 넷 다 앞으로 구르고, 앞바퀴만 꺾인다', 
   for (let i = 0; i < 4; i++) {
     const at = (steer: number, roll: number, x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(poseWheel(new THREE.Matrix4(), i, steer, roll));
     const hub = at(0, 0, 0, 0, 0), side = i % 2 ? 1 : -1;
+    assert.ok(Math.abs(hub.x - side * .8325) < 1e-9);
     assert.ok(Math.abs(hub.y - CAR.wheelRadius) < 1e-9 && Math.abs(hub.z - (i < 2 ? -CAR.front : CAR.rear)) < 1e-9);
     assert.ok((at(0, 0, 0.1, 0, 0).x - hub.x) * side > 0.09, '덮개가 밖을 봐요');
     // 앞(-z)으로 구르면 맨 위의 점이 앞으로 가요.
@@ -79,5 +82,51 @@ test('정면으로 박으면 부딪힌 쪽 앞이 밀려 들어오고, 앞유리
   for (let i = 0; i < before.count; i++) {
     if (before.getZ(i) > -0.79) assert.ok(after.getX(i) === before.getX(i) && after.getY(i) === before.getY(i) && after.getZ(i) === before.getZ(i));
     else assert.ok(after.getZ(i) < -0.6, '앞유리까지 밀려 들어왔어요');
+  }
+});
+
+test('내 차와 앞차는 바퀴 넷과 그늘을 넣어도 삼각형 예산 안이다', () => {
+  const count = (g: THREE.BufferGeometry) => g.index!.count / 3;
+  const { body, cabin, glass } = buildOwnShell();
+  body.computeBoundingBox();
+  const at = body.getAttribute('position');
+  let arch = 0;
+  for (let i = 0; i < at.count; i++) if (at.getY(i) > .33 && at.getY(i) < .74) arch = Math.max(arch, Math.abs(at.getX(i)));
+  assert.ok(Math.abs(arch * 2 - 1.875) < .005, String(arch));
+  const common = count(buildTails()) + count(buildHeadlamps()) + count(buildShade());
+  const wheel = count(buildWheel());
+  assert.ok(wheel <= 2200);
+  const own = count(body) + count(cabin) + count(glass) + count(buildDriver()) + common + count(buildPlates(MY_NUMBER)) + 4 * wheel;
+  const other = count(shell) + common + count(buildPlates('8888')) + 4 * count(buildWheel(true));
+  assert.ok(own <= 34000 && other <= 14000, [own, other].join(', '));
+});
+
+test('칠을 바꿔도 판 좌표와 유리, 탄소 섬유, 눈의 색은 남는다', () => {
+  const fresh = repaint(shell, 0x803117);
+  const { color, gloss, uv, uv1 } = shell.attributes;
+  assert.equal(fresh.attributes.uv, uv);
+  assert.equal(uv1.count, uv.count);
+  let changed = 0;
+  for (let i = 0; i < color.count; i++) {
+    if (fresh.attributes.color.getX(i) !== color.getX(i)) {
+      changed++;
+      assert.equal(gloss.getX(i), 1);
+    }
+    assert.ok(uv1.getX(i) >= 0 && uv1.getX(i) <= 1 && uv1.getY(i) >= 0 && uv1.getY(i) <= 1);
+  }
+  assert.ok(changed > 100);
+});
+
+test('보닛 위 네 등과 양옆 전조등이 그릴이나 덮개에 가리지 않는다', () => {
+  const { body, cabin, glass } = buildOwnShell();
+  for (const part of [body, cabin, glass, shell, buildWheel()]) {
+    const n = part.getAttribute('normal');
+    for (let i = 0; i < n.count; i++) assert.ok(Math.abs(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) - 1) < 1e-5);
+  }
+  const nose = new THREE.Mesh(body), lamps = new THREE.Mesh(buildHeadlamps());
+  const ray = new THREE.Raycaster();
+  for (const [x, y] of [[-.63, .58], [.63, .58], ...[-.285, -.095, .095, .285].map(x => [x, .78])]) {
+    ray.set(new THREE.Vector3(x, y, -4), new THREE.Vector3(0, 0, 1));
+    assert.ok(ray.intersectObject(lamps)[0]?.distance < ray.intersectObject(nose)[0]?.distance);
   }
 });

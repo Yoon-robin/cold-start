@@ -7,7 +7,7 @@ import { BEAT, parseFromGame, type FromServer } from '../src/net/protocol.ts';
 import { Rooms, type Guest } from './rooms.ts';
 import { accept, refuse, type Link } from './socket.ts';
 
-/** page는 게임 파일(dist/index.html), files는 그 옆에 놓인 그림과 앱 정보(경로와 내용), origins는 이 서버의 방을 써도 되는 게임 주소, isProxied는 Cloudflare 터널 뒤에 있는지예요. */
+/** page는 게임 파일(dist/index.html), files는 그 옆에 놓인 그림, 소리, 앱 정보(경로와 내용), origins는 이 서버의 방을 써도 되는 게임 주소, isProxied는 Cloudflare 터널 뒤에 있는지예요. */
 export interface Options { page: Buffer | null; files?: ReadonlyMap<string, Buffer>; origins: ReadonlySet<string>; isProxied: boolean }
 
 const MOST_LINKS = 400;
@@ -16,13 +16,13 @@ const MOST_FROM_ONE = 20;
 /** 1초에 받는 말. 자리는 15번, 나머지는 가끔이에요. */
 const MOST_WORDS = 40;
 const PROBE = 25_000;
-/** 게임은 그림도 소리도 파일 안에 있어요. 여는 사진과 홈 화면 아이콘 말고는 가져오는 것이 없고 방에만 이어져요. */
+/** 게임은 파일 하나예요. 옆에 놓인 사진, 아이콘, 녹음한 소리 말고는 가져오는 것이 없고 방에만 이어져요. */
 const POLICY = "default-src 'none'; script-src 'unsafe-inline' blob: data:; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; media-src blob:; connect-src 'self' data: blob:; worker-src blob: data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-const TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', webmanifest: 'application/manifest+json' };
+const TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp3: 'audio/mpeg', webmanifest: 'application/manifest+json' };
 const typeOf = (name: string): string | undefined => TYPES[name.split('.').at(-1)!];
 
-/** 게임 파일(page) 옆에 놓인 그림과 앱 정보를 읽어요. */
+/** 게임 파일(page) 옆에 놓인 그림, 소리, 앱 정보를 읽어요. */
 export function loadBeside(page: string): Map<string, Buffer> {
   const folder = dirname(page);
   return new Map(readdirSync(folder).filter(typeOf).map((name) => [`/${name}`, readFileSync(join(folder, name))]));

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { once } from 'node:events';
@@ -138,8 +139,8 @@ test('모르는 모양의 말은 읽지 않고, 이름은 안전하게 다듬는
 });
 
 const GAME = 'http://game.test';
-async function listen(t: TestContext) {
-  const server = createGameServer({ page: Buffer.from('<!doctype html>눈길'), files: new Map([['/cover.jpg', Buffer.from('그림')]]), origins: new Set([GAME]), isProxied: false });
+async function listen(t: TestContext, files: ReadonlyMap<string, Buffer> = new Map([['/cover.jpg', Buffer.from('그림')]])) {
+  const server = createGameServer({ page: Buffer.from('<!doctype html>눈길'), files, origins: new Set([GAME]), isProxied: false });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); }));
@@ -172,6 +173,14 @@ test('게임 화면이 부르는 그림을 서버가 모두 내준다', () => {
   const page = 'index.html', called = [...readFileSync(page, 'utf8').matchAll(/(?:src|srcset|href)="(\/[\w-]+\.(?!ts")\w+)"/g)].map(([, path]) => path), files = loadBeside('public/index.html');
   assert.ok(called.includes('/night.webp'), '여는 화면의 사진이 없어요');
   assert.deepEqual(called.filter((path) => !files.has(path)), []);
+});
+
+test('녹음한 소리를 서버가 소리로 내주고, 적어 둔 표가 그 파일의 것이다', async (t) => {
+  const files = loadBeside('public/index.html'), sound = files.get('/sounds.mp3'), { tag } = JSON.parse(readFileSync('src/audio/takes.json', 'utf8')) as { tag: string };
+  assert.ok(sound, '녹음한 소리(public/sounds.mp3)가 없어요');
+  assert.equal(createHash('sha256').update(sound).digest('hex').slice(0, 8), tag);
+  const reply = await fetch(`http://127.0.0.1:${await listen(t, files)}/sounds.mp3?v=${tag}`);
+  assert.deepEqual([reply.status, reply.headers.get('content-type'), (await reply.arrayBuffer()).byteLength], [200, 'audio/mpeg', sound.length]);
 });
 
 test('진짜 연결 둘이 방에서 만나 자리를 주고받는다', async (t) => {

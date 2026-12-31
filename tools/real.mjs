@@ -52,7 +52,7 @@ for (const code of new Set(wanted.map((key) => SCENES[key].code))) {
         // 테이프는 그리지 않고 달려서 담고, 눈가루가 자리를 잡게 찍기 0.8초 앞에서부터만 그려요.
         await run(`(async () => { seed(); const { Tape } = await import('/src/sim/tape.ts'), { botInput } = await import('/test/bot.ts'); rally.start('sprint'); rally.world.stand = null; for (let i = 0; i < 5; i++) rally.frame(1 / 60); rally.place(${s}, ${speed}, 0); const tape = new Tape(), { drive } = rally;
           drive.started = true; for (let i = 0; i < 60 * 12; i++) { drive.step(botInput(drive, .5), 1 / 60); tape.record(drive, 1 / 60); } rally.world.play(tape); rally.world.replay.at = ${at} - .8; for (let i = 0; i < 48; i++) rally.world.render(1 / 60); return 1; })()`);
-      } else await run(`seed(); rally.start('sprint'); rally.world.view = '${view}'; rally.place(${s}, ${speed}); rally.ride(.6); for (let i = 0; i < 80; i++) rally.frame(1 / 60); 1`);
+      } else await run(`seed(); rally.start('sprint'); rally.drive.hold?.(0); rally.world.view = '${view}'; rally.world.skipOpening?.(); rally.place(${s}, ${speed}); rally.ride(.6); for (let i = 0; i < 80; i++) rally.frame(1 / 60); 1`);
       await sleep(500);
       const picture = await capture();
       writeFileSync(new URL(`${key}.jpg`, out), Buffer.from(picture, 'base64'));

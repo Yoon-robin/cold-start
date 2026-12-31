@@ -36,14 +36,14 @@ button { cursor: pointer; border: 0; padding: 0; background: none; -webkit-tap-h
 kbd { font: 600 .92em/1 var(--korean); display: inline-block; padding: .3em .5em; border-radius: 3px; box-shadow: inset 0 0 0 1px #eef3f766; color: var(--snow); margin-right: .25rem; }
 
 /* 숫자는 직접 그린 글자체로 써요. 글자마다 폭이 같아서 바뀌어도 흔들리지 않아요. */
-h1, .title, .route b, .temp, #time, #far, #lead, #delta, .gap, .pace, #kmh, #gear, .speed span, #steps, #resultMain, .flying, #resultMore dd { font-family: "Cold Start", var(--korean); font-weight: 400; }
+h1, .title, .route b, .temp, #time, #far, #lead, #delta, .gap, .pace, #kmh, #gear, .speed span, #board span:is(:first-child, :nth-child(2), :last-child), #resultMain, .flying, #resultMore dd { font-family: "Cold Start", var(--korean); font-weight: 400; }
 
 /* 메뉴, 멈춤, 결과의 글은 상자 없이 그림 위에 바로 놓고, 그 옆만 밤빛으로 눌러요. */
 .way, .note, .go, #toast, #hint, #lead, #delta { position: relative; isolation: isolate; }
 .note::before, .go::before, #toast::before, #hint::before, #lead.near::before, #delta::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: .375rem; background: var(--face, var(--snow)); }
 
 /* 색에 뜻이 있는 곳(고른 길, 지금 브레이크, 회전계)은 윈도우 고대비 모드에서도 색을 지켜요. 이미 밝고 어두운 차이가 커요. */
-#hud, .way, .go, #bends svg, #steps, #week { forced-color-adjust: none; }
+#hud, .way, .go, #bends svg, #board, #week { forced-color-adjust: none; }
 
 /* 메뉴: 위에 제목, 아래에 고를 것. 가운데는 창밖이 보이게 비워요. */
 #menu { position: fixed; inset: 0; overflow: auto; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: .75rem; padding: max(var(--pad), env(safe-area-inset-top)) max(clamp(1.25rem, 5vw, 4.75rem), var(--right)) max(var(--pad), env(safe-area-inset-bottom)) max(clamp(1.25rem, 5vw, 4.75rem), var(--left)); background: linear-gradient(90deg, #070d17e8, #070d17c9 30rem, #070d1700 53rem); }
@@ -185,12 +185,10 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 #resultMore dd { font-size: 1.125rem; font-weight: 700; white-space: nowrap; }
 #resultMore button { margin: -.5625rem 0 -.5rem; padding: .5625rem 0 .5rem; min-height: 44px; font: 700 1rem var(--korean); color: var(--lamp); text-decoration: underline 1px; text-underline-offset: .3em; }
 /* 목표 다섯 칸. 넘을수록 정상에 가까워지는 계단이에요. 색을 못 가려도 채운 칸과 빈 칸으로 알아요. */
-#steps { display: flex; align-items: end; gap: .375rem; margin: 0 .1875rem .625rem; } #steps span { flex: 1; text-align: center; font-size: .9375rem; line-height: 1; color: var(--dim); }
-#steps i { display: block; height: calc(.625rem + .4375rem * var(--rise, 0)); margin-bottom: .4375rem; border-radius: 2px; transform-origin: bottom; box-shadow: inset 0 0 0 2px #eef3f73d; }
-#steps span:nth-child(2) { --rise: 1; } #steps span:nth-child(3) { --rise: 2; } #steps span:nth-child(4) { --rise: 3; } #steps span:nth-child(5) { --rise: 4; }
-#steps .had i { background: var(--snow); } #steps .new i { background: #7cc8f5; animation: climb .42s calc(.35s + .13s * var(--rise, 0)) cubic-bezier(.2, .9, .3, 1.25) backwards; } #steps .next i { box-shadow: inset 0 0 0 2px var(--snow); }
-#steps .new { color: #7cc8f5; } #steps .next, #steps .had { color: var(--snow); }
-@keyframes climb { from { transform: scaleY(0); } }
+#board { display: grid; margin: 0 0 .75rem; padding: 0; list-style: none; border-top: 2px solid #eef3f766; }
+#board li { display: grid; grid-template-columns: 2.25rem 3rem 1fr auto; align-items: baseline; padding: .4375rem .625rem .375rem 0; border-bottom: 1px solid #eef3f73d; font-weight: 600; animation: arrive .42s calc(.3s + .06s * var(--turn, 0)) cubic-bezier(.2, .8, .3, 1) backwards; }
+#board span:first-child { font-size: 1.25rem; } #board span:nth-child(2) { color: var(--dim); font-size: .9375rem; } #board span:last-child { font-size: 1.125rem; }
+#board .me { margin-left: -.625rem; padding-left: .625rem; color: #070d17; background: var(--lamp); font-weight: 800; } #board .me span:nth-child(2) { color: inherit; }
 #bends { margin: .75rem 0 0; } #bends small:empty { display: none; } #bends .stop { stroke: var(--tail); stroke-width: 5; } #bends svg { width: 100%; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; } #bends .line { stroke: #eef3f73d; } #bends .tunnel { stroke: none; } #bends .ran { stroke: var(--snow); }
 #bends .from, #bends .top { fill: var(--snow); stroke: none; } #bends .won { color: #7cc8f5; } #bends .lost { color: #ff7a6b; } #bends path:is(.won, .lost) { stroke: currentColor; stroke-width: 7; }
 #bends circle:not(.from) { fill: currentColor; stroke: var(--night); stroke-width: 2; } #bends g path { stroke: #fff; stroke-width: 3; }
@@ -259,11 +257,18 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 #rank bdi { overflow: hidden; text-overflow: ellipsis; }
 #rank strong { color: var(--ice); }
 #rank i { opacity: 0; display: inline-block; width: 0; margin-left: .25rem; font-style: normal; }
-#count { position: absolute; inset: 20vh 0 auto; text-align: center; font: 400 clamp(5rem, 20vh, 11rem)/1 "Cold Start", var(--korean); }
+#count { position: absolute; inset: 20vh 0 auto; text-align: center; font: 400 clamp(5rem, 20vh, 11rem)/1 "Cold Start", var(--korean); } #count.green { color: #8ff0a4; }
+/* 출발선을 보여 주는 중계 화면. 달리는 표시는 자리에 앉은 다음에 떠요. */
+.opening #hud, .opening #touch { opacity: 0; } #hud { transition: opacity .3s; }
+#slate { position: fixed; left: max(clamp(1.25rem, 5vw, 4.75rem), var(--left)); bottom: max(clamp(2rem, 9vh, 5.5rem), env(safe-area-inset-bottom)); display: grid; gap: .3125rem; padding-top: .75rem; border-top: 3px solid var(--lamp); text-shadow: 0 1px 3px #070d17, 0 0 14px #070d17cc; pointer-events: none; animation: arrive .5s .25s cubic-bezier(.2, .8, .3, 1) backwards; } #slate[hidden] { display: none; }
+.opening body::before { content: ""; position: fixed; inset: auto 0 0; height: 46vh; background: linear-gradient(#070d1700, #070d17c4); z-index: 1; }
+#slate { z-index: 1; }
+#slate b { font-size: clamp(1.75rem, 3.4vw, 2.75rem); font-weight: 800; letter-spacing: -.03em; line-height: 1.1; } #slate span { font-weight: 600; font-size: 1.0625rem; }
 
 dialog { margin: 0; inset: 0 auto 0 0; width: min(39rem, 100vw); height: 100dvh; max-width: none; max-height: none; overflow: auto; touch-action: pan-y pinch-zoom; padding: var(--pad) 6.5rem var(--pad) max(clamp(1.25rem, 5vw, 4.75rem), var(--left)); background: linear-gradient(90deg, #070d17f5, #070d17e6 calc(100% - 7rem), #070d1700); }
 dialog[open] { animation: slide .26s cubic-bezier(.2, .8, .3, 1); } dialog[open]::backdrop { animation: appear .26s; }
 @keyframes slide { from { opacity: 0; translate: -3rem 0; } }
+.credit { margin-top: 1rem; font-size: .8125rem; color: var(--dim); } .credit a { color: inherit; }
 dialog::backdrop { background: #070d1766; }
 #pauseRow { flex-direction: column; align-items: stretch; gap: 0; margin: .75rem 0 .5rem !important; }
 #pauseRow button { position: relative; isolation: isolate; min-height: 3.25rem; margin: 0; padding: .5rem .5rem .5rem 1.25rem; border-top: 1px solid #eef3f733; text-align: left; text-decoration: none; font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; color: var(--snow); }
@@ -379,6 +384,8 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   #rank span { min-width: 0; margin-left: 1.375rem; }
   .trip:has(#rank:not([hidden])) + .notes { margin-top: 1.75rem; }
   #count { top: 2vh; font-size: 17vh; }
+  /* 두 글자라 넓어서 왼쪽 위의 시간 아래에 놓아요. */
+  #count.green { top: 4.25rem; font-size: 4rem; }
   /* 결과가 길어도 다시 보는 차가 위에 남고, 단추는 넘겨 보는 동안에도 아래에 있어요. */
   #result { max-height: 88dvh; } #result .row { position: sticky; bottom: calc(-1 * var(--foot)); margin-bottom: calc(-1 * var(--foot)); padding: .75rem 0 var(--foot); background: linear-gradient(#0a101a00, #0a101a .75rem); }
   /* 핸들 바로 위에 속도를 놓으면 그 위로 안내 세 줄이 앞유리 아래에 들어가요. */
@@ -398,7 +405,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   dialog { width: min(48rem, 66vw); } dialog:has(#pauseRow[hidden]) h2 { font-size: 2.25rem; } .tabs button { font-size: 1.25rem; } #closeSettings, dialog .row button:not(.go) { font-size: 1.125rem; }
   form > .pages > section > label, .pick, .music { font-size: 1.1875rem; } form small, #homeNote { font-size: 1rem; } input[type=range] { width: 15rem; }
   dialog:has(#pauseRow[hidden]) :is(.pages > section > label) { padding-block: 1.125rem; } dialog:has(#pauseRow[hidden]) .pick { padding-block: .875rem; }
-  .panel h2 { font-size: 1.875rem; } #resultMore div { font-size: 1.125rem; } #resultMore dd { font-size: 1.25rem; } #bends small, #steps span { font-size: 1.0625rem; } .panel .row button:not(.go) { font-size: 1.125rem; } .go { font-size: 1.1875rem; }
+  .panel h2 { font-size: 1.875rem; } #resultMore div { font-size: 1.125rem; } #resultMore dd { font-size: 1.25rem; } #bends small, #board li { font-size: 1.0625rem; } .panel .row button:not(.go) { font-size: 1.125rem; } .go { font-size: 1.1875rem; }
 }
 /* 기록이 있는 사람은 키를 알아요. 좁은 세로 화면에서 키 안내까지 두면 길 그림이 차 위로 밀려 올라가요. */
 @media (max-width: 47.5em) { #menu:has(#week:not([hidden])) .keys { display: none; } }
@@ -420,7 +427,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   .pages section { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.75rem; align-content: start; } form > .pages > section > label { padding-block: .4375rem; } .pick { padding-block: .1875rem; } input[type=range] { width: 10rem; } #homeNote { grid-column: 1 / -1; }
   .panel { inset: 0 auto 0 0; width: min(39rem, 100vw); padding: .9375rem max(4rem, var(--right)) var(--foot) var(--left); background: linear-gradient(90deg, #070d17f0, #070d17d9 calc(100% - 6rem), #070d1700); } #resultMain { font-size: 3.125rem; margin-block: .5rem .625rem; } #resultMore div { padding-block: .3125rem .25rem; }
   #result:not([hidden]) { width: min(39rem, 80vw); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.75rem; align-content: safe center; align-items: center; }
-  #resultMore { border-top: 0; } #bends { margin-top: .5rem; } #bends figcaption { font-size: .8125rem; } #steps { margin-bottom: .5rem; } #steps i { height: calc(.375rem + .25rem * var(--rise, 0)); } #result .row { grid-column: 1 / -1; grid-template-columns: repeat(4, auto); column-gap: 1rem; } #result .go { grid-column: auto; } #carryOn span { display: block; } #carryOn span:first-child { display: none; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
+  #resultMore { border-top: 0; } #bends { margin-top: .5rem; } #bends figcaption { font-size: .8125rem; } #board { margin-bottom: .5rem; } #result .row { grid-column: 1 / -1; grid-template-columns: repeat(4, auto); column-gap: 1rem; } #result .go { grid-column: auto; } #carryOn span { display: block; } #carryOn span:first-child { display: none; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
 }
 /* 가장 작은 눕힌 화면에서는 안내 글이 두 엄지 단추 사이에 딱 들어가야 해요. */
 @media (max-width: 47.5em) and (min-aspect-ratio: 3/2) { .touch #hint { padding-inline: .5625rem; letter-spacing: -.03em; } }

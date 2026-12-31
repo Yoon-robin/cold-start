@@ -61,6 +61,8 @@
     <button id="pauseButton" aria-label="일시정지"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg></button>
   </section>
 
+  <div id="slate" hidden><b>스페셜 스테이지</b><span></span><span></span></div>
+
   <div id="touch" aria-hidden="true">
     <div><p><i></i><small>밀어서 조절</small></p><button data-pedal="left" tabindex="-1"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><button data-pedal="right" tabindex="-1"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
     <div><button data-pedal="brake" tabindex="-1"><span>브레이크</span></button><button data-pedal="gas" tabindex="-1"><span>가속</span></button></div>
@@ -98,7 +100,7 @@
       <h2 id="resultTitle"></h2>
       <p id="resultWhy" hidden></p>
       <p id="resultMain"></p>
-      <div id="steps" role="img" hidden></div>
+      <ol id="board" aria-label="순위" hidden></ol>
     </div>
     <div>
       <dl id="resultMore"></dl>
@@ -148,7 +150,7 @@
       <div class="pages">
       <section id="setScreen" class="open" role="tabpanel" aria-labelledby="tabScreen">
       <div class="pick" role="radiogroup" aria-label="화질"><span>화질</span><label><input type="radio" name="quality" value="high"><b>높음</b></label><label><input type="radio" name="quality" value="low"><b>낮음</b></label></div>
-      <div class="pick" role="radiogroup" aria-label="시점"><span>시점</span><label><input type="radio" name="view" value="cabin"><b>운전석</b></label><label><input type="radio" name="view" value="hood"><b>보닛</b></label></div>
+      <div class="pick" role="radiogroup" aria-label="시점"><span>시점</span><label><input type="radio" name="view" value="cabin"><b>운전석</b></label><label><input type="radio" name="view" value="hood"><b>보닛</b></label><label><input type="radio" name="view" value="chase"><b>차 뒤</b></label></div>
       <label class="look"><span>밝기</span><input type="range" name="light" min="0.8" max="1.8" step="0.1"></label>
       <label class="look"><span>시야각</span><input type="range" name="sight" min="46" max="76" step="2"></label>
       <label><span>렌즈 효과<small>속도에 따른 번짐과 왜곡</small></span><input type="checkbox" name="hasLens"></label>
@@ -162,6 +164,7 @@
       <label><span>음악</span><input type="range" name="music" min="0" max="1" step="0.05"></label>
       <div class="music"><span id="song">내 음악</span><button type="button" id="pickSongs">파일 선택</button><button type="button" id="play" hidden>일시정지</button><button type="button" id="nextSong" hidden>다음 곡</button><input type="file" id="songs" accept="audio/*" multiple hidden></div>
       <label><span>코드라이버 음성<small id="voiceNote"></small></span><input type="checkbox" name="hasCalls"></label>
+      <p class="credit">엔진 녹음 <a href="https://freesound.org/s/193679/" target="_blank" rel="noopener">efksound</a>, CC BY 3.0</p>
       </section>
       <section id="setDrive" role="tabpanel" aria-labelledby="tabDrive">
       <label><span>자동 가속<small>핸들과 브레이크만 조작</small></span><input type="checkbox" name="hasAutoGas"></label>

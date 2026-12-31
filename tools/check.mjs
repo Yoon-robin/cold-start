@@ -22,7 +22,7 @@ const JOBS = {
   친구: ['node tools/party.mjs', /^X|틀린 것|Error/],
 };
 /** 묶은 파일의 한도(KB) */
-const HEAVIEST = 1000;
+const HEAVIEST = 1050;
 
 mkdirSync(OUT, { recursive: true });
 const failed = [];

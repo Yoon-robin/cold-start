@@ -32,6 +32,9 @@ const CHASE = { lead: 250, near: 90, far: 210, wave: 1000, settle: 1200, speed: 
 /** 시동을 거는 데 걸리는 시간(초), 그동안의 회전수, 걸리는 순간 더 치솟는 회전수, 가라앉는 시간(초) */
 const CRANK = { time: 1, rpm: 220, flare: 1300, settle: 0.45 } as const;
 
+/** 신호를 기다리며 헛밟을 때: 치솟는 회전수와 오르내리는 빠르기(1/s). 끝까지 밟고 있으면 출발용 제한에 걸려 flutter(rpm)만큼 떨려요. */
+const REV = { rpm: 3300, up: 7, down: 3.2, flutter: 260 } as const;
+
 /** 거기까지 달렸을 때 눈보라를 가장 멀리 떼어 놓을 수 있는 거리(m) */
 function longestLead(distance: number): number {
   const swell = lerp(CHASE.near, CHASE.far, 0.5 + 0.5 * Math.cos((distance / CHASE.wave) * 2 * Math.PI));
@@ -189,6 +192,11 @@ export class Drive {
   private sunk = 0;
   /** 마지막으로 밟은 봉. 지나가는 동안 한 번만 세려고요. */
   private trodden = '';
+  /** 출발 신호까지 남은 시간(초). 0이면 기다리는 신호가 없고, 처음 밟을 때 출발해요. */
+  wait = 0;
+  /** 신호를 기다리며 헛밟은 페달과, 그래서 치솟은 정도 0..1 */
+  private pedal = 0;
+  private revs = 0;
   /** 시동이 걸리기까지 남은 시간(초)과, 막 걸린 엔진이 치솟은 정도 1..0 */
   private crank = 0;
   private flare = 0;
@@ -222,10 +230,12 @@ export class Drive {
   /** 추운 밤에 시동을 걸어요. 그동안에도 밟으면 바로 걸려서, 늦게 출발하지 않아요. */
   ignite(): void { this.crank = CRANK.time; }
   get isCranking(): boolean { return this.crank > 0; }
+  /** 랠리처럼 신호를 기다려요. 그동안 차는 서 있고 밟으면 엔진만 돌아요. 신호가 떨어지면 밟지 않아도 시계가 가요. */
+  hold(seconds: number): void { this.wait = seconds; }
   /** 계기판과 소리에 쓰는 회전수. 시동은 서 있는 차의 모습과 소리만 바꾸고, 달리는 힘은 car.rpm을 그대로 써요. */
-  get rpm(): number { return this.isCranking ? CRANK.rpm : this.car.rpm + clutchSlip(this.car) + this.flare * CRANK.flare; }
+  get rpm(): number { return this.isCranking ? CRANK.rpm : this.car.rpm + clutchSlip(this.car) + this.flare * CRANK.flare + this.revs * (REV.rpm - (this.revs > 0.9 ? REV.flutter * (0.5 + 0.5 * Math.sin(this.wait * 80)) : 0)); }
   /** 엔진에 실린 힘 0..1. 막 걸린 엔진은 밟지 않아도 한 번 "부릉" 하고 치솟아요. */
-  get load(): number { return Math.max(this.car.throttle * (this.car.shift > 0 ? 0.15 : 1), this.flare); }
+  get load(): number { return Math.max(this.car.throttle * (this.car.shift > 0 ? 0.15 : 1), this.flare, this.pedal); }
   /** 눈보라에 따라잡혀 덮였는지 */
   get isBuried(): boolean { return this.outcome?.kind === 'crash' && this.outcome.cause === 'storm'; }
   get speed(): number { return Math.hypot(this.car.vx, this.car.vy); }
@@ -247,13 +257,23 @@ export class Drive {
   step(input: Controls, elapsed: number): void {
     this.impacts.length = 0;
     if (this.outcome) return this.wind(this.outcome, elapsed);
-    if (!this.started && (input.throttle > 0.05 || input.brake > 0.05)) this.started = true;
+    if (this.wait > 0) input = this.ready(input, elapsed);
+    else if (!this.started && (input.throttle > 0.05 || input.brake > 0.05)) this.started = true;
+    this.revs += (this.pedal - this.revs) * (1 - Math.exp(-elapsed * (this.pedal > this.revs ? REV.up : REV.down)));
     this.warm(elapsed);
     this.road.extend(this.spot.s + 480, this.car.z - 300);
     const count = Math.max(1, Math.ceil(elapsed / SUBSTEP));
     const dt = elapsed / count;
     for (let i = 0; i < count && !this.outcome; i++) this.advance(input, dt);
     this.topSpeed = Math.max(this.topSpeed, this.speed);
+  }
+
+  /** 신호를 기다리는 한 순간. 페달은 엔진만 돌리고 차에는 닿지 않아요. */
+  private ready(input: Controls, elapsed: number): Controls {
+    this.wait = Math.max(0, this.wait - elapsed);
+    this.pedal = this.wait && !this.isCranking ? input.throttle : 0;
+    if (!this.wait) { this.started = true; return input; }
+    return { ...input, throttle: 0, brake: 0 };
   }
 
   private warm(elapsed: number): void {
@@ -265,8 +285,8 @@ export class Drive {
 
   /** 지금 모습만 베낀 주행. 이 차가 더 움직여도 그대로예요. 길과 셈은 함께 써요. */
   copy(): Drive {
-    const { front, distance, lean, scrape, time, started, outcome, crank, flare } = this;
-    return Object.assign(Object.create(this) as Drive, { car: { ...this.car }, spot: { ...this.spot }, front, distance, lean, scrape, time, started, outcome, crank, flare });
+    const { front, distance, lean, scrape, time, started, outcome, crank, flare, wait, pedal, revs } = this;
+    return Object.assign(Object.create(this) as Drive, { car: { ...this.car }, spot: { ...this.spot }, front, distance, lean, scrape, time, started, outcome, crank, flare, wait, pedal, revs });
   }
 
   height(x: number, z: number): number {

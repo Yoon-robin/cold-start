@@ -17,6 +17,7 @@ export function createProbe(game: Game) {
     Object.assign(drive.car, { x: p.x + Math.cos(p.psi) * lat, z: p.z + Math.sin(p.psi) * lat, psi: p.psi, vx: v, vy: 0, r: 0, gear: 2, steer: 0, hand: 0 });
     drive.spot = { s, lat, index: Math.round((s - START) / STEP) };
     drive.outcome = null;
+    drive.hold(0);
     // 눈보라가 앞지른 자리로 옮겨도 잡히지 않게 해요.
     Object.assign(drive, { front: s - 250 });
     world.settle();

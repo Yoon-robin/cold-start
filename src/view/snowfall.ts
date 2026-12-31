@@ -88,14 +88,14 @@ export class Snowfall {
         float lowBeam(vec3 car) {
           float sum = 0.;
           for (float side = -.62; side < 1.; side += 1.24) {
-            vec3 d = car - vec3(side, .68, -2.15);
+            vec3 d = car - vec3(side, .61, -1.906);
             float ahead = max(-d.z, .05), wide = d.x / ahead / .55;
             sum += exp(-wide * wide) * (1. - smoothstep(-.03, .12, d.y / ahead)) * smoothstep(.2, .8, -d.z) / (3. + dot(d, d));
           }
           return sum;
         }
         ${NEAREST}
-        bool isIndoor(vec3 car) { return abs(car.x) < 1.05 && car.y < 1.6 && car.z > -2.3 && car.z < 2.4; }
+        bool isIndoor(vec3 car) { return abs(car.x) < 1.05 && car.y < 1.6 && car.z > -2.08 && car.z < 2.18; }
         void main() {
           float share = fract(seed.w * 37.), few = mix(${NEAR_SHARE}, ${STORM_SHARE}, uStorm);
           bool isNear = share < few, isLow = uFlow != vec3(0.) && share < few * ${BEAM_SHARE};

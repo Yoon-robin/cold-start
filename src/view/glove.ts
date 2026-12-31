@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /** 핸들 테의 굵기(반지름, mm) */
 const RIM = 16.4;
 /** 표면을 뜨는 격자 한 칸(mm) */
-const CELL = 3.3;
+const CELL = 3.85;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 // x는 테 바깥쪽, y는 검지 쪽, z는 운전자 쪽이에요. 손은 테를 비스듬히 가로질러서, 손목이 손가락 마디보다 운전자 쪽 9 cm 뒤에 있어요.
@@ -107,7 +107,8 @@ export function gloveSkin(radius: number, tint: THREE.Color): THREE.BufferGeomet
     // 손가락 사이와 테에 눌린 자리에는 빛이 덜 들어요.
     p.addScaledVector(n.fromBufferAttribute(geo.attributes.normal, i), 9);
     const open = Math.min(1, Math.max(0.06, Math.min(hide(p, radius), rim(p, radius)) / 9));
-    color.set([tint.r * open, tint.g * open, tint.b * open], i * 3);
+    const red = p.z > 48 && p.z < 57;
+    color.set(red ? [.2 * open, .012 * open, .009 * open] : [tint.r * open, tint.g * open, tint.b * open], i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));

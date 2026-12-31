@@ -15,9 +15,42 @@ class Filter {
   }
 }
 
+/** 녹음 조각 위를 달리는 바늘. 엔진 위상(두 바퀴에 1)이 가리키는 자리만 짚어서, 회전수가 맞는 다른 자리로 건너뛰어도 점화가 이어져요. */
+class Needle {
+  /** loose는 자리를 안 바꾸고 버티는 폭. 조각이 하나뿐이면 넓어야 같은 데를 덜 되풀이해요. */
+  constructor(data, takes, loose) { this.data = data; this.takes = takes; this.loose = loose; this.now = this.old = null; this.shift = this.oldShift = 0; this.fade = 1; this.rest = 0; }
+  read({ marks }, at) {
+    const i = at | 0, p = marks[i] + (marks[i + 1] - marks[i]) * (at - i), k = p | 0;
+    return this.data[k] + (this.data[k + 1] - this.data[k]) * (p - k);
+  }
+  /** 지금 자리의 높이가 바라는 높이(hz)에서 멀어졌거나 조각이 끝나 가면 새 자리를 골라요. */
+  seek(phase, hz) {
+    if (this.fade < 1) return;
+    const { now } = this, at = phase + this.shift, isEnding = !now || at > now.hz.length - 3 || at < 0, off = isEnding ? 9 : Math.abs(Math.log(hz / now.hz[at | 0]));
+    if (off < this.loose || (!isEnding && --this.rest > 0)) return;
+    this.rest = 8;
+    let least = 1e9, take = null, spot = 0, gain = 0;
+    for (const each of this.takes) for (let i = 0; i < each.hz.length - 8; i++) {
+      const miss = Math.abs(Math.log(hz / each.hz[i])), later = Math.abs(Math.log(hz / each.hz[Math.min(i + 12, each.hz.length - 1)]));
+      // 같은 자리를 되풀이하면 짧은 소리를 돌려 트는 티가 나요.
+      const cost = miss + later * 0.7 + Math.random() * 0.06 + (each === now && Math.abs(i - at) < 14 ? 0.12 : 0);
+      if (cost < least) { least = cost; take = each; spot = i; gain = off - miss; }
+    }
+    if (!isEnding && gain < 0.04) return;
+    this.old = now; this.oldShift = this.shift; this.now = take; this.shift = spot - Math.floor(phase); this.fade = now ? 0 : 1;
+  }
+  run(phase, step) {
+    const x = this.read(this.now, phase + this.shift);
+    if (this.fade >= 1) return x;
+    this.fade += step;
+    const at = phase + this.oldShift;
+    return at < this.old.hz.length - 1 ? x * this.fade + this.read(this.old, at) * (1 - this.fade) : x;
+  }
+}
+
 class Engine extends AudioWorkletProcessor {
   static get parameterDescriptors() {
-    return [{ name: 'rpm', defaultValue: 850, automationRate: 'k-rate' }, { name: 'load', defaultValue: 0, automationRate: 'k-rate' }];
+    return [{ name: 'rpm', defaultValue: 850 }, { name: 'load', defaultValue: 0 }, { name: 'real', defaultValue: 0 }, { name: 'outside', defaultValue: 0 }].map((each) => ({ ...each, automationRate: 'k-rate' }));
   }
   constructor() {
     super();
@@ -25,10 +58,40 @@ class Engine extends AudioWorkletProcessor {
     this.quarter = 0; this.next = 0; this.carry = 0; this.shift = 0;
     this.tilt = 0; this.low = 0; this.dc = 0; this.puff = 0; this.air = 0;
     this.exhaust = new Filter(); this.rasp = new Filter(); this.boom = new Filter();
+    this.needles = null; this.phase = 0; this.real = 0; this.pedal = 0;
+    this.heat = 0; this.bangs = 0; this.gap = 0; this.blast = 0; this.crack = 0;
+    this.port.onmessage = ({ data: { data, takes } }) => {
+      const needle = (kind, loose) => new Needle(data, takes.filter((each) => each.kind === kind), loose);
+      this.needles = { idle: needle('idle', 0.07), pull: needle('pull', 0.07), lift: needle('lift', 0.1), road: needle('road', 0.16) };
+    };
+  }
+  /** 진짜 녹음으로 내는 소리. 공회전은 녹음한 차(2000 rpm)가 높아서 그만큼 올려 맞춰요. */
+  play(out, params) {
+    const { idle, pull, lift, road } = this.needles, isOutside = params.outside[0] > 0.5, want = (this.rpm + 1150) / 30;
+    for (const each of isOutside ? [idle, road] : [idle, pull, lift]) each.seek(this.phase, want);
+    for (let n = 0; n < out.length; n++) {
+      this.real += (params.real[0] - this.real) * 0.0002;
+      this.rpm += (params.rpm[0] - this.rpm) * 0.0007;
+      this.pedal += (params.load[0] - this.pedal) * 0.0006;
+      const { rpm, pedal } = this, hz = (rpm + 1150) / 30, step = hz / 4 / sampleRate;
+      this.phase += step;
+      const alive = Math.min(1, Math.max(0, (rpm - 520) / 220)), low = Math.min(1, Math.max(0, (112 - hz) / 27)), size = 0.5 + hz / 500;
+      const driven = isOutside ? road.run(this.phase, step) * (0.55 + pedal * 0.45) : pull.run(this.phase, step) * pedal + lift.run(this.phase, step) * (1 - pedal) * 0.75;
+      const x = idle.run(this.phase, step) * low * 1.1 + driven * (1 - low) * size;
+      // 세게 밟다 발을 떼거나 기어를 바꾸면 뜨거운 배기관에 남은 연료가 몇 번 터져요.
+      this.heat += (pedal - this.heat) * 0.00009;
+      if (this.heat > 0.6 && pedal < 0.35 && hz > 165) { this.bangs = 1 + Math.floor(Math.random() * 3.5); this.heat = this.gap = 0; }
+      if (this.bangs && --this.gap <= 0) { this.bangs--; this.gap = sampleRate * (0.03 + Math.random() * 0.09); this.blast = 0.5 + Math.random() * 0.5; }
+      this.blast *= 0.9965;
+      this.crack += ((Math.random() * 2 - 1) * this.blast - this.crack) * (isOutside ? 0.45 : 0.14);
+      const bang = this.blast * 0.12 + this.crack * (isOutside ? 0.7 : 0.5);
+      out[n] = Math.tanh((x * alive + bang) * 1.6) * this.real + (out[n] || 0) * (1 - this.real);
+    }
   }
   process(_inputs, [output], params) {
-    const out = output[0];
-    const { exhaust, rasp, boom } = this;
+    const out = output[0], isPlaying = this.needles && (params.real[0] > 0 || this.real > 0.001);
+    if (isPlaying && this.real > 0.999) { this.play(out, params); return true; }
+    const { exhaust, rasp, boom } = this, revs = this.rpm;
     boom.tune(62 + this.rpm * 0.005, 0.9);
     exhaust.tune(120 + this.rpm * 0.03 + this.load * 70, 0.8);
     rasp.tune(520 + this.rpm * 0.05 + this.load * 160, 0.7);
@@ -74,6 +137,7 @@ class Engine extends AudioWorkletProcessor {
       this.dc += (body - this.dc) * 0.003;
       out[n] = Math.tanh((body - this.dc) + breath) * 0.8;
     }
+    if (isPlaying) { this.rpm = revs; this.play(out, params); }
     return true;
   }
 }

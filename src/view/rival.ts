@@ -4,6 +4,9 @@ import { findMark, findPull, isBraking, stayAhead } from '../sim/trace.ts';
 import type { Burst } from './burst.ts';
 import { createBeam, Other, shadeAt, type Leader, type Parts } from './other.ts';
 
+/** 내 차와 헷갈리지 않는 칠 */
+const PAINT = 0xb98a2c;
+
 /** 함께 달리는 차: 내 최고 기록, 없으면 다음 목표. 아직 기록이 하나도 없는 사람에게는 길을 보여 주는 앞차예요. 부딪히지 않고, 겹치면 앞이 안 보이니 가까워질수록 옅어져요. */
 export class Rival {
   readonly beam = createBeam();
@@ -14,7 +17,7 @@ export class Rival {
   /** 이번 장면에 이 차가 있는 자리. 안 보이면 null */
   leader: Leader | null = null;
 
-  constructor(parts: Parts) { this.car = new Other(parts); }
+  constructor(parts: Parts) { this.car = new Other(parts, PAINT, '7'); }
 
   get group() { return this.car.group; }
 

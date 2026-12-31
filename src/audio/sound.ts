@@ -2,9 +2,11 @@ import { clamp, hash, lerp, noise1, smoothstep } from '../sim/random.ts';
 import { CAR, type Car } from '../sim/car.ts';
 import { lookBeside } from '../sim/beside.ts';
 import type { Drive, Impact } from '../sim/drive.ts';
+import type { Fans } from '../sim/stage.ts';
 import engineSource from './engine-worklet.js?raw';
 import { findPlough, guessGear, hearNeighbour, type Neighbour } from './other.ts';
 import { CLOD, type Samples } from './samples.ts';
+import { readTakes, type Takes } from './takes.ts';
 
 /** 알갱이 소리를 다른 층과 같은 크기로 맞추는 배수 */
 const GRIT = 2;
@@ -12,6 +14,9 @@ const GRIT = 2;
 const OPEN = 20000;
 /** 차 안에서 바깥 소리가 먹먹해지기 시작하는 높이(Hz). 이게 없으면 창을 다 내린 것처럼 쉬익 소리만 커요. 높이면 1~4 kHz가 귀를 찔러요. */
 const SHELL = 1000;
+
+/** 달리는 차의 바로 뒤에서 듣는 높이(Hz). 철판이 없어 배기음의 높은 결까지 들려요. */
+const BEHIND = 5000;
 
 /** 터널에서 벽에 부딪혀 돌아온 소리가 차 안까지 차오르는 몫. pitch·shell·engine은 더 열리는 높이(Hz), tyre는 바퀴 소리의 배수예요. */
 const TUNNEL = { tyre: 1.2, pitch: 250, shell: 500, engine: 700, power: 0.1, echo: 1 };
@@ -23,10 +28,11 @@ const ROADSIDE_WIND = 0.3;
 
 /** 걸러 낸 잡음 한 번: 높이(Hz), 뾰족한 정도, 크기, 길이(초) */
 type Pop = readonly [frequency: number, Q: number, size: number, length: number];
-/** 기어봉이 빠지는 "철"과 물리는 "컥". 기어가 바뀐 뒤의 초(at)는 손이 기어봉을 미는 때(cabin.ts의 SHIFT)에 맞춰요. */
+/** 순차 변속기의 봉을 당기는 "틱", 톱니가 한 번에 맞물리는 "컥", 봉이 제자리로 튕기는 "톡". 기어가 바뀐 뒤의 초(at)는 손이 봉을 당기는 때(cabin.ts의 shiftGear)에 맞춰요. */
 const GATE: readonly { at: number; pops: readonly Pop[] }[] = [
-  { at: 0.14, pops: [[1900, 2.2, 0.28, 0.04], [430, 2, 0.55, 0.07]] },
-  { at: 0.21, pops: [[1350, 1.8, 0.45, 0.07], [330, 2, 1.15, 0.12], [105, 1.5, 0.8, 0.14]] },
+  { at: 0.16, pops: [[3100, 3, 0.26, 0.02], [1500, 2.5, 0.3, 0.03]] },
+  { at: 0.21, pops: [[2500, 2, 0.6, 0.03], [760, 2, 1.15, 0.05], [160, 1.5, 1.1, 0.1]] },
+  { at: 0.33, pops: [[1800, 3, 0.15, 0.025]] },
 ];
 
 /** 운전석에서 듣는 자리 -1(왼쪽)..1(오른쪽). 기어봉은 오른손 옆에 있어요. */
@@ -35,11 +41,14 @@ const STICK = 0.35, DOOR = 0.75;
 /** 바로 옆에 붙은 친구 차의 엔진과 바퀴 크기, 창 너머로 들리는 엔진의 높이(Hz). 내 엔진(500 Hz 안팎)보다 밝아야 다른 차인 줄 알아요. */
 const OTHER = { engine: 0.85, plough: 6, tyre: 2.6, tone: 1500 };
 
+/** 녹음한 엔진 소리를 듣는 크기와, 차 안에서 걸러 듣는 높이(Hz). 흡음재를 떼어 낸 경기차라 바람과 바퀴(road)보다 엔진이 앞서요. */
+const REAL = { size: 0.6, road: 0.4, body: 9000, tone: 2600 };
+
 /** 난간 기둥 사이(m). rail.ts가 세우는 간격이에요. */
 const RAIL_POST = 4;
 
-/** 듣는 자리. 운전석, 세워 둔 차 옆, 길가. 길가에서는 차까지의 거리(m)와 다가오는 빠르기(m/s)에 따라 달라져요. */
-export type Ear = 'seat' | 'parked' | { far: number; closing: number };
+/** 듣는 자리. 운전석, 달리는 차의 바로 뒤, 세워 둔 차 옆, 길가. 길가에서는 차까지의 거리(m)와 다가오는 빠르기(m/s)에 따라 달라져요. */
+export type Ear = 'seat' | 'chase' | 'parked' | { far: number; closing: number };
 
 /** 문고리가 풀리는 "철컥"과, 문이 닫히며 바깥이 먹먹해지는 "텅" */
 const DOOR_OPEN: readonly Pop[] = [[2100, 2.5, 0.5, 0.03], [820, 2, 0.7, 0.05]], DOOR_SHUT: readonly Pop[] = [[78, 1.1, 5, 0.2], [210, 1.4, 2.6, 0.13], [1500, 2, 0.6, 0.035]];
@@ -56,6 +65,10 @@ const ROUGH = { bump: 3.1, joint: 12.4, calm: 0.82 };
 
 /** 친구 차의 소리. 엔진은 내 엔진과 함께 차체를 거치고, 바퀴는 길 소리와 함께 들려요. */
 interface OtherVoice { engine: AudioWorkletNode; gain: GainNode; side: StereoPannerNode; tyre: Layer; tyreSide: StereoPannerNode; gear: number }
+
+interface Voice { filter: BiquadFilterNode; gain: GainNode; side: StereoPannerNode }
+/** 관중 소리의 크기와, 차 안에서 들리는 높이(Hz) */
+const FANS = { crowd: 0.5, cheer: 0.9, tone: 1700 };
 
 interface Layer { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode }
 
@@ -87,8 +100,11 @@ export class Sound {
   /** 단추 소리는 멈춘 동안에도 나야 해서 따로 나가요. */
   private readonly buttons: GainNode;
   private engine: AudioWorkletNode | null = null;
+  /** 진짜 차에서 녹음한 소리. 다 받기 전이거나 못 받으면 계산해 낸 소리를 써요. */
+  private takes: Takes | null = null;
   /** 친구가 처음 가까이 왔을 때 만들어요. 혼자 달리는 판에는 없어요. */
   private other: OtherVoice | null = null;
+  private fans: { crowd: Voice; cheer: Voice } | null = null;
   private readonly tyre: Layer;
   /** 바퀴가 눈을 긁는 소리. 미끄러질 때와 브레이크를 밟을 때 커져요. */
   private readonly grit: Layer;
@@ -162,8 +178,20 @@ export class Sound {
   async load(): Promise<void> {
     // blob: 주소는 파일을 두 번 눌러 연 경우(file://)에 막혀서 data: 주소로 넘겨요.
     await this.ctx.audioWorklet.addModule(`data:text/javascript;charset=utf-8,${encodeURIComponent(engineSource)}`);
-    this.engine = new AudioWorkletNode(this.ctx, 'engine', { outputChannelCount: [1] });
+    this.engine = this.createEngine();
     this.engine.connect(this.engineTone);
+  }
+
+  /** 받아 온 녹음(sounds.mp3)으로 바꿔 껴요. */
+  async useTakes(sound: ArrayBuffer): Promise<void> {
+    this.takes = await readTakes(this.ctx, sound);
+    for (const engine of [this.engine, this.other?.engine]) engine?.port.postMessage(this.takes.engine);
+  }
+
+  private createEngine(): AudioWorkletNode {
+    const engine = new AudioWorkletNode(this.ctx, 'engine', { outputChannelCount: [1] });
+    if (this.takes) engine.port.postMessage(this.takes.engine);
+    return engine;
   }
 
   /** 음악을 차 문짝 스피커를 거친 소리로 들려줘요. 멈춤 화면과 메뉴에서도 이어져요. */
@@ -193,9 +221,9 @@ export class Sound {
   /** 말소리가 나오는 동안 다른 소리를 살짝 낮춰요. */
   duck(isSpeaking: boolean): void { this.quiet = isSpeaking ? 0.62 : 1; }
 
-  /** ear가 null이면 멈춘 화면이라 조용해요. neighbour는 가장 가까운 친구의 차예요. */
-  update(drive: Drive, ear: Ear | null, neighbour: Neighbour | null = null): void {
-    const isRunning = ear === 'seat';
+  /** ear가 null이면 멈춘 화면이라 조용해요. neighbour는 가장 가까운 친구의 차, fans는 길가의 관중이에요. */
+  update(drive: Drive, ear: Ear | null, neighbour: Neighbour | null = null, fans: Fans | null = null): void {
+    const isRunning = ear === 'seat' || ear === 'chase', isInside = ear === 'seat';
     const { car, spot, road } = drive;
     const p = road.at(spot.s);
     const now = this.ctx.currentTime;
@@ -206,22 +234,25 @@ export class Sound {
     if (isRunning && this.last.drive === drive && this.last.gear !== car.gear) this.shift(now);
     this.last = { drive, gear: car.gear };
     if ((isRunning && drive.isCranking) !== Boolean(this.starter)) this.crank(now);
-    const { load, rpm } = drive;
+    const { load, rpm } = drive, isReal = Boolean(this.takes);
     if (this.engine) {
       set(this.engine.parameters.get('rpm')!, rpm * bend, 0.01);
       set(this.engine.parameters.get('load')!, load, 0.02);
+      this.engine.parameters.get('real')!.value = Number(isReal);
+      this.engine.parameters.get('outside')!.value = Number(!isRunning);
     }
     set(this.master.gain, ear ? this.volume * (isRunning ? 1 : ear === 'parked' ? 0.55 : 0.8) : 0, 0.12);
     set(this.buttons.gain, this.volume, 0.02);
-    set(this.body.frequency, isRunning ? 900 + p.tunnel * TUNNEL.engine : 3600, 0.03);
-    set(this.shell.frequency, isRunning ? SHELL + p.tunnel * TUNNEL.shell : OPEN, 0.03);
+    // 차 안에서 녹음한 소리는 이미 철판을 거쳤어요.
+    set(this.body.frequency, isReal ? REAL.body : isInside ? 900 + p.tunnel * TUNNEL.engine : 3600, 0.03);
+    set(this.shell.frequency, isInside ? SHELL + p.tunnel * TUNNEL.shell : isRunning ? BEHIND : OPEN, 0.03);
     set(this.mix.gain, this.quiet, 0.08);
     set(this.music.gain, this.volume * this.levels.music * this.quiet, 0.08);
     // 부딪히는 소리와 코드라이버의 말이 묻히지 않게, 이어지는 소리는 한계보다 낮춰 둬요.
-    set(this.engineGain.gain, 0.5 * this.levels.engine * near * (1 + p.tunnel * TUNNEL.power));
-    set(this.road.gain, 0.56 * this.levels.road);
+    set(this.engineGain.gain, (isReal ? REAL.size : 0.5) * this.levels.engine * near * (1 + p.tunnel * TUNNEL.power));
+    set(this.road.gain, (isReal ? REAL.road : 0.56) * this.levels.road);
     set(this.panel.gain, 0.56 * this.levels.road);
-    set(this.engineTone.frequency, roadside ? 700 + load * 900 : 260 + load * 90 + rpm * 0.02 + p.tunnel * TUNNEL.engine, 0.1);
+    set(this.engineTone.frequency, isReal ? roadside ? 900 + 7000 * Math.min(1, near) : isInside ? REAL.tone + load * 1500 + p.tunnel * 1500 : BEHIND + load * 3000 : roadside ? 700 + load * 900 : 260 + load * 90 + rpm * 0.02 + p.tunnel * TUNNEL.engine, 0.1);
     set(this.echo.gain, p.tunnel * TUNNEL.echo * Math.min(1, near), 0.15);
     const deep = Math.max(smoothstep(3.7, 5, Math.abs(spot.lat)), Math.abs(drive.lean));
     const snow = 1 - p.tunnel;
@@ -243,6 +274,7 @@ export class Sound {
     set(this.wade.filter.frequency, 250 + v * 8, 0.08);
     set(this.wade.source.playbackRate, 0.5 + clamp(v / 30, 0, 1) * 0.3, 0.1);
     if (isRunning) this.jolt(now, drive, deep * push);
+    this.hearFans(ear ? fans : null, isRunning, now);
     this.hearOther(isRunning && !drive.isBuried ? neighbour ?? findPlough(drive) : null, p.tunnel);
     // 서 있어도 히터 바람이 낮게 깔려요. 눈에 덮이면 바람이 닿지 않아요.
     if (!isRunning) return this.blow(now, roadside ? ROADSIDE_WIND : 1);
@@ -288,6 +320,25 @@ export class Sound {
     this.pop(now + (CAR.front + CAR.rear) / Math.max(v, 4), power * 0.75, THUMP, pan, this.panel);
   }
 
+  /** 관중의 웅성거림과 경적, 차가 다가올 때의 환호. 차 안에서는 철판 너머로 먹먹하게 들려요. */
+  private hearFans(fans: Fans | null, isRunning: boolean, now: number): void {
+    if (!this.takes || (!this.fans && !fans?.size)) return;
+    const { crowd, cheer } = this.fans ??= { crowd: this.loop(this.takes, 'crowd'), cheer: this.loop(this.takes, 'cheer') };
+    for (const [voice, size] of [[crowd, FANS.crowd * (fans?.size ?? 0)], [cheer, FANS.cheer * (fans?.thrill ?? 0)]] as const) {
+      voice.gain.gain.setTargetAtTime(size * this.levels.road, now, 0.12);
+      voice.filter.frequency.setTargetAtTime(isRunning ? FANS.tone : OPEN, now, 0.05);
+      voice.side.pan.setTargetAtTime((fans?.pan ?? 0) * DOOR, now, 0.05);
+    }
+  }
+
+  private loop({ buffer, clip }: Takes, name: 'crowd' | 'cheer'): Voice {
+    const { from, length } = clip(name), source = new AudioBufferSourceNode(this.ctx, { buffer, loop: true, loopStart: from, loopEnd: from + length });
+    const filter = new BiquadFilterNode(this.ctx, { type: 'lowpass', frequency: OPEN, Q: 0.4 }), gain = new GainNode(this.ctx, { gain: 0 }), side = this.aside(0);
+    source.connect(filter).connect(gain).connect(side);
+    source.start(0, from + Math.random() * length);
+    return { filter, gain, side };
+  }
+
   /** 옆 차의 배기음과 눈길 긁는 소리. 스쳐 갈 때 높았다가 낮아져요. */
   private hearOther(neighbour: Neighbour | null, tunnel: number): void {
     // 엔진 소리를 못 만드는 브라우저에서는 옆 차의 것도 못 만들어요.
@@ -299,6 +350,9 @@ export class Sound {
     const { size, pan, bend, rpm, load } = hearNeighbour(neighbour, other.gear), v = neighbour.speed;
     set(other.engine.parameters.get('rpm')!, rpm * bend, 0.03);
     set(other.engine.parameters.get('load')!, load);
+    // 제설차는 랠리차가 아니라 계산해 낸 낮은 소리를 그대로 써요.
+    other.engine.parameters.get('real')!.value = Number(Boolean(this.takes) && !neighbour.idle);
+    other.engine.parameters.get('outside')!.value = 1;
     set(other.gain.gain, OTHER.engine * this.levels.engine * size * (neighbour.idle ? OTHER.plough : 1) * (1 + tunnel * TUNNEL.power));
     set(other.tyre.gain.gain, OTHER.tyre * size * clamp(v / 28, 0, 1.2) ** 2);
     set(other.tyre.filter.frequency, (700 + v * 16) * bend);
@@ -306,7 +360,7 @@ export class Sound {
   }
 
   private createOther(): OtherVoice {
-    const { ctx } = this, engine = new AudioWorkletNode(ctx, 'engine', { outputChannelCount: [1] }), gain = new GainNode(ctx, { gain: 0 }), side = this.aside(0), tyreSide = this.aside(0, this.road);
+    const { ctx } = this, engine = this.createEngine(), gain = new GainNode(ctx, { gain: 0 }), side = this.aside(0), tyreSide = this.aside(0, this.road);
     // 낮은 울림까지 겹치면 소리가 한계를 넘어요. 그 자리는 내 엔진 몫이에요.
     engine.connect(new BiquadFilterNode(ctx, { type: 'highpass', frequency: 130, Q: 0.5 })).connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OTHER.tone, Q: 0.5 })).connect(gain).connect(side);
     return { engine, gain, side, tyre: this.layer(this.noise, 'bandpass', 900, 0.6, 0.9, 0, tyreSide), tyreSide, gear: 0 };
@@ -323,9 +377,9 @@ export class Sound {
     set(this.cover.frequency, OPEN, 0.02);
   }
 
-  /** 문을 열고 타서 닫아요. shut은 닫힐 때까지의 시간(초)이에요. */
-  board(shut: number): void {
-    const now = this.ctx.currentTime;
+  /** wait초 뒤에 문을 열고 타서 닫아요. shut은 여는 때부터 닫힐 때까지의 시간(초)이에요. */
+  board(shut: number, wait = 0): void {
+    const now = this.ctx.currentTime + wait;
     this.pop(now + 0.02, this.volume, DOOR_OPEN, -0.4, this.buttons);
     // 타다가 멈추면 문 닫히는 소리도 같이 조용해져요.
     this.pop(now + shut, 1, DOOR_SHUT, -0.3, this.master);

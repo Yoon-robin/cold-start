@@ -1,7 +1,8 @@
 // 빌드한 파일의 셰이더가 다 만들어지는지 봐요. 셰이더가 깨지면 그 물건만 조용히 안 그려져요(유리가 사라져도 시험은 통과해요).
 //   node tools/shaders.mjs [폴더] [옛 폴더]   → 옛 빌드를 주면 셰이더가 같은지도 견줘요(빌드 설정만 바꿨을 때)
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { sleep, visit } from './browser.mjs';
 
 const [folder = 'dist', older] = process.argv.slice(2);
@@ -15,7 +16,12 @@ const bare = (text) => text.replace(/\/\*[^]*?\*\//g, '').split('\n').map((line)
 
 async function read(from) {
   const page = readFileSync(`${from}/index.html`, 'utf8').replace('<head>', `<head>${HOOK}`);
-  const server = createServer((_request, reply) => { reply.setHeader('content-type', 'text/html; charset=utf-8'); reply.end(page); });
+  const server = createServer(({ url }, reply) => {
+    const path = new URL(url, 'http://localhost').pathname, file = `${from}/${basename(path)}`;
+    if (path === '/') reply.setHeader('content-type', 'text/html; charset=utf-8').end(page);
+    else if (existsSync(file)) reply.end(readFileSync(file));
+    else reply.writeHead(404).end();
+  });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   try {
     return await visit({ url: `http://127.0.0.1:${server.address().port}` }, async ({ run, errors }) => {

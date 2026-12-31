@@ -19,8 +19,8 @@ const ELBOW_BACK = new THREE.Vector3(135, -15, 120);
 
 function glove(m: Finishes, radius: number) {
   const g = new THREE.Group();
-  part(g, m.hide, gloveSkin(radius, new THREE.Color(0x3a2c24)));
-  for (const a of [20, 1, -17]) part(g, m.hide, tube(seam(radius, a, -62, -12), 0.8, 5, 22), 0x1d1410);
+  part(g, m.cloth, gloveSkin(radius, new THREE.Color(0x292932)));
+  for (const a of [20, 1, -17]) part(g, m.cloth, tube(seam(radius, a, -62, -12), 1.4, 4, 16), 0x5d1f1b);
   batch(g);
   return g;
 }
@@ -36,7 +36,7 @@ function sleeve(m: Finishes, side: number) {
       return [Math.cos(a) * r, (height + folds * (Math.sin(a * 2 + t * 0.6) + 0.6 * Math.cos(a - t))) / 410, Math.sin(a) * r * 0.92];
     });
   const cuff = [[-12, 24], [-10, 32], [-6, 35], [-3, 34], [2, 35], [26, 34], [29, 36], [35, 34], [40, 31]];
-  part(arm, m.cloth, skin(cuff.map(([h, r]) => ring(h, r, 1)), true, true), 0x282a2c);
+  part(arm, m.cloth, skin(cuff.map(([h, r]) => ring(h, r, 1)), true, true), 0x353640);
   const rows = [[25, 32, 1], [27, 40, 2], [32, 44, 3], [36, 43, 3], [39, 46, 3], [51, 49, 5], [62, 48, 6],
     [69, 44, 6], [76, 50, 7], [94, 55, 8], [108, 54, 9], [118, 48, 9], [123, 47, 9], [129, 52, 9],
     [149, 57, 10], [175, 60, 8], [190, 56, 8], [196, 53, 8], [203, 58, 8], [241, 64, 7], [264, 63, 8],
@@ -46,13 +46,13 @@ function sleeve(m: Finishes, side: number) {
   surface.forEach((row, i) => row.forEach(([, y], j) => {
     jacket.attributes.uv.setXY(i * row.length + j, j / row.length * 3, y * 4.1);
   }));
-  part(arm, m.nylon, jacket, 0x414b57);
-  for (const j of side < 0 ? [5, 6] : [10, 11]) {
+  part(arm, m.cloth, jacket, 0x1f2a40);
+  for (const j of [22, 23, 24]) {
     const welt = surface.map(row => [row[j], row[j + 1]].map(([x, y, z], k): Point => {
-      const blend = k ? 0.19 : 0;
+      const blend = k ? 1 : 0;
       return [x * blend + row[j][0] * (1.014 - blend), y * blend + row[j][1] * (1 - blend), z * blend + row[j][2] * (1.014 - blend)];
     }));
-    part(arm, m.cloth, skin(welt), 0x242c33);
+    part(arm, m.cloth, skin(welt), 0x7d1b18);
   }
   for (const i of [2, 4, 12, 17]) part(arm, m.cloth, skin([ring(rows[i][0], rows[i][1] + 0.65, rows[i][2]), ring(rows[i][0] + 1.5, rows[i][1] + 1, rows[i][2])], true), 0x192430);
   batch(arm);
@@ -83,7 +83,7 @@ export class Hands {
       hand.add(palm);
       const arm = sleeve(m, side);
       this.group.add(arm);
-      return { angle: side < 0 ? Math.PI - 0.62 : 0.585, elbow: new THREE.Vector3(side * 295, -315, 300), hand, arm };
+      return { angle: side < 0 ? Math.PI - 0.51 : 0.47, elbow: new THREE.Vector3(side * 295, -315, 300), hand, arm };
     });
     this.update(0, 0, new THREE.Vector3());
   }

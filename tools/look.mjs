@@ -144,7 +144,8 @@ const jobs = {
       const crash = `rally.drive.outcome = { kind: 'crash', cause: 'rail' }; 1`;
       await take('메뉴', 900); await press('#openSettings');
       // 창이 미끄러져 들어오는 도중에 재면 섬에 걸친 것으로 나와요.
-      await until(`!document.querySelector('dialog[open]').getAnimations({ subtree: true }).some((a) => a.playState === 'running')`); await take('설정', 400); await press('#closeSettings');
+      const settled = (box) => until(`!document.querySelector('${box}').getAnimations({ subtree: true }).some((a) => a.playState === 'running')`);
+      await settled('dialog[open]'); await take('설정', 400); await press('#closeSettings');
       await press('.way'); await key('keyDown', 'KeyW', 'w'); await until('rally.drive.started'); await sleep(1500); await key('keyUp', 'KeyW', 'w'); await take('출발 직후');
       // 구간 차이 판이 떠 있는 동안, 그리고 굽이 기록이 없는 이른 사고. 바쁘면 손 떼는 신호가 늦어 그새 가로등에 박아 결과 창이 뜨니(가속만 9초), 새 판에서 봐요.
       await until(`!document.getElementById('delta').hidden`, { first: `rally.start('sprint'); rally.place(640, 20)` }); await take('구간 차이', 300);
@@ -156,7 +157,7 @@ const jobs = {
       await press('#practise'); await until('rally.drive.practice'); await run(`rally.place(rally.drive.practice.end + 12, 14); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('연습을 마치면', 600);
       await press('#carryOn'); await until(`rally.drive.rescues === 2 && !rally.drive.practice`); await take('이어 달리기', 700); await tap(300);
       // 완주와 눈보라는 바로 앞까지 옮겨 놓고 봐요.
-      await run(`rally.place(2985, 20); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('완주 결과', 600);
+      await run(`rally.place(2985, 20); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await settled('#board'); await take('완주 결과', 600);
       await press('#photo'); await until(`document.getElementById('album').open`); await take('기념사진', 700); await press('#closePhoto');
       await press('#leave'); await take('메뉴(기록 있음)', 700);
       await press('.way[data-mode=endless]'); await sleep(700); await tap(500);

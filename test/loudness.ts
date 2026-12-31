@@ -1,4 +1,5 @@
 import { Samples } from '../src/audio/samples.ts';
+import { fetchTakes } from '../src/audio/takes.ts';
 import { Sound } from '../src/audio/sound.ts';
 import type { Drive } from '../src/sim/drive.ts';
 
@@ -8,6 +9,8 @@ export async function measureLoudness(drive: Drive, isRunning = true, seconds = 
   const ctx = new OfflineAudioContext(1, rate * seconds, rate);
   const sound = new Sound(ctx, new Samples());
   await sound.load();
+  const takes = await fetchTakes();
+  if (takes) await sound.useTakes(takes);
   sound.update(drive, isRunning ? 'seat' : null);
   const data = (await ctx.startRendering()).getChannelData(0).subarray(rate * 0.8);
   let sum = 0, peak = 0;

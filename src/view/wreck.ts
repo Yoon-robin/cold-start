@@ -5,7 +5,7 @@ import { noise1, smoothstep } from '../sim/random.ts';
 import { findRest, type Road } from '../sim/road.ts';
 import { FULL_BEAM } from './other.ts';
 import type { Lamp } from './roadside.ts';
-import { buildShell, buildTails } from './sedan.ts';
+import { livery, MY_NUMBER, buildShell, buildTails } from './rally.ts';
 import { SHINE } from './snowfall.ts';
 import { paintGlow } from './textures.ts';
 
@@ -28,18 +28,18 @@ export class Wreck {
   private s = 0;
   /** 아직 거기까지 놓이지 않은 길 */
   private road: Road | null = null;
-  private readonly shell = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
+  private readonly shell = new THREE.MeshLambertMaterial({ vertexColors: true, map: livery(), transparent: true });
   private readonly snow = new THREE.MeshLambertMaterial({ color: DRIFT, transparent: true });
   private readonly lamp = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true });
   private readonly glow = new THREE.SpriteMaterial({ map: paintGlow(), ...SHINE, depthWrite: false, fog: true });
   private readonly halos: THREE.Sprite[];
 
   constructor() {
-    // 지붕, 앞 덮개, 짐칸 위와 차 둘레
-    const snow = [mound(0, 1.38, 0.34, 0.66, 0.24, 0.72), mound(0, 0.8, -1.5, 0.95, 0.34, 0.95), mound(0, 0.85, 1.85, 0.9, 0.2, 0.42),
+    // 지붕, 앞 덮개, 뒷유리 아래와 차 둘레
+    const snow = [mound(0, 1.401, 0.49, 0.62, 0.062, 0.61), mound(0, 0.8, -1.5, 0.95, 0.34, 0.95), mound(0, 0.975, 1.775, 0.71, 0.123, 0.265),
       mound(-1, 0.05, -0.5, 1.15, 0.72, 3), mound(1, 0.05, 0.2, 1.2, 0.85, 3.2), mound(0, 0.05, -2.4, 1.8, 0.85, 1.5), mound(0.25, 0.05, 2.7, 1.5, 0.42, 1.1)];
-    this.halos = [-1, 1].map((side) => new THREE.Sprite(this.glow).translateX(side * (CAR.halfWidth - 0.2)).translateY(0.69).translateZ(2.4));
-    this.group.add(new THREE.Mesh(buildShell('4729'), this.shell), new THREE.Mesh(mergeGeometries(snow), this.snow), new THREE.Mesh(buildTails(), this.lamp), ...this.halos);
+    this.halos = [-1, 1].map((side) => new THREE.Sprite(this.glow).translateX(side * 0.65).translateY(0.79).translateZ(2.13));
+    this.group.add(new THREE.Mesh(buildShell(MY_NUMBER), this.shell), new THREE.Mesh(mergeGeometries(snow), this.snow), new THREE.Mesh(buildTails(), this.lamp), ...this.halos);
     this.group.rotation.order = 'YXZ';
     this.group.visible = false;
   }

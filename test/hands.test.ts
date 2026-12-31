@@ -24,7 +24,7 @@ test('두 손은 자리를 건너뛰지 않고, 좌우가 거울처럼 같아요
 });
 
 test('장갑은 사람 손 크기고, 테를 파고들지 않고 뚫린 데가 없어요', () => {
-  const radius = 182, glove = gloveSkin(radius, new THREE.Color(1, 1, 1)), at = glove.attributes.position, edges = new Map<string, number>();
+  const radius = 159, glove = gloveSkin(radius, new THREE.Color(1, 1, 1)), at = glove.attributes.position, edges = new Map<string, number>();
   glove.computeBoundingBox();
   const size = glove.boundingBox!.getSize(new THREE.Vector3());
   // 테를 감아쥐어서 편 손(19 cm)보다 짧아요.
@@ -44,7 +44,7 @@ test('장갑은 사람 손 크기고, 테를 파고들지 않고 뚫린 데가 �
 
 test('손목은 마디보다 운전자 쪽 뒤에 있고, 장갑이 거기까지 와요', () => {
   assert.ok(WRIST.z > 60 && WRIST.z < 110);
-  const at = gloveSkin(182, new THREE.Color(1, 1, 1)).attributes.position, p = new THREE.Vector3();
+  const at = gloveSkin(159, new THREE.Color(1, 1, 1)).attributes.position, p = new THREE.Vector3();
   let near = Infinity;
   for (let i = 0; i < at.count; i++) near = Math.min(near, p.fromBufferAttribute(at, i).distanceTo(WRIST));
   assert.ok(near < 32, `소매와 ${near.toFixed(0)} mm 떨어졌어요`);

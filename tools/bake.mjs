@@ -1,14 +1,15 @@
 // 여러 순간의 소리를 실시간보다 빨리 구워, 그림(가로 시간, 세로 음높이)과 0.5초마다의 크기(dB)로 보여 줘요. 개발 서버(5183)를 켜 두고 써요.
+//   PLAIN=1이면 녹음 없이 계산해 낸 엔진 소리로 구워요.
 //   node tools/bake.mjs 이름 [순간…]     순간을 안 적으면 전부. 그림은 shots/bake-이름.jpg
 // 마지막 칸 "귀"는 사람 귀에 맞춘 크기(A 보정)예요. 3 dB쯤 달라야 알아채요. 원작과 견줄 때는 ears.mjs를 써요.
 import { writeFileSync } from 'node:fs';
 import { visit } from './browser.mjs';
 const [, , name, ...only] = process.argv;
-const PAGE = `(async (only) => {
+const PAGE = `(async (only, isPlain) => {
   const { Sound } = await import('/src/audio/sound.ts'), { Samples } = await import('/src/audio/samples.ts');
   const { Drive, Course } = await import('/src/sim/drive.ts'), { placeAt } = await import('/test/place.ts'), { botInput } = await import('/test/bot.ts');
-  const { placeNeighbour } = await import('/src/audio/other.ts');
-  const { stopAt } = await import('/src/sim/stops.ts');
+  const { placeNeighbour } = await import('/src/audio/other.ts'), { fetchTakes } = await import('/src/audio/takes.ts');
+  const { stopAt } = await import('/src/sim/stops.ts'), { buildStage, hearFans } = await import('/src/sim/stage.ts');
   const { START, STEP } = await import('/src/sim/road.ts');
   const rng = (n) => () => { n = (n * 1103515245 + 12345) % 2147483648; return n / 2147483648; }; const RATE = 48000, course = (n) => new Course(n), samples = new Samples();
   const find = (road, from, test) => { for (let s = from; s < from + 9000; s += 2) { road.extend(s + 300); if (test(road.at(s), s)) return s; } throw Error('없음'); };
@@ -25,6 +26,7 @@ const PAGE = `(async (only) => {
     '빙판': { t: 5, make: () => near(1234, (p) => p.ice > 0.6, 35, 20, 'sprint'), input: (d) => botInput(d, 0.5) },
     '눈보라': { t: 6, make: () => { const d = placeAt(course(1234), 2650, 0, 20, 'endless'); d.distance = 2650; d.front = 2650 - 80; return d; }, input: botInput, each: (d, t) => { d.front = d.spot.s - Math.max(8, 80 - t * 14); } },
     '난간': { t: 4, make: () => near(1234, (p) => p.rail === 1 && !p.tunnel, 0, 22, 'sprint'), input: (d, t) => ({ steer: t < 2.5 ? 0.18 : -0.3, throttle: 0.7, brake: 0 }) },
+    '뒤에서': { t: 7, make: () => new Drive('sprint', course(1234)), input: (d) => ({ ...botInput(d), throttle: 1 }), ear: 'chase' },
     '길가': { t: 7, make: () => placeAt(course(1234), OPEN, 0, 24, 'sprint'), input: botInput, ear: 1 },
     '눈속': { t: 6, make: () => placeAt(course(1234), OPEN, 0, 20, 'sprint'), input: (d) => ({ ...botInput(d), throttle: 0.6, brake: 0 }), each: (d, t) => { const lat = t < 1.5 ? 0 : t < 3 ? 3.9 : t < 4.5 ? 4.8 : 0, p = d.road.at(d.spot.s); Object.assign(d.car, { x: p.x + Math.cos(p.psi) * lat, z: p.z + Math.sin(p.psi) * lat, psi: p.psi, vx: 20, vy: 0, r: 0 }); } },
     '비비기': { t: 4, make: () => near(1234, (p) => p.rail === 1 && !p.tunnel, 0, 20, 'sprint'), input: (d) => ({ steer: 0.05, throttle: 0.6, brake: 0 }), each: (d, t) => { if (t > 1 && t < 3) { const p = d.road.at(d.spot.s); d.car.psi = p.psi + 0.05; } }, say: (d) => d.scrape.force },
@@ -42,14 +44,14 @@ const PAGE = `(async (only) => {
     return Float64Array.from({ length: FFT / 2 }, (_, i) => (re[i] ** 2 + im[i] ** 2) * 16 / 3 / FFT / FFT); };
   const A = (f) => { const q = f * f; return (148693636 * q * q / ((q + 424.36) * Math.sqrt((q + 11599.29) * (q + 544496.41)) * (q + 148693636))) ** 2 * 1.585; };
   const bake = async (key) => {
-    Math.random = rng(7); const { t: seconds, make, input, each, ear } = S[key], drive = make(), ctx = new OfflineAudioContext(2, RATE * seconds, RATE), sound = new Sound(ctx, samples);
-    await sound.load();
+    Math.random = rng(7); const { t: seconds, make, input, each, ear } = S[key], drive = make(), stage = drive.mode === 'sprint' && (drive.road.extend(3500), buildStage(drive.road, drive.course.forest)), ctx = new OfflineAudioContext(2, RATE * seconds, RATE), sound = new Sound(ctx, samples);
+    await sound.load(); if (!isPlain) { await sound.useTakes(await fetchTakes()); await new Promise((d) => setTimeout(d, 200)); }
     const from = drive.road.at(drive.spot.s + 75), stand = { x: from.x + Math.cos(from.psi) * 7, z: from.z + Math.sin(from.psi) * 7 }, notes = [];
     const tick = (i) => { const t = i / 60; each?.(drive, t); drive.step(input(drive, t), 1 / 60);
       for (const impact of drive.impacts) { sound.hit(impact, drive.car); notes.push(t.toFixed(2) + impact.what + (impact.isFatal ? '!' : '')); }
       let e = 'seat';
-      if (ear) { const { car } = drive, x = stand.x - car.x, z = stand.z - car.z, far = Math.hypot(x, z), s = Math.sin(car.psi), c = Math.cos(car.psi); e = { far, closing: ((car.vx * s + car.vy * c) * x + (car.vy * s - car.vx * c) * z) / Math.max(far, 1) }; }
-      sound.update(drive, e, S[key].beside?.(drive, t) ?? null); if (S[key].say && i % 30 === 0) notes.push(S[key].say(drive).toFixed(1)); };
+      if (ear === 'chase') e = ear; else if (ear) { const { car } = drive, x = stand.x - car.x, z = stand.z - car.z, far = Math.hypot(x, z), s = Math.sin(car.psi), c = Math.cos(car.psi); e = { far, closing: ((car.vx * s + car.vy * c) * x + (car.vy * s - car.vx * c) * z) / Math.max(far, 1) }; }
+      sound.update(drive, e, S[key].beside?.(drive, t) ?? null, stage ? hearFans(stage, drive) : null); if (S[key].say && i % 30 === 0) notes.push(S[key].say(drive).toFixed(1)); };
     for (let i = 1; i < seconds * 60; i++) ctx.suspend(i / 60).then(() => { try { tick(i); } catch (error) { notes.push(String(error)); } ctx.resume(); });
     tick(0);
     const out = await ctx.startRendering(), l = out.getChannelData(0), r = out.getChannelData(1), mono = l.map((x, i) => (x + r[i]) / 2);
@@ -67,7 +69,7 @@ const PAGE = `(async (only) => {
   const all = [{ key: 'OPEN ' + OPEN, bad: '' }]; for (const key of only.length ? only : Object.keys(S)) all.push(await bake(key).catch((e) => ({ key, bad: String(e.stack) }))); return all;
 })`;
 await visit({}, async ({ run, stitch, errors }) => {
-  const all = await run(`${PAGE}(${JSON.stringify(only)})`);
+  const all = await run(`${PAGE}(${JSON.stringify(only)}, ${Boolean(process.env.PLAIN)})`);
   for (const { key, bad, peak, rows } of all) { console.log(`== ${key}  (30 60 120 250 500 1k 2k 4k 8k | 귀)`, bad ?? `가장 큰 값 ${peak}`); rows?.forEach((r, i) => console.log(String(i / 2).padStart(4), r.map((x) => String(x).padStart(5)).join(''))); }
   const w = 860; const html = all.filter((a) => a.png);
   const pic = await run(`(async (list) => { const c = new OffscreenCanvas(1740, Math.ceil(list.length / 2) * 240), g = c.getContext('2d'); for (const [i, { png, W }] of list.entries()) { const b = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob()); g.drawImage(b, (i % 2) * 870, Math.floor(i / 2) * 240, Math.min(${w}, W), 230); } const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); })(${JSON.stringify(html.map(({ png, W }) => ({ png, W })))})`);

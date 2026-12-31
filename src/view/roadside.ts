@@ -7,7 +7,7 @@ import { verge } from './verge.ts';
 import { rails } from './rail.ts';
 import { board as backing, convexMirror, cornerSign, gantry, streetLight } from './signs.ts';
 import { CAR } from '../sim/car.ts';
-import { SPRINT, type Mode } from '../sim/drive.ts';
+import type { Mode } from '../sim/drive.ts';
 import { housesOf, type Land } from '../sim/land.ts';
 import { hash } from '../sim/random.ts';
 import { GATE, LAMP_GAP, lampSide, START, TUNNEL_LAMP_GAP, type Road, type Sample } from '../sim/road.ts';
@@ -89,7 +89,7 @@ function retro(options: THREE.MeshLambertMaterialParameters, gain: number, uCar:
       .replace('#include <common>', `#include <common>\nuniform float uGain;\nuniform mat4 uCar;\n${STUCK}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float reach = length(vViewPosition);
-        vec3 eye = (uCar * vec4(cameraPosition, 1.)).xyz, lamp = vec3(0., .62, -2.1);
+        vec3 eye = (uCar * vec4(cameraPosition, 1.)).xyz, lamp = vec3(0., .72, -2.02);
         vec3 at = cameraPosition - vViewPosition * mat3(viewMatrix), spot = (uCar * vec4(at, 1.)).xyz;
         vec3 ray = normalize(spot - lamp), miss = ray - normalize(spot - eye);
         // 하향등은 위쪽을 잘라 비춰서, 가까이 다가간 표지일수록 위부터 어두워져요.
@@ -176,6 +176,7 @@ export class Roadside {
     if (isSame && this.job) while (!this.job.next().done);
     this.road = road;
     this.mode = mode;
+    this.gate.visible = mode !== 'sprint';
     this.job = undefined;
     for (const i of [...this.pieces.keys()]) if (!isSame || !this.isHome(i)) this.remove(i);
   }
@@ -214,8 +215,8 @@ export class Roadside {
     return isFull;
   }
 
-  /** 출발 표지. 메뉴에서는 제목과 겹쳐서 걷어 둬요. */
-  set hasGate(has: boolean) { this.gate.visible = has; }
+  /** 출발 표지를 세워 둘지 */
+  set hasGate(has: boolean) { this.gate.visible = has && this.mode !== 'sprint'; }
 
   setCar(inverse: THREE.Matrix4): void { this.uCar.value.copy(inverse); }
 
@@ -308,7 +309,6 @@ export class Roadside {
       }
     }
     if (this.mode !== 'sprint') for (let km = Math.max(1, Math.ceil(from / 1000)); km * 1000 < to; km++) this.addMilestone(group, parts, km);
-    if (this.mode === 'sprint' && from <= SPRINT && to > SPRINT) this.addGate(group, parts, SPRINT, '정상', '도착');
     this.assemble(group);
     if (from > GATE || to <= GATE) return;
     for (const batch of Object.values(parts)) batch.clear();

@@ -4,7 +4,7 @@ import { clamp, createRng, noise2, smoothstep } from '../sim/random.ts';
 import { START, STEP, type Road } from '../sim/road.ts';
 import { Batch, frame, iron, mound, sides, steel, V, type Frame } from './fixtures.ts';
 import type { Lamp } from './roadside.ts';
-import { buildShell } from './sedan.ts';
+import { buildShell, HALF_TRACK, livery, MY_NUMBER } from './rally.ts';
 import { SHINE } from './snowfall.ts';
 import { plaster, shopfront } from './summitPaint.ts';
 
@@ -18,7 +18,7 @@ const STONE = 4.08;
 const plate: THREE.BufferGeometry = new THREE.PlaneGeometry();
 
 function parkedCar() {
-  const body = buildShell('6083');
+  const body = buildShell(MY_NUMBER);
   const { color, normal, gloss, position } = body.attributes;
   // 밤에도 유리와 도장이 구분되도록 창의 반사광을 법선에 따라 칠해요.
   for (let i = 0; i < color.count; i++) {
@@ -28,7 +28,7 @@ function parkedCar() {
     const shine = g > 1.3 ? .008 + .037 * Math.sin(position.getY(i) * 11 + position.getZ(i) * .34) ** 8 : 0;
     for (let j = 0; j < 3; j++) color.array[3 * i + j] = color.array[3 * i + j] * t + shine * (1 - j * .29);
   }
-  return new THREE.Mesh(body, new THREE.MeshBasicMaterial({ vertexColors: true }));
+  return new THREE.Mesh(body, new THREE.MeshBasicMaterial({ vertexColors: true, map: livery() }));
 }
 
 function build(side: number, ground: (x: number) => number) {
@@ -229,20 +229,20 @@ function build(side: number, ground: (x: number) => number) {
   const pose = new THREE.Matrix4().makeRotationZ((ground(cx + 1) - ground(cx - 1)) / 2)
     .multiply(new THREE.Matrix4().makeRotationY(angle)).setPosition(cx, ground(cx) - .045, 2.45);
   const car: Frame = (x, y, z = 0) => new V(x, y, z).applyMatrix4(pose);
-  cap((x, y, z = 0) => car(x, y - .66 * Math.max(0, Math.abs(z - .3) - .61), z), 0, 1.365, .3, 1.33, .195, 1.89);
+  cap((x, y, z = 0) => car(x, y - .66 * Math.max(0, Math.abs(z - .3) - .61), z), 0, 1.408, .49, 1.23, .048, 1.32);
   cap((x, y, z = 0) => car(x, y + .14 * (z + 1.35), z), 0, .92, -1.43, 1.62, .17, 1.43);
-  cap(car, 0, .93, 1.8, 1.63, .16, .76);
+  cap(car, 0, .971, 1.77, 1.44, .126, .47);
   const under: Frame = (x, z, y = 0) => car(x, y, z);
   panel(under, 0, 0, .072, 3.65, 7.8, 640, 312, 128, 136, 1, 0, shade);
   panel(under, 0, 0, .073, 1.98, 4.35, 689, 365, 30, 30, 1, 0, shade);
   for (const d of sides) {
-    snow.box(car, 0x601814, d * .65, .69, 2.138, .31, .125, .021);
+    snow.box(car, 0x601814, d * .65, .79, 2.012, .31, .098, .021);
     for (const z of [-1.22, 1.36]) {
-      const hub = car(.88 * d, .31, z);
-      wall.rod(car(.67 * d, .31, z), hub, .31, 0x19191b, 16, .31, true);
-      snow.disc(car(.89 * d, .31, z), hub, .19, 0x484747, 12);
-      snow.disc(car(.9 * d, .31, z), hub, .12, 0x25262b, 12);
-      snow.disc(car(.91 * d, .31, z), hub, .075, 0x49484a, 8);
+      const hub = car(.925 * d, .31, z);
+      wall.rod(car(.737 * d, .31, z), hub, .31, 0x19191b, 16, .31, true);
+      snow.disc(car(.929 * d, .31, z), hub, .19, 0x484747, 12);
+      snow.disc(car(.932 * d, .31, z), hub, .12, 0x25262b, 12);
+      snow.disc(car(.936 * d, .31, z), hub, .075, 0x49484a, 8);
       mound(snow, car, d * .88, .055, z, .23, .096, .48, 0x4a4643);
     }
     const bottle = (h: number) => yard(-side * 8.94, .51 + d * .24, h);
@@ -250,7 +250,7 @@ function build(side: number, ground: (x: number) => number) {
     snow.rod(bottle(.95), bottle(1.08), .19, 0x888178, 10, .09);
     snow.rod(bottle(1.08), bottle(1.21), .098, 0x524848, 9, .098, true);
     snow.rod(bottle(.67), bottle(.74), .195, 0x6b3020, 10);
-    const rut: Frame = (x, z, y = 0) => car(d * .78 + x + side * .17 * Math.max(0, z - 2.5) ** 2, y, z);
+    const rut: Frame = (x, z, y = 0) => car(d * HALF_TRACK + x + side * .17 * Math.max(0, z - 2.5) ** 2, y, z);
     for (let i = 0; i < 21; i++) panel(rut, 0, 1.6 + i * .16, .082, .32, .29, 647, 361, 114, 38, 1, 0, shade);
     const drift: Frame = (x, y, z = 0) => yard(x, z, y);
     const tint = new THREE.Color(), moon = new THREE.Color(0x373842);

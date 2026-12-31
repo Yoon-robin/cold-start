@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { EARSHOT, placeNeighbour, type Neighbour } from '../audio/other.ts';
 import type { Follower } from '../net/follow.ts';
-import { NUMBERS, PAINTS } from '../net/paints.ts';
+import { PAINTS } from '../net/paints.ts';
 import type { Drive } from '../sim/drive.ts';
 import { lerp, smoothstep } from '../sim/random.ts';
 import { START } from '../sim/road.ts';
@@ -72,7 +72,7 @@ export class Friends {
     if (crew === this.crew) return;
     this.crew = crew;
     for (const { car, tag } of this.cars) { car.dispose(); tag.material.map!.dispose(); tag.material.dispose(); }
-    this.cars = (crew?.friends ?? []).map((friend) => ({ friend, car: new Other(this.parts, PAINTS[friend.id], NUMBERS[friend.id]), tag: createTag(friend.name) }));
+    this.cars = (crew?.friends ?? []).map((friend) => ({ friend, car: new Other(this.parts, PAINTS[friend.id]), tag: createTag(friend.name) }));
     this.group.clear();
     this.tags.clear();
     for (const { car, tag } of this.cars) {

@@ -22,7 +22,16 @@ export function part(parent: THREE.Object3D, material: THREE.Material, geo: Geom
     for (let i = 0; i < colors.length; i += 3) c.toArray(colors, i);
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   }
-  const mesh = new THREE.Mesh(geo, material);
+  if (material.userData.base) {
+    if (material.userData.kind === 0) {
+      const { position, uv } = geo.attributes;
+      for (let i = 0; i < position.count; i++) {
+        uv.setXY(i, (position.getX(i) + .4 * position.getZ(i)) / 95, (position.getY(i) - .83 * position.getZ(i)) / 95);
+      }
+    }
+    geo.setAttribute('finish', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count).fill(material.userData.kind), 1));
+  }
+  const mesh = new THREE.Mesh(geo, material.userData.base ?? material);
   parent.add(mesh);
   return mesh;
 }
@@ -107,10 +116,30 @@ export function face(w: number, h: number, r: number, u0 = 0, v0 = 0, u1 = 1, v1
 }
 
 export function tube(points: Point[], radius: number, segments = 6, steps = points.length - 1) {
-  const path = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
-  return new THREE.TubeGeometry(path, steps, radius, segments);
+  const knots = points.map(p => new THREE.Vector3(...p));
+  const last = knots.length - 1;
+  const path = steps === last ? knots : range(steps).map(t => {
+    const i = Math.min(last - 1, Math.floor(t * last)), u = t * last - i;
+    const a = knots[Math.max(0, i - 1)], b = knots[i], c = knots[i + 1], d = knots[Math.min(last, i + 2)];
+    return b.clone().lerp(c, u * u * (3 - 2 * u))
+      .addScaledVector(c.clone().sub(a), .5 * u * (1 - u) ** 2)
+      .addScaledVector(d.clone().sub(b), -.5 * u * u * (1 - u));
+  });
+  // 앞 단면의 축을 다음 단면에 투영해야 수직으로 꺾여도 관이 뒤집히지 않아요.
+  const axis = new THREE.Vector3(1, 0, 0);
+  return skin(path.map((p, i) => {
+    const tangent = path[Math.min(steps, i + 1)].clone().sub(path[Math.max(0, i - 1)]).normalize();
+    if (Math.abs(tangent.dot(axis)) > .999) axis.set(Math.abs(tangent.x) < .9 ? 1 : 0, Math.abs(tangent.x) < .9 ? 0 : 1, 0);
+    axis.projectOnPlane(tangent).normalize();
+    const other = tangent.clone().cross(axis);
+    return Array.from({ length: segments }, (_, j): Point => {
+      const a = TAU * j / segments;
+      return p.clone().addScaledVector(axis, radius * Math.cos(a)).addScaledVector(other, radius * Math.sin(a)).toArray();
+    });
+  }), true);
 }
 
 export function dial(profile: [radius: number, z: number][], n = 24) {
-  return new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), n).rotateX(Math.PI / 2);
+  return skin(profile.map(([r, z]) => Array.from({ length: n }, (_, i): Point =>
+    [r * Math.cos(TAU * i / n), r * Math.sin(TAU * i / n), z])), true);
 }
