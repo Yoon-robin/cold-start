@@ -1,0 +1,5 @@
+# 어느 PC에서 고쳐도 줄 끝이 섞이지 않게 해요.
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.ttf binary
