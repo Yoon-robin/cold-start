@@ -1,5 +1,5 @@
 // 화면에 안 띄운 진짜 브라우저를 임시 프로필로 열어, 개발 서버의 게임을 다뤄요.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,7 +32,8 @@ export async function visit({ size = 'pc', code = 1234, quality, url = process.e
   const profile = mkdtempSync(join(tmpdir(), 'cold-start-'));
   const child = spawn(BRAVE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--mute-audio', '--use-angle=d3d11', '--window-size=1920,1167', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   // 함께 연 다른 화면이 틀려서 도구가 먼저 끝나도 브라우저가 남지 않게 해요.
-  const close = () => child.kill();
+  // 윈도우에서는 창만 끄면 네트워크 프로세스가 남아, 바쁠 때는 방 연결과 프로필을 한참 더 쥐고 있어요. 딸린 것까지 같이 꺼요.
+  const close = () => { if (child.exitCode !== null) return; if (process.platform !== 'win32' || spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).status) child.kill(); };
   process.once('exit', close);
   try {
     const port = await new Promise((done, fail) => {
@@ -102,7 +103,7 @@ export async function visit({ size = 'pc', code = 1234, quality, url = process.e
   } finally {
     const gone = new Promise((done) => child.once('exit', done));
     process.off('exit', close);
-    child.kill();
+    close();
     await Promise.race([gone, sleep(3000)]);
     await sleep(300);
     try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (error) { console.log('임시 프로필을 못 지웠어요:', error.code); }
