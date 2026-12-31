@@ -42,5 +42,6 @@
 | 기준 장면 찍기, 사진과 섞어 순위 묻기 | `node tools/real.mjs 이름`, `python tools/rank.py 묶음 옛것 새것` |
 | 고치는 동안 그 자리만 바로 찍기 | `node tools/eye.mjs`를 켜 두고 `python tools/snap.py 이름 줄수 '[{"s":300}]'` |
 | 메뉴부터 완주까지 걷기, 이어지는 장면 | `node tools/look.mjs walk 이름`, `film`, `screens` |
+| 출발부터 다시 보기까지 소리를 넣은 영상 | `node tools/reel.mjs 이름` |
 
 명령은 Git Bash 기준이에요. 브라우저를 여는 도구는 한 번에 하나만 돌려요. 소리는 도구가 꺼요. `handover/` 폴더가 있는 PC라면 배포와 그 PC의 이야기는 거기에 있어요.

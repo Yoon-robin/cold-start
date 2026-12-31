@@ -25,8 +25,10 @@ class Needle {
   }
   /** 지금 자리의 높이가 바라는 높이(hz)에서 멀어졌거나 조각이 끝나 가면 새 자리를 골라요. */
   seek(phase, hz) {
-    if (this.fade < 1) return;
-    const { now } = this, at = phase + this.shift, isEnding = !now || at > now.hz.length - 3 || at < 0, off = isEnding ? 9 : Math.abs(Math.log(hz / now.hz[at | 0]));
+    const { now } = this, at = phase + this.shift, isEnding = !now || at > now.hz.length - 3 || at < 0;
+    // 옮겨 타는 동안에는 기다려요. 다만 그 사이 시점이 바뀌어 쉬고 있었다면 조각은 벌써 지나갔어요.
+    if (this.fade < 1 && !isEnding) return;
+    const off = isEnding ? 9 : Math.abs(Math.log(hz / now.hz[at | 0]));
     if (off < this.loose || (!isEnding && --this.rest > 0)) return;
     this.rest = 8;
     let least = 1e9, take = null, spot = 0, gain = 0;

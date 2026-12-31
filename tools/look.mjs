@@ -10,7 +10,7 @@
 //   node tools/look.mjs late [길 번호] [출발 자리] [끝 자리]   달리는 동안 뒤늦게 만들어지는 셰이더와 그때 걸린 시간. 0개여야 처음 보는 순간에 안 멈칫해요
 //   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { INSETS, sleep, visit } from './browser.mjs';
+import { INSETS, SIZE, sleep, visit } from './browser.mjs';
 
 const OUT = new URL('../shots/', import.meta.url);
 const save = (name, data) => { mkdirSync(OUT, { recursive: true }); writeFileSync(new URL(`${name}.jpg`, OUT), Buffer.from(data, 'base64')); console.log(`shots/${name}.jpg`); };
@@ -158,6 +158,13 @@ const jobs = {
       await press('#carryOn'); await until(`rally.drive.rescues === 2 && !rally.drive.practice`); await take('이어 달리기', 700); await tap(300);
       // 완주와 눈보라는 바로 앞까지 옮겨 놓고 봐요.
       await run(`rally.place(2985, 20); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await settled('#board'); await take('완주 결과', 600);
+      // 낮은 노트북 창에서 결과가 넘치면 화면 한가운데에 막대가 서요.
+      if (size === 'pc' && Number(scale) === 1) for (const [width, height] of [[1280, 720], [1366, 650]]) {
+        await call('Emulation.setDeviceMetricsOverride', { ...SIZE.pc, width, height }); await sleep(300);
+        const over = await run(`(({ scrollHeight, clientHeight }) => scrollHeight - clientHeight)(document.getElementById('result'))`);
+        if (over > 0) crowded.push(`완주 결과: ${width}×${height}에서 ${over}px 넘쳐요`);
+      }
+      if (size === 'pc') { await call('Emulation.setDeviceMetricsOverride', SIZE.pc); await sleep(300); }
       await press('#photo'); await until(`document.getElementById('album').open`); await take('기념사진', 700); await press('#closePhoto');
       await press('#leave'); await take('메뉴(기록 있음)', 700);
       await press('.way[data-mode=endless]'); await sleep(700); await tap(500);

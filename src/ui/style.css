@@ -173,6 +173,8 @@ h1, .title { font-size: min(5.375rem, (100vw - 2.5rem) / 6.45); line-height: .9;
 
 /* 결과와 멈춤 화면은 메뉴와 같은 자리에 서요. 오른쪽에서는 마지막 몇 초를 다시 보여 주거나, 멈춘 길이 보여요. */
 .panel, dialog { color: var(--snow); border: 0; }
+/* 칸의 끝이 화면 한가운데라, 굵은 막대가 서 있으면 풍경이 둘로 잘려 보여요. */
+:is(.panel, dialog, #menu, #members) { scrollbar-width: thin; scrollbar-color: #eef3f73d #0000; }
 .panel { position: fixed; inset: 0 auto 0 0; width: min(42rem, 52vw); display: flex; flex-direction: column; justify-content: safe center; overflow: auto; padding: var(--pad) 8rem var(--pad) max(clamp(1.25rem, 5vw, 4.75rem), var(--left)); background: linear-gradient(90deg, #070d17f0, #070d17d9 calc(100% - 9rem), #070d1700); animation: appear .3s; }
 .panel > * { flex: none; }
 #result:not([hidden]) :is(h2, #resultWhy, #resultMore, #bends, .row) { animation: arrive .42s calc(.12s + .05s * var(--turn, 0)) cubic-bezier(.2, .8, .3, 1) backwards; } #resultMore { --turn: 3; } #bends { --turn: 5; } #result .row { --turn: 7; }
@@ -410,6 +412,11 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
 /* 기록이 있는 사람은 키를 알아요. 좁은 세로 화면에서 키 안내까지 두면 길 그림이 차 위로 밀려 올라가요. */
 @media (max-width: 47.5em) { #menu:has(#week:not([hidden])) .keys { display: none; } }
 @media (max-height: 50em) and (orientation: landscape) { dialog { padding-block: 1.25rem; } }
+/* 낮은 노트북 창에서도 순위표부터 단추까지 한 번에 보여요. */
+@media (min-height: 35.01em) and (max-height: 54em) and (orientation: landscape) {
+  .panel { padding-block: 1.25rem; } #resultMain { font-size: clamp(3.5rem, 12vh, 5.5rem); margin-block: .625rem .75rem; } #board { margin-bottom: .5rem; } #board li { padding-block: .25rem .1875rem; } #resultMore div { padding-block: .3125rem .25rem; }
+  #bends { margin-top: .5rem; } #bends svg { width: 84%; } #result .row { grid-template-columns: repeat(4, auto); margin-top: .75rem; } #result .go { grid-column: auto; }
+}
 @media (max-height: 35em) and (orientation: landscape) {
   #menu { gap: .375rem; padding-block: max(.75rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-bottom)); } h1, .title { font-size: min(14vh, 3.75rem); }
   .choose { position: relative; width: min(31rem, 100%); } .road { position: absolute; right: 0; bottom: .5rem; margin: 0; } :is(#map, .about) { display: none; }
