@@ -27,7 +27,15 @@
 <body>
   <canvas id="stage" aria-label="눈 내리는 밤 고갯길, 운전석에서 본 모습"></canvas>
   <canvas id="last" aria-hidden="true" hidden></canvas>
-  <div id="loading"><div class="title" aria-hidden="true">Cold <br>Start</div><span>불러오는 중</span></div>
+  <div id="loading">
+    <picture><source media="(orientation: portrait)" srcset="/night-tall.webp"><img src="/night.webp" alt="" fetchpriority="high"></picture>
+    <div class="sky" aria-hidden="true"><i></i><i class="near"></i></div>
+    <div class="title" aria-hidden="true">Cold Start</div>
+    <p class="wait">
+      <span class="temp" aria-hidden="true"><svg viewBox="0 0 120 70"><path d="M20.7 34.5 14 30M37 19.6l-3.7-7.2M60 14V5M83 19.6l3.7-7.2M99.3 34.5l6.7-4.5"/><path class="hot" d="M94 24.5A48 48 0 0 1 100 32"/><path d="M60 26v11M60 28h4M60 32h4M51 44c3 2.4 6 2.4 9 0s6-2.4 9 0"/><circle cx="60" cy="39" r="2.5"/><text x="8" y="50">C</text><text x="104" y="50">H</text></svg><i></i></span>
+      불러오는 중
+    </p>
+  </div>
 
   <section id="hud" hidden>
     <div class="trip">
@@ -59,15 +67,15 @@
   </div>
 
   <main id="menu" hidden>
-    <h1>Cold <br>Start</h1>
+    <h1>Cold Start</h1>
     <div class="choose">
       <div class="road">
         <div class="route" title="번호가 같으면 길도 같아요"><small>길 번호</small><b id="code"></b></div>
-        <span id="sky"></span>
+        <div class="about"><b id="sky"></b><span id="facts"></span></div>
         <svg id="map" viewBox="0 0 460 96" role="img" aria-label="출발부터 정상까지의 길 모양"></svg>
       </div>
       <nav id="week" aria-label="최근 7일의 길" hidden></nav>
-      <button class="way choice" data-mode="sprint"><span class="to">정상까지</span><span class="pips" id="pips" hidden></span><span class="km">3 km</span><small id="bestSprint"></small></button>
+      <button class="way choice" data-mode="sprint"><span class="to">정상까지</span><span class="pips" id="pips" hidden></span><small id="bestSprint"></small></button>
       <button class="way choice" data-mode="endless"><span class="to">무한 주행</span><small id="bestEndless"></small></button>
       <button class="way choice" data-mode="free"><span class="to">자유 주행</span><small>시간도 눈보라도 없이</small></button>
       <button class="way choice" id="openParty" hidden><span class="to">친구와 달리기</span><small>최대 8명</small></button>

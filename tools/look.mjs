@@ -6,7 +6,7 @@
 //                                           calm은 휴대폰 크기 그대로 CPU만 안 늦춰요. 늦추는 흉내는 한 장의 셈을 두 배쯤 부풀리니, 지난 버전과 견줄 때 써요
 //   node tools/look.mjs walk 이름 [글씨 배율] [크기,…]  사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로·좁은 세로로. 잘리거나 겹친 글과 단추를 적어요. 개발 서버에서만
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
-//   node tools/look.mjs press               단추를 누른 순간 화면이 멈추는 시간(느린 휴대폰 흉내)
+//   node tools/look.mjs press               단추를 누른 뒤 가장 오래 걸린 한 장(느린 휴대폰 흉내). 화면이 그만큼 멈춰요
 //   node tools/look.mjs late [길 번호] [출발 자리] [끝 자리]   달리는 동안 뒤늦게 만들어지는 셰이더와 그때 걸린 시간. 0개여야 처음 보는 순간에 안 멈칫해요
 //   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -51,7 +51,7 @@ async function startTrace({ call, run, on }) {
 
 const SITE = 'https://yoon-robin.github.io/cold-start/';
 const keyOn = (call) => (type, code, key) => call('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
-const OUTSIDE = `[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility() && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className || e.tagName).join()`;
+const OUTSIDE = `[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ visibilityProperty: true }) && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className || e.tagName).join()`;
 /** 서로 겹친 글과 단추. 기운 판의 모서리와 글줄의 여백 몇 점은 봐줘요. */
 // 결과 창의 단추 줄은 넘겨 보는 동안 아래에 붙어서 글을 완전히 가려요. 가려져 안 보이는 데까지는 겹친 것으로 치지 않아요.
 const OVERLAP = `(() => { const bar = document.querySelector('#result .row'), isStuck = getComputedStyle(bar).position === 'sticky', lid = bar.getBoundingClientRect().top + parseFloat(getComputedStyle(bar).paddingTop);
@@ -82,7 +82,7 @@ const jobs = {
       await run(`rally.start('sprint'); rally.place(60, 15)`); await take('주행', 1300);
       await run(`document.getElementById('pauseButton').click()`); await take('멈춤', 500);
       await run(`document.getElementById('resume').click(); rally.drive.outcome = { kind: 'crash', cause: 'tree' }; 1`); await take('결과', 2500);
-      const out = await run(`[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility() && e.id !== 'stage' && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className || e.tagName)`);
+      const out = await run(`[...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ visibilityProperty: true }) && e.id !== 'stage' && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.id || e.className || e.tagName)`);
       if (out.length) console.log(size, '화면 밖:', out.join(', '));
       // 이어 붙일 때 문서를 바꾸니, 돌고 있는 게임을 먼저 세워요.
       await run(STILL);
@@ -197,15 +197,18 @@ const jobs = {
     await visit({ size: 'tall', quality: 'low' }, async ({ call, run }) => {
       await sleep(2500);
       await run(`window.requestAnimationFrame = () => 0; window.click = (id) => document.getElementById(id).click(); 1`);
-      const lists = {};
+      const lists = {}, spread = {};
       for (let lap = 0; lap < 3; lap++) for (const [name, press] of [['출발', `rally.start('sprint')`], ['다시 달리기', `rally.start('sprint')`], ['다른 방식', `rally.start('endless')`], ['메뉴로', `click('leave')`], ['다른 길', `click('another')`]]) {
         await call('Emulation.setCPUThrottlingRate', { rate: 4 });
-        (lists[name] ??= []).push(await run(`(() => { const from = performance.now(); ${press}; rally.frame(1 / 60); return Math.round(performance.now() - from); })()`));
+        const { longest, frames } = await run(`(() => { let at = performance.now(), longest = 0, frames = 0; const draw = () => { rally.frame(1 / 60); const now = performance.now(); longest = Math.max(longest, now - at); at = now; frames++; };
+          ${press}; do draw(); while (rally.world.isFilling); draw(); return { longest: Math.round(longest), frames }; })()`);
+        (lists[name] ??= []).push(longest);
+        spread[name] = Math.max(spread[name] ?? 0, frames);
         // 멀리 다녀와야 출발선 둘레를 다시 쓰는지 알 수 있어요.
         await call('Emulation.setCPUThrottlingRate', { rate: 1 });
         if (name !== '메뉴로' && name !== '다른 길') await run(`for (let s = 0; s < 1200; s += 60) { rally.place(s, 14); rally.frame(1 / 60); } new Promise((r) => setTimeout(r, 200))`);
       }
-      for (const [name, list] of Object.entries(lists)) console.log(`${name} ${list.toSorted((a, b) => a - b)[1]} ms (${list.join(' ')})`);
+      for (const [name, list] of Object.entries(lists)) console.log(`${name} 가장 긴 한 장 ${list.toSorted((a, b) => a - b)[1]} ms (${list.join(' ')}), ${spread[name]}장에 나눔`);
     });
   },
   async leak() {

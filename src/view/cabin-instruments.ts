@@ -87,9 +87,9 @@ function scales() {
     }
     // 전구는 눈금판 위쪽 두 곳에만 있어서 멀어질수록 눈금이 어두워요. 오른쪽 전구는 더 낡았어요.
     g.globalCompositeOperation = 'multiply';
-    for (const [x, near, end] of [[-92, '#fffdf2', '#46524a'], [84, '#d6cfb4', '#333e37']] as const) {
-      const bulb = g.createRadialGradient(x, -46, 8, x, -30, 128);
-      bulb.addColorStop(0, near); bulb.addColorStop(1, end);
+    for (const [x, near, half, end] of [[-92, '#fffdf2', '#8d9a8f', '#27302a'], [84, '#d9d2b6', '#6f7a70', '#1c2420']] as const) {
+      const bulb = g.createRadialGradient(x, -46, 6, x, -30, 122);
+      bulb.addColorStop(0, near); bulb.addColorStop(0.5, half); bulb.addColorStop(1, end);
       g.fillStyle = bulb; g.fillRect(x < 0 ? -200 : 0, -75, 200, 150);
     }
     // 덮개 안팎에서 한 번 더 비쳐 눈금 아래에 옅은 그림자가 하나 더 생겨요.

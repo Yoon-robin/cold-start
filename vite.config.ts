@@ -140,10 +140,31 @@ const squeezeShaders: Plugin = {
 /** HTML의 들여쓰기도 걷어요. 줄바꿈은 낱말 사이의 빈칸이라 남겨요. */
 const trimPage: Plugin = { name: 'trim-page', apply: 'build', transformIndexHtml: (html) => html.replace(/\n\s+/g, '\n') };
 
+/** 게임 코드(900 KB)가 화면보다 앞에 있으면 다 받을 때까지 까만 화면이에요. 스타일을 맨 앞에, 코드를 맨 뒤에 둬서 첫 화면이 받는 대로 떠요. */
+const paintFirst: Plugin = {
+  name: 'paint-first',
+  apply: 'build',
+  enforce: 'post',
+  generateBundle(_, bundle) {
+    const page = bundle['index.html'];
+    if (page?.type !== 'asset') return this.error('index.html이 없어요');
+    let html = String(page.source);
+    const cut = (from: string, to: string) => {
+      const start = html.indexOf(from), end = html.indexOf(to, start) + to.length;
+      if (start < 0 || end < to.length) return this.error(`${from}을 못 찾았어요`);
+      const part = html.slice(start, end);
+      html = html.slice(0, start) + html.slice(end);
+      return part;
+    };
+    const script = cut('<script', '</script>'), body = html.lastIndexOf('</body>');
+    page.source = html.slice(0, body) + script + html.slice(body);
+  },
+};
+
 // 빌드 결과는 더블클릭으로도 열리는 HTML 파일 하나예요.
 export default defineConfig({
   base: './',
-  plugins: [dropUnused, trimShaders, dropJson, squeezeShaders, trimPage, viteSingleFile()],
+  plugins: [dropUnused, trimShaders, dropJson, squeezeShaders, trimPage, viteSingleFile(), paintFirst],
   server: { port: 5183, strictPort: true },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
 });

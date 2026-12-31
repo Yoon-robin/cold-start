@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
 import { gazeAlong, turnHead, type Drive, type Impact } from '../sim/drive.ts';
 import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
+import { deerInSight } from '../sim/deer.ts';
 import type { Note } from '../sim/road.ts';
+import { stopInSight } from '../sim/stops.ts';
 import type { Tape } from '../sim/tape.ts';
 import { Burst } from './burst.ts';
 import type { Neighbour } from '../audio/other.ts';
@@ -22,6 +24,7 @@ import { Flares } from './flares.ts';
 import { Deer } from './deer.ts';
 import { Stops } from './stops.ts';
 import { Summit, type Portrait } from './summit.ts';
+import { Surround } from './surround.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
 import { Ruts } from './ruts.ts';
 import { Sharpness } from './sharpness.ts';
@@ -72,9 +75,21 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
 
 const PRESET = {
   /** mist는 나무가 나타나는 거리를 안개로 가리는 가장 옅은 짙기예요. */
-  low: { mist: 0.0125, trees: 105, land: 125, ahead: 200, shadow: 768, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3, shades: 3, hasWetRuts: false },
-  high: { mist: 0.006, trees: 165, land: 190, ahead: 300, shadow: 1536, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2, shades: 6, hasWetRuts: true },
+  low: { mist: 0.0125, trees: 105, land: 125, ahead: 200, shadow: 768, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3, surround: 64, shades: 3, hasWetRuts: false },
+  high: { mist: 0.006, trees: 165, land: 190, ahead: 300, shadow: 1536, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2, surround: 256, shades: 6, hasWetRuts: true },
 } as const;
+
+/** 새 길을 채우는 데 한 장마다 쓰는 시간(ms). 60장이 나오는 화면에서 단추와 움직임이 끊기지 않을 만큼이에요. */
+const SLICE = 10;
+
+/** 함께 보일 차. trace는 함께 달릴 차의 자취이고, isGuide면 그 차가 앞에서 길을 보여 줘요. farthest(m)에는 지난번에 묻힌 내 차가 서 있어요. crew는 같은 방에서 함께 달리는 친구들이에요. */
+interface Company { trace?: readonly number[]; isGuide?: boolean; farthest?: number; crew?: Crew | null }
+
+/** 시동을 걸 때 등이 꺼져 있는 시간과, 그다음 시동 모터가 도는 시간(초) */
+const DARK = 0.75, CRANK = 0.6;
+
+/** 만드는 데 오래 걸리는 부품 */
+interface Made { rearTarget: THREE.WebGLRenderTarget; snowfall: Snowfall; shore: Shore; ruts: Ruts; cabin: Cabin; beam: THREE.Texture; terrain: Terrain; roadside: Roadside; trees: Trees }
 
 /** 주행 상태를 읽어 화면을 그려요. 주행을 바꾸지는 않아요. */
 export class World {
@@ -91,7 +106,7 @@ export class World {
   readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(60, 16 / 9, NEAR, 700);
   private readonly rearCamera = new THREE.PerspectiveCamera(17, 4.2, 0.5, 200);
-  private readonly rearTarget = new THREE.WebGLRenderTarget(420, 100, { type: THREE.HalfFloatType, samples: 4 });
+  private readonly rearTarget: THREE.WebGLRenderTarget;
   private readonly post: Post;
   private readonly cabin: Cabin;
   private readonly body = new THREE.Group();
@@ -110,20 +125,21 @@ export class World {
   private readonly parts = buildParts();
   private readonly rival = new Rival(this.parts);
   private readonly friends = new Friends(this.parts, this.rival.beam);
-  private readonly own = new Own();
+  private readonly surround: Surround;
+  private readonly own: Own;
   private readonly flares = new Flares();
   private readonly summit = new Summit();
   private readonly stops = new Stops();
   private readonly deer = new Deer();
   private readonly wreck = new Wreck();
   private readonly sky = new Sky();
-  private readonly shore = new Shore();
+  private readonly shore: Shore;
   private readonly turbines = new Turbines();
   private weather!: Weather;
   private drive!: Drive;
   private readonly terrain: Terrain;
   private readonly roadside: Roadside;
-  private readonly ruts = new Ruts();
+  private readonly ruts: Ruts;
   private readonly trees: Trees;
   private readonly suspension: Body = { y: 0, vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 };
   /** 둘러보는 각. 보는 쪽으로 부드럽게 따라가요. */
@@ -132,6 +148,8 @@ export class World {
   private readonly neck = new Neck();
   /** 전조등에 남은 전기 0..1 */
   private power = 1;
+  /** 시동을 걸기 시작한 뒤 지난 시간(초). 이미 켜진 차면 Infinity */
+  private ignition = Infinity;
   /** 사고가 난 뒤 지난 시간. 멀쩡하면 null */
   private wrecked: number | null = null;
   private now = 0;
@@ -153,9 +171,34 @@ export class World {
   /** 메뉴에서 몰아칠 눈보라(0..1)와, 천천히 따라가는 지금 세기 */
   bluster = 0;
   private blow = 0;
+  /** 새 길의 풍경을 채우는 남은 걸음. 메뉴에서 한꺼번에 하면 휴대폰이 반 초 넘게 멈춰요. 다 채웠으면 null */
+  private filling: Generator<void> | null = null;
 
-  constructor(canvas: HTMLCanvasElement, quality: Quality) {
-    this.preset = PRESET[quality];
+  /**
+   * 풍경과 차를 만들어요. 휴대폰에서는 몇 초가 걸려서, 큰 것 하나마다 onStep으로 화면에 틈을 줘요.
+   * onStep이 받는 값은 다음 것까지 만들면 여는 일이 얼마나 되는지(0..1)예요. 느린 휴대폰에서 잰 시간의 몫이에요.
+   */
+  static async open(canvas: HTMLCanvasElement, quality: Quality, onStep: (share: number) => Promise<void>): Promise<World> {
+    const preset = PRESET[quality], rearTarget = new THREE.WebGLRenderTarget(420, 100, { type: THREE.HalfFloatType, samples: 4 });
+    const snowfall = new Snowfall(preset.snow), shore = new Shore(), ruts = new Ruts();
+    await onStep(0.24);
+    const cabin = new Cabin(rearTarget.texture, snowfall.light);
+    await onStep(0.3);
+    const beam = paintBeam();
+    await onStep(0.35);
+    const terrain = new Terrain(preset.land, shore.lights);
+    await onStep(0.58);
+    const roadside = new Roadside(preset.ahead, ruts);
+    await onStep(0.67);
+    const trees = new Trees(preset.trees);
+    await onStep(0.77);
+    return new World(canvas, preset, { rearTarget, snowfall, shore, ruts, cabin, beam, terrain, roadside, trees });
+  }
+
+  private constructor(canvas: HTMLCanvasElement, preset: World['preset'], made: Made) {
+    this.preset = preset;
+    this.surround = new Surround(this.preset.surround);
+    this.own = new Own(this.surround);
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false });
     // 셰이더가 잘 만들어졌는지 묻는 동안 화면이 멈춰요. 개발할 때만 물어요.
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
@@ -167,11 +210,10 @@ export class World {
     this.scene.fog = this.fog;
     // 자리 셈은 그리기 전에 한 번만 해요. 맡겨 두면 거울과 본 장면을 그릴 때마다 다시 해요.
     this.scene.matrixAutoUpdate = this.scene.matrixWorldAutoUpdate = false;
-    this.snowfall = new Snowfall(this.preset.snow);
-    this.cabin = new Cabin(this.rearTarget.texture, this.snowfall.light);
+    ({ rearTarget: this.rearTarget, snowfall: this.snowfall, shore: this.shore, ruts: this.ruts, cabin: this.cabin, terrain: this.terrain, roadside: this.roadside, trees: this.trees } = made);
     this.body.add(this.cabin.group);
     this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, THROW.seat, Math.atan(BEAM_REACH.x), 0.25, 1.45);
-    this.headlight.map = paintBeam();
+    this.headlight.map = made.beam;
     this.headlight.castShadow = true;
     const { shadow, angle } = this.headlight;
     shadow.mapSize.set(this.preset.shadow * 2, this.preset.shadow);
@@ -198,9 +240,6 @@ export class World {
     this.burst = new Burst(this.preset.burst * 1.6, this.snowfall.light);
     this.spray = new Burst(this.preset.burst * 1.5, this.snowfall.light);
     this.front = new Stormfront(this.snowfall.light);
-    this.terrain = new Terrain(this.preset.land, this.shore.lights);
-    this.roadside = new Roadside(this.preset.ahead, this.ruts);
-    this.trees = new Trees(this.preset.trees);
     this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.deer.group, this.flares.group, this.wreck.group, this.sky.mesh, this.shore.group, this.turbines.group);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples, this.preset.shades);
     this.rearCamera.position.set(0, 1.2, 2.4);
@@ -238,8 +277,14 @@ export class World {
     this.seat = view;
   }
 
-  /** 새 주행을 보여 줘요. 길이 바뀌었을 때만 풍경을 비우고 다시 채워요. trace는 함께 달릴 차의 자취이고, isGuide면 그 차가 앞에서 길을 보여 줘요. farthest(m)에는 지난번에 묻힌 내 차가 서 있어요. crew는 같은 방에서 함께 달리는 친구들이에요. */
-  show(drive: Drive, { trace = [], isGuide = false, farthest = 0, crew = null }: { trace?: readonly number[]; isGuide?: boolean; farthest?: number; crew?: Crew | null } = {}): void {
+  /** 새 주행을 보여 줘요. 길이 바뀌었을 때만 풍경을 비우고 다시 채워요. */
+  show(drive: Drive, company?: Company): void {
+    this.enter(drive, company);
+    this.settle();
+  }
+
+  /** 새 주행으로 갈아타요. 길이 바뀌었으면 풍경을 비우고, 채우는 일은 filling에 남겨요. */
+  private enter(drive: Drive, { trace = [], isGuide = false, farthest = 0, crew = null }: Company = {}): void {
     this.replay = this.stand = null;
     this.isOutside = false;
     this.wreck.place(drive.road, farthest);
@@ -256,15 +301,39 @@ export class World {
       this.terrain.reset(drive.road);
       this.trees.reset(drive.course.forest);
       this.flares.place(drive.road);
-      this.summit.place(drive.road);
+      this.filling = this.grow(drive);
     }
     if (this.sharpness.raise()) this.resize();
-    this.settle();
+    // 길이 덜 이어진 채로 심으면 숲이 달라져요.
+    drive.road.extend(drive.spot.s + 700, drive.car.z - 420);
   }
+
+  /** 새 길의 풍경을 한 걸음씩 채워요. */
+  private *grow({ car, spot, course }: Drive): Generator<void> {
+    const { road, forest } = course;
+    this.summit.place(road);
+    yield;
+    while (!this.terrain.update(car.x, car.z, 1)) yield;
+    while (!this.roadside.update(spot.s, 1)) yield;
+    for (const _ of this.trees.cellsNear(car.x, car.z)) yield;
+    this.trees.update(car.x, car.z);
+    yield;
+    // 길가의 자리는 한 번 찾으면 외워 둬요. 첫 장에서 찾으면 그 장이 늦어요.
+    stopInSight(road, forest, spot.s);
+    yield;
+    deerInSight(road, forest, spot.s);
+  }
+
+  /** 새 길을 채우는 중인지. 그동안 render는 그리지 않고 조금씩 채워서, 화면에는 지난 장면이 남아 있어요. */
+  get isFilling(): boolean { return this.filling !== null; }
+  /** 한 번이라도 그렸는지 */
+  get hasPicture(): boolean { return this.frame > 0; }
 
   /** 길가에 세운 차를 밖에서 보여 줘요. isStill이면 카메라가 움직이지 않아요. */
   park(drive: Drive, isStill: boolean): void {
-    this.show(drive);
+    // 처음 여는 화면은 남겨 둘 장면이 없고 셰이더도 이 풍경으로 준비해서, 나누지 않고 다 채워요.
+    this.enter(drive);
+    if (!this.filling || !this.hasPicture) this.settle();
     const { car } = drive, s = Math.sin(car.psi), c = Math.cos(car.psi);
     const sees = (side: number) => { const x = car.x - s * 5 + c * side * 3, z = car.z + c * 5 + s * side * 3; return canSee(drive, { x, y: drive.height(x, z) + 1.3, z }); };
     this.stand = new Stand(sees(-1) || !sees(1) ? -1 : 1, isStill);
@@ -277,7 +346,7 @@ export class World {
   paint(seat: number | null): void { this.own.paint(seat); }
 
   /** 밖에서 보던 차에 타요. 새 주행을 이어서 보여 주고, 카메라가 문을 지나 운전석에 앉아요. */
-  board(drive: Drive, company?: Parameters<World['show']>[1]): void {
+  board(drive: Drive, company?: Company): void {
     const { stand } = this;
     this.show(drive, company);
     if (!stand) return;
@@ -313,6 +382,7 @@ export class World {
 
   /** 정상석 옆에 세운 차를 찍어요. seats는 함께 설 차들의 자리(0..7)를 닿은 차례로, me는 그 가운데 내 차가 몇 번째인지예요. 보던 화면은 그대로 돌아와요. 휴게소가 없는 길이면 null이에요. */
   takePhoto(width: number, height: number, seats: readonly number[] = [], me = 0): HTMLCanvasElement | null {
+    this.finish();
     const portrait = this.summit.compose(Math.max(1, seats.length)), { drive, replay, stand, isOutside, camera } = this;
     if (!portrait) return null;
     const { x, z, psi } = portrait.cars[me], still = drive.copy();
@@ -397,8 +467,15 @@ export class World {
 
   get gl(): WebGLRenderingContext | WebGL2RenderingContext { return this.renderer.getContext(); }
 
+  /** 채우던 새 길을 마저 채워요. */
+  private finish(): void {
+    if (this.filling) for (const _ of this.filling);
+    this.filling = null;
+  }
+
   /** 차가 있는 자리의 풍경을 한꺼번에 채우고 흔들림을 재워요. */
   settle(): void {
+    this.finish();
     const { drive } = this;
     const { car } = drive;
     drive.road.extend(drive.spot.s + 700, car.z - 420);
@@ -430,6 +507,11 @@ export class World {
   }
 
   render(dt: number): void {
+    if (this.filling) {
+      const end = performance.now() + SLICE;
+      while (this.filling && performance.now() < end) if (this.filling.next().done) { this.filling = null; this.settle(); }
+      return;
+    }
     // 해상도를 바꾸면 캔버스가 지워지니 그리기 전에 해요.
     // 멈춘 화면은 아주 짧은 시간으로 다시 그려서, 빠른 것으로 잘못 세지 않게 빼요.
     if (dt > 0.001 && this.sharpness.watch(dt)) this.resize();
@@ -509,6 +591,7 @@ export class World {
     this.headlight.distance = THROW[this.isOutside ? 'roadside' : 'seat'];
     this.deer.update(dt, this.now, drive.course, spot.s, speed, this.isOutside ? 0 : beam, eye, [this.rival.group, ...this.friends.group.children].filter((car) => car.visible), this.burst);
     this.snowfall.light.uBeam.value = beam;
+    this.snowfall.light.uAir.value.copy(this.fog.color);
     this.burst.update(dt, velocity);
     this.spray.update(dt, velocity);
     this.snowfall.update(dt, eye, carInverse, velocity,
@@ -539,7 +622,10 @@ export class World {
 
     this.scene.updateMatrixWorld();
     this.renderer.shadowMap.needsUpdate = true;
-    if (!this.isOutside && this.view === 'cabin' && (this.post.isCut || this.frame % this.preset.mirrorEvery === 0)) this.renderRear();
+    if (this.post.isCut || this.frame % this.preset.mirrorEvery === 0) {
+      if (this.isOutside) this.renderSurround();
+      else if (this.view === 'cabin') this.renderRear();
+    }
     this.post.render(dt, this.fade * (this.stand?.light ?? 1), this.isOutside ? [this.own.group] : this.rival.group.visible ? [this.rival.group, ...this.friends.sharp] : this.friends.sharp, this.findUp(), !this.isOutside && this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
   }
 
@@ -579,10 +665,15 @@ export class World {
     this.cabin.cracks.open(clamp(side * 0.7, -0.5, 0.5), 0.35 + push * 0.035);
   }
 
+  /** 불 꺼진 차에 시동을 걸어요. 잠시 뒤 등이 켜져요. */
+  ignite(): void { this.ignition = 0; }
+
   /** 전조등의 세기. 사고가 나면 깜박이다 한쪽만 남아요. 흔들림을 끈 사람에게는 깜박이지 않아요. */
   private beam(dt: number): number {
     // 시동 모터가 전기를 다 끌어가는 동안 전조등이 어두워져요.
-    this.power += (Number(!this.drive.isCranking) - this.power) * Math.min(1, dt * 16);
+    this.ignition += dt;
+    this.power += (Number(!this.drive.isCranking && this.ignition > DARK + CRANK) - this.power) * Math.min(1, dt * 16);
+    if (this.ignition < DARK) return 0;
     if (this.wrecked === null) return lerp(0.45, 1, this.power);
     const t = (this.wrecked += dt);
     return t > 0.75 || !this.shake ? 0.5 : noise1(t * 34, 11) > -0.2 ? 0.8 : 0.2;
@@ -613,7 +704,7 @@ export class World {
     const amount = smoothstep(4, 18, speed) * (90 + 170 * kick) * (1 - tunnel) * (this.preset.burst / 1200) * dt;
     for (const side of [-0.75, 0.75]) {
       const x = car.x - s * back + c * side, z = car.z + c * back + s * side;
-      this.burst.wake(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, amount, kick);
+      this.burst.wake(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, amount, kick, smoothstep(6, 18, speed));
     }
   }
 
@@ -753,6 +844,15 @@ export class World {
     this.sky.mesh.position.copy(at);
     camera.fov = (Math.atan(tan) * 360) / Math.PI;
     camera.updateProjectionMatrix();
+  }
+
+  /** 밖에서 본 내 차에 비칠 둘레를 찍어요. 장면이 바뀌면 여섯 쪽을 다, 그 뒤로는 한 쪽씩이에요. */
+  private renderSurround(): void {
+    const hidden = [this.own.group, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.friends.tags].filter(({ visible }) => visible);
+    for (const each of hidden) each.visible = false;
+    const { x, y, z } = this.body.position;
+    this.surround.render(this.renderer, this.scene, new THREE.Vector3(x, y + 0.9, z), this.post.isCut);
+    for (const each of hidden) each.visible = true;
   }
 
   private renderRear(): void {

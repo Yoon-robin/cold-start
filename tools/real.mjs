@@ -1,6 +1,6 @@
 // 진짜 밤길 사진과 견주는 장면. 늘 같은 길, 자리, 빠르기, 우연으로 찍고 밝기를 적어요. 옛것과 새것의 자리와 빠르기가 같아야 견줄 수 있어요. 진짜 쪽 숫자와 묻는 법은 docs/REALISM.md에 있어요.
 //   node tools/real.mjs 이름 [묶음 road] [장면,…]      → shots/real/이름/장면.jpg. 한 묶음에 75초쯤. URL=…로 다른 버전도 찍어요
-//   묶음: road(버전끼리 견주는 자), woods(숲과 절개지), village(마을), mixed(나무와 창)
+//   묶음: road(버전끼리 견주는 자), woods(숲과 절개지), village(마을), mixed(나무와 창), replay(밖에서 본 차)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { sleep, visit } from './browser.mjs';
 
@@ -21,6 +21,11 @@ const SETS = {
     start: { code: 261230, s: 630, speed: 17 }, lamp: { code: 1234, s: 545, speed: 14 }, dark: { code: 270101, s: 700, speed: 17 }, bend: { code: 3377, s: 350, speed: 17 },
     plain: { code: 261231, s: 186, speed: 14 }, tunnel: { code: 261231, s: 635, speed: 17 }, hood: { code: 261231, s: 258, speed: 14, view: 'hood' }, replay: { code: 261230, s: 440, speed: 16 },
   },
+  // 여덟 장 모두 다시 보기라 이름은 자리일 뿐이에요. at(초)은 테이프의 어디를 찍는지예요.
+  replay: {
+    start: { code: 1234, s: 1100, speed: 18, at: 1 }, lamp: { code: 1234, s: 1100, speed: 18, at: 3.3 }, dark: { code: 1234, s: 1100, speed: 18, at: 5.5 }, bend: { code: 270101, s: 1800, speed: 14, at: 1.7 },
+    plain: { code: 261231, s: 300, speed: 18, at: 2.5 }, tunnel: { code: 270101, s: 1800, speed: 14, at: 5.3 }, hood: { code: 261230, s: 440, speed: 16, at: 5 }, replay: { code: 261231, s: 300, speed: 18, at: 6.7 },
+  },
 };
 /** 운전석에서 본 화면의 자리(0..1): 왼쪽, 위, 오른쪽, 아래 */
 const PLACES = { '하늘과 숲': [0.36, 0.05, 0.62, 0.33], '비춘 길': [0.42, 0.47, 0.72, 0.56], '대시보드 위': [0.69, 0.61, 0.96, 0.68], '문': [0.17, 0.72, 0.28, 0.95] };
@@ -39,19 +44,20 @@ for (const code of new Set(wanted.map((key) => SCENES[key].code))) {
   await visit({ code, quality: 'high' }, async ({ run, call, capture, errors }) => {
     await call('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
     await sleep(900);
-    await run(`window.requestAnimationFrame = () => 0; document.head.append(Object.assign(document.createElement('style'), { textContent: '#hud,#menu,#result,#toast,#touch,#result *,#menu *{visibility:hidden!important}' }));
+    await run(`window.requestAnimationFrame = () => 0; document.head.append(Object.assign(document.createElement('style'), { textContent: '#hud,#menu,#result,#toast,#touch,#last,#result *,#menu *{visibility:hidden!important}' }));
       window.seed = () => { let a = 7; Math.random = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }; 1`);
     for (const key of wanted.filter((k) => SCENES[k].code === code)) {
-      const { s, speed, view = 'cabin' } = SCENES[key];
-      if (key === 'replay') {
-        await run(`(async () => { seed(); const { Tape } = await import('/src/sim/tape.ts'); rally.start('sprint'); for (let i = 0; i < 150; i++) rally.frame(1 / 60); rally.place(${s}, ${speed}, 0); rally.ride(.5); const tape = new Tape();
-          for (let i = 0; i < 60 * 12; i++) { rally.frame(1 / 60); tape.record(rally.drive, 1 / 60); } rally.world.play(tape); for (let i = 0; i < 300; i++) rally.world.render(1 / 60); return 1; })()`);
+      const { s, speed, view = 'cabin', at = 5 } = SCENES[key], isReplay = key === 'replay' || set === 'replay';
+      if (isReplay) {
+        // 테이프는 그리지 않고 달려서 담고, 눈가루가 자리를 잡게 찍기 0.8초 앞에서부터만 그려요.
+        await run(`(async () => { seed(); const { Tape } = await import('/src/sim/tape.ts'), { botInput } = await import('/test/bot.ts'); rally.start('sprint'); rally.world.stand = null; for (let i = 0; i < 5; i++) rally.frame(1 / 60); rally.place(${s}, ${speed}, 0); const tape = new Tape(), { drive } = rally;
+          drive.started = true; for (let i = 0; i < 60 * 12; i++) { drive.step(botInput(drive, .5), 1 / 60); tape.record(drive, 1 / 60); } rally.world.play(tape); rally.world.replay.at = ${at} - .8; for (let i = 0; i < 48; i++) rally.world.render(1 / 60); return 1; })()`);
       } else await run(`seed(); rally.start('sprint'); rally.world.view = '${view}'; rally.place(${s}, ${speed}); rally.ride(.6); for (let i = 0; i < 80; i++) rally.frame(1 / 60); 1`);
       await sleep(500);
       const picture = await capture();
       writeFileSync(new URL(`${key}.jpg`, out), Buffer.from(picture, 'base64'));
-      const where = await run(`rally.drive.spot.s.toFixed(1) + ' m ' + rally.drive.speed.toFixed(2) + ' m/s'`);
-      console.log(key.padEnd(7), where, view === 'cabin' && key !== 'replay' ? await run(TONE(picture)) : '');
+      const where = await run(`(({ spot, speed }) => spot.s.toFixed(1) + ' m ' + speed.toFixed(2) + ' m/s')(${isReplay ? 'rally.world.seen' : 'rally.drive'})`);
+      console.log(key.padEnd(7), where, view === 'cabin' && !isReplay ? await run(TONE(picture)) : '');
     }
     if (errors.length) console.log(code, errors);
   });

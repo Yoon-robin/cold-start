@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { cleanName, COUNTDOWN, MOST, parseFromGame, VERSION, type FromGame, type FromServer } from '../src/net/protocol.ts';
 import { Rooms, type Guest } from '../server/rooms.ts';
-import { createGameServer } from '../server/serve.ts';
+import { createGameServer, loadBeside } from '../server/serve.ts';
 
 /** 서버 없이 방에 앉는 사람. 들은 말이 heard에 쌓여요. */
 function createGuest(rooms: Rooms) {
@@ -165,6 +166,12 @@ test('게임 옆의 그림은 종류를 알려 주며 보내고, 적어 두지 �
   assert.deepEqual([cover.status, cover.headers.get('content-type'), await cover.text()], [200, 'image/jpeg', '그림']);
   assert.equal(await (await fetch(`${at}/cover.jpg`, { method: 'HEAD' })).text(), '');
   for (const path of ['/package.json', '/../package.json', '/cover.jpg/', '/constructor']) assert.equal((await fetch(at + path)).status, 404, path);
+});
+
+test('게임 화면이 부르는 그림을 서버가 모두 내준다', () => {
+  const page = 'index.html', called = [...readFileSync(page, 'utf8').matchAll(/(?:src|srcset|href)="(\/[\w-]+\.(?!ts")\w+)"/g)].map(([, path]) => path), files = loadBeside('public/index.html');
+  assert.ok(called.includes('/night.webp'), '여는 화면의 사진이 없어요');
+  assert.deepEqual(called.filter((path) => !files.has(path)), []);
 });
 
 test('진짜 연결 둘이 방에서 만나 자리를 주고받는다', async (t) => {

@@ -13,7 +13,7 @@ import { describeGap, describeFarthest, describeReach, formatDistance, formatGoa
 import { Lobby } from './ui/lobby.ts';
 import { bindTaps, holdGas, Input, type Action } from './ui/input.ts';
 import { buildLink, parseLink, parseRoomLink } from './ui/link.ts';
-import { drawMap } from './ui/map.ts';
+import { describeRoad, drawMap } from './ui/map.ts';
 import { signPhoto, type Driver } from './ui/photo.ts';
 import { Recorder } from './ui/recorder.ts';
 import { Rumble, STILL } from './ui/rumble.ts';
@@ -21,7 +21,7 @@ import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveR
 import { dayCode, listDays } from './ui/week.ts';
 import type { Room } from './view/shots.ts';
 import type { Crew } from './view/friends.ts';
-import { SHUT } from './view/stand.ts';
+import { NIGHT, SHUT, fitPicture } from './view/stand.ts';
 import { nextFrame } from './view/frame.ts';
 import { weatherOf } from './view/weather.ts';
 import { World } from './view/world.ts';
@@ -71,8 +71,6 @@ let isBest = false;
 /** 멈춘 동안에는 바뀐 것이 있을 때만 다시 그려요. */
 let isStale = true;
 let isResized = true;
-/** 처음 열 때는 겹칠 앞 장면이 없어요. */
-let isFirst = true;
 
 function show(next: Screen): void {
   screen = next;
@@ -97,6 +95,7 @@ function paintMenu(): void {
   const next = rival?.name === '친구' ? `친구 기록 ${formatTime(rival.time)}` : '';
   get('code').textContent = String(code);
   get('sky').textContent = weatherOf(code).name;
+  get('facts').textContent = describeRoad(course.road);
   get('map').innerHTML = drawMap(course.road);
   get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint.at(-1)!)}, ${next || (goal ? `다음 목표 ${formatGoal(goal)}` : '목표 모두 달성')}` : next || `목표 ${formatGoal(goals[0])}`;
   get('pips').hidden = !best.sprint;
@@ -212,20 +211,34 @@ function keepDistance(): void {
   else if (drive.mode === 'sprint') saveReach(course.code, drive.distance);
 }
 
+/** 겹쳐 둔 지난 장면을 걷는 움직임 */
+let veil: Animation | null = null;
+
 /** 지금 장면을 한 장 겹쳐 두고 서서히 걷어요. 차 안은 그대로 있고 창밖만 바뀌어 보여요. */
 function dissolve(): void {
+  if (!world.hasPicture) return;
   const stage = get<HTMLCanvasElement>('stage'), last = get<HTMLCanvasElement>('last');
-  // 그린 그림은 화면에 나간 뒤 지워지니, 다시 그린 바로 그때 옮겨요.
-  world.render(0.0005);
-  last.width = stage.width;
-  last.height = stage.height;
-  last.getContext('2d')!.drawImage(stage, 0, 0);
-  last.hidden = false;
-  for (const old of last.getAnimations()) old.cancel();
-  last.animate({ opacity: [1, 0] }, { duration: 420, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => {
+  // 새 길을 채우는 중이면 겹쳐 둔 장면이 아직 그대로예요.
+  if (!world.isFilling) {
+    // 그린 그림은 화면에 나간 뒤 지워지니, 다시 그린 바로 그때 옮겨요.
+    world.render(0.0005);
+    last.width = stage.width;
+    last.height = stage.height;
+    last.getContext('2d')!.drawImage(stage, 0, 0);
+    last.hidden = false;
+  }
+  veil?.cancel();
+  veil = last.animate({ opacity: [1, 0] }, { duration: 420, easing: 'ease-in-out', fill: 'forwards' });
+  veil.onfinish = () => {
     last.hidden = true;
     last.width = last.height = 0;
   };
+}
+
+/** 새 길을 채우는 동안에는 겹쳐 둔 장면을 걷지 않아요. */
+function holdVeil(): void {
+  if (world.isFilling) veil?.pause();
+  else if (veil?.playState === 'paused') veil.play();
 }
 
 /** 메뉴에서 "끝까지"를 고르는 동안의 눈보라 세기 */
@@ -330,7 +343,9 @@ const lobby = new Lobby({
     const isHere = screen === 'party';
     if (isHere && next === course.code) return;
     setRoad(next);
-    if (isHere) parkBehind('party');
+    if (!isHere) return;
+    dissolve();
+    parkBehind('party');
   },
   onGather(crew, you) {
     crowd = crew;
@@ -424,8 +439,7 @@ function restart(): void {
 }
 
 function openMenu(): void {
-  if (!isFirst) dissolve();
-  isFirst = false;
+  dissolve();
   sound?.cut();
   keepDistance();
   if (recorder.isOn) void stopRecording();
@@ -1068,22 +1082,40 @@ function frame(dt: number): void {
     sound!.duck(voice.isSpeaking);
     sound!.update(world.seen, isHeld() ? null : world.ear, world.neighbour);
   }
-  if (!isHeld() || isStale) world.render(isHeld() ? 0.0005 : dt);
-  isStale = false;
+  const { isFilling } = world;
+  if (!isHeld() || isStale || isFilling) world.render(isHeld() ? 0.0005 : dt);
+  // 채우는 동안에는 그리지 않았으니 멈춘 화면이라도 다시 그려요.
+  isStale = isFilling;
+  holdVeil();
   recorder.hold(isHeld());
   if (recorder.isOn && !isHeld()) recorder.draw(get<HTMLCanvasElement>('stage'), { code: course.code, score: drive.mode === 'sprint' ? formatTime(drive.time) : formatDistance(drive.distance), kmh: world.speed * 3.6 }, world.focus);
 }
 
+/** 여는 일이 얼마나 됐는지(0..1). 수온계 바늘이 따라가요. 다음 일이 화면을 붙들어도 바늘은 그 일이 끝날 자리까지 계속 움직여요. */
+async function warmTo(share: number): Promise<void> {
+  get('loading').style.setProperty('--warm', String(share));
+  await nextFrame();
+}
+
+/** 여는 동안 보이던 불 꺼진 차를, 곧 나타날 진짜 차의 자리로 옮겨요. */
+function placeNight(): void {
+  const { scale, x, y } = fitPicture(innerWidth > innerHeight ? NIGHT.wide : NIGHT.tall, world.room, innerWidth, innerHeight);
+  document.querySelector<HTMLElement>('#loading img')!.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+}
+
 async function run(): Promise<void> {
-  world = new World(get<HTMLCanvasElement>('stage'), settings.quality);
+  world = await World.open(get<HTMLCanvasElement>('stage'), settings.quality, warmTo);
   // 장치가 멈춘 동안 부르면, 다시 켜질 때 쌓인 소리가 한꺼번에 나요.
   world.onWipe = (stroke) => { if (audio?.state === 'running' && world.ear === 'seat') sound?.wipe(stroke); };
   world.onReplayHit = (impact) => { if (audio?.state === 'running' && typeof world.ear === 'object') sound?.hit(impact, world.seen.car, world.ear.far); };
   bind();
+  await warmTo(0.88);
   openLink();
   get('loading').classList.add('open');
-  await nextFrame();
+  placeNight();
+  await warmTo(1);
   await world.warm();
+  world.ignite();
   frame(1 / 60);
   get('loading').classList.add('done');
   let last = performance.now();

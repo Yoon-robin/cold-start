@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { Socket } from 'node:net';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { BEAT, parseFromGame, type FromServer } from '../src/net/protocol.ts';
 import { Rooms, type Guest } from './rooms.ts';
 import { accept, refuse, type Link } from './socket.ts';
@@ -14,10 +16,17 @@ const MOST_FROM_ONE = 20;
 /** 1초에 받는 말. 자리는 15번, 나머지는 가끔이에요. */
 const MOST_WORDS = 40;
 const PROBE = 25_000;
-/** 게임은 그림도 소리도 파일 안에 있어요. 홈 화면 아이콘 말고는 가져오는 것이 없고 방에만 이어져요. */
+/** 게임은 그림도 소리도 파일 안에 있어요. 여는 사진과 홈 화면 아이콘 말고는 가져오는 것이 없고 방에만 이어져요. */
 const POLICY = "default-src 'none'; script-src 'unsafe-inline' blob: data:; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; media-src blob:; connect-src 'self' data: blob:; worker-src blob: data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-const TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webmanifest: 'application/manifest+json' };
+const TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', webmanifest: 'application/manifest+json' };
+const typeOf = (name: string): string | undefined => TYPES[name.split('.').at(-1)!];
+
+/** 게임 파일(page) 옆에 놓인 그림과 앱 정보를 읽어요. */
+export function loadBeside(page: string): Map<string, Buffer> {
+  const folder = dirname(page);
+  return new Map(readdirSync(folder).filter(typeOf).map((name) => [`/${name}`, readFileSync(join(folder, name))]));
+}
 
 /** URL로 풀면 `//` 같은 엉뚱한 주소에서 오류가 나요. */
 const pathOf = (request: IncomingMessage) => (request.url ?? '/').split('?')[0];
@@ -33,7 +42,7 @@ export function createGameServer({ page, files, origins, isProxied }: Options): 
     if (path === '/healthz') { response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ rooms: rooms.size, links: links.size })); return; }
     const file = files?.get(path);
     if (file) {
-      response.writeHead(200, { 'Content-Type': TYPES[path.split('.').at(-1)!], 'Content-Length': file.length, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+      response.writeHead(200, { 'Content-Type': typeOf(path)!, 'Content-Length': file.length, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
       response.end(request.method === 'HEAD' ? undefined : file);
       return;
     }

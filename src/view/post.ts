@@ -28,10 +28,12 @@ const Rush = {
     void main() {
       vec4 own = texture2D(tDiffuse, vUv);
       highp vec4 seen = vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.), was = uBack * seen;
+      // 밖에서 본 내 차. 따라 찍는 손이 어긋난 만큼은 차도 번져요.
+      bool isFollowed = false;
       for (int i = 0; i < uHulls; i++) {
         highp vec4 hull = uHull[i] * seen;
         vec3 at = abs(hull.xyz / hull.w);
-        if (max(at.x, max(at.y, at.z)) < 1.) { was = uHullBack[i] * seen; break; }
+        if (max(at.x, max(at.y, at.z)) < 1.) { was = uHullBack[i] * seen; isFollowed = own.a < .4; break; }
       }
       vec2 flow = (vUv - (was.xy / was.w * .5 + .5)) * uOpen;
       flow *= min(1., .12 / max(length(flow), 1e-5));
@@ -41,9 +43,9 @@ const Rush = {
       if (uIsShort) flow /= float(taps);
       for (int i = 0; i < taps; i++) {
         vec4 s = texture2D(tDiffuse, vUv + flow * ((float(i) + .5) / float(taps) - .5));
-        sum += vec4(s.rgb, 1.) * smoothstep(.4, .9, s.a);
+        sum += vec4(s.rgb, 1.) * (isFollowed ? 1. - smoothstep(.1, .6, s.a) : smoothstep(.4, .9, s.a));
       }
-      vec3 still = own.rgb;
+      vec3 still = isFollowed ? sum.rgb / sum.a : own.rgb;
       if (!uIsShort && own.a < .4) {
         // 눈은 먼 길에 초점을 맞춰요. 코앞의 계기판과 핸들은 살짝 번져요.
         vec2 tall = vec2(float(textureSize(tDiffuse, 0).y) / float(textureSize(tDiffuse, 0).x), 1.);
@@ -60,8 +62,8 @@ const Rush = {
           highp float sunk = (here - .5 * (texture2D(tDepth, vUv + o).r + texture2D(tDepth, vUv - o).r)) * far * far / ${NEAR.toFixed(2)} / reach;
           shut += clamp(sunk * 1.6, 0., 1.) * (1. - smoothstep(1.2, 3.5, sunk));
         }
-        // 등불이 바로 비추는 데와 창밖의 눈가루에는 그늘이 덜 져요.
-        still *= 1. - .8 * smoothstep(0., .75, shut / SHADES) * (1. - smoothstep(.015, .08, dot(still, vec3(.3, .6, .1))));
+        // 등불이 바로 비추는 데와 창밖의 눈가루에는 그늘이 덜 져요. 밖에서 본 차에는 앞에 낀 눈가루 위로 외곽선처럼 그려져서 넣지 않아요.
+        if (!isFollowed) still *= 1. - .8 * smoothstep(0., .75, shut / SHADES) * (1. - smoothstep(.015, .08, dot(still, vec3(.3, .6, .1))));
       }
       gl_FragColor = vec4(mix(still, sum.rgb / sum.a, smoothstep(.4, .9, own.a)), uIsShort ? own.a : 1.);
     }`,

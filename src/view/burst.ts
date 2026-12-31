@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Impact } from '../sim/drive.ts';
+import { noise2 } from '../sim/random.ts';
 import { LAMP_HAZE } from './haze.ts';
 import { LAMPS, NEAREST, SNOW_LIGHT, TRAIL, type SnowLight } from './snowfall.ts';
 
@@ -46,7 +47,7 @@ export class Burst {
       vertexShader: /* glsl */ `
         // look: 크기, 종류, 처음 자리의 땅 높이, 날아가는 쪽 땅이 올라가는 빠르기
         attribute vec4 start, motion, look;
-        uniform float uNow, uTrail, uTail; uniform vec3 uFlow;
+        uniform float uNow, uTrail, uTail; uniform vec3 uFlow, uAir;
         varying vec2 vAt; varying vec4 vTint; varying vec3 vCar; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;
         uniform float uHaze[${LAMPS}], uShade[${LAMPS}];
         ${SNOW_LIGHT}
@@ -116,8 +117,8 @@ export class Burst {
             float a = kind < .5 ? (kind < -.5 ? .14 : kind < .1 ? .46 : .24) * smoothstep(0., .05, t) * (1. - age) * (1. - age) / (1. + 1.6 * (1. - exp(-2.2 * t))) : (1. - smoothstep(.7, 1., age));
             // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
             vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .6 * exp(-.8 * length(car - vec3(0., .7, -2.8)));
-            // 떠 있는 눈가루는 땅의 눈만큼 달빛을 받고, 차 뒤에서는 미등에 붉게 물들어요.
-            lit += vec3(.033, .036, .041);
+            // 떠 있는 눈가루는 그 하늘의 뿌연 공기만큼 밝고, 차 뒤에서는 미등에 붉게 물들어요.
+            lit += uAir + vec3(.010, .011, .0125);
             // 등불이 번진 안개 속에서는 가루도 그 빛에 잠겨요. 빼면 주황 불빛 속에서 혼자 새파랗게 떠요.
             for (int i = 0; i < ${LAMPS}; i++) lit += lampHaze((viewMatrix * vec4(uLamps[i], 1.)).xyz, normalize(at.xyz), near, uTints[i], viewMatrix[1].xyz * uShade[i]) * uHaze[i] + uTints[i] * 4. / (12. + dot(uLamps[i] - p, uLamps[i] - p));
             if (kind < .5) lit += vec3(1., .05, .02) * uTail * exp(-1.1 * length(car - vec3(0., .7, 2.6))) * smoothstep(1.8, 2.6, car.z);
@@ -156,8 +157,8 @@ export class Burst {
           // 가장자리를 무늬로 오려 내면 솜뭉치가 돼요. 가운데에서 바깥으로 고르게 옅어지고, 그 안에서 짙기만 달라요.
           if (vKind < .5) { float thin = max(0., 1. - r * r); a *= thin * thin * smoothstep(.12, .8, cloud(vAt * vec2(1.7, 3.1) + 7.) * .6 + cloud(vAt * vec2(4., 8.)) * .4) * 1.5 * smoothstep(0., 1., vLift) * smoothstep(.84, 1.15, max(abs(vCar.x), max(-vCar.z * .7, vCar.y - .5))); }
           else a *= vLong > 0. ? (1. - smoothstep(0., 1., r)) : (1. - smoothstep(.35, 1., r + (cloud(vAt * 2.) - .5) * .8));
-          // 덩이는 위가 밝고 아래가 그늘져요. 고르게 칠하면 종잇조각처럼 보여요.
-          float shade = vKind < .5 ? 1. : mix(.42, 1.12, smoothstep(-.8, .7, vRise + (cloud(vAt * 3.) - .5) * .9));
+          // 덩이도 가루도 위가 밝고 아래가 그늘져요. 고르게 칠하면 종잇조각이나 막처럼 보여요.
+          float shade = vKind < -.5 ? 1. : vKind < .5 ? mix(.72, 1.2, smoothstep(-.7, .7, vRise + (cloud(vAt * 2.4) - .5) * 1.1)) : mix(.42, 1.12, smoothstep(-.8, .7, vRise + (cloud(vAt * 3.) - .5) * .9));
           gl_FragColor = vec4(vTint.rgb * shade * a, a);
         }`,
     });
@@ -218,13 +219,15 @@ export class Burst {
     }
   }
 
-  /** 달리는 차의 뒷바퀴가 끌고 가는 눈가루. 꼬리등을 가리지 않게 낮게 깔려요. (vx, vz)는 차의 빠르기, amount는 이번 장면에 날릴 알갱이 수, kick은 옆으로 미끄러지며 퍼 올리는 정도(0..1)예요. */
-  wake(x: number, y: number, z: number, vx: number, vz: number, amount: number, kick = 0): void {
-    const count = Math.floor(amount + Math.random());
+  /** 달리는 차의 뒷바퀴가 끌고 가는 눈가루. 꼬리등을 가리지 않게 낮게 깔려요. (vx, vz)는 차의 빠르기, amount는 이번 장면에 날릴 알갱이 수, kick은 옆으로 미끄러지며 퍼 올리는 정도, suck은 빠른 차 뒤의 빈자리로 끌려 들어가며 말려 오르는 정도(0..1)예요. */
+  wake(x: number, y: number, z: number, vx: number, vz: number, amount: number, kick = 0, suck = 0): void {
+    // 길에 앉은 눈은 고르지 않아서 덩이져 피어올라요.
+    const loose = Math.max(0.1, 1 + 1.1 * suck * noise2(x * 0.5, z * 0.5, 3));
+    const count = Math.floor(amount * loose + Math.random());
     for (let i = 0; i < count; i++) {
-      const carry = 0.25 + Math.random() * 0.35;
-      this.add(POWDER, x + spread(0.25), y + 0.05 + Math.random() * 0.1, z + spread(0.25),
-        vx * carry + spread(0.7 + kick), 0.1 + Math.random() * (0.6 + kick * 2.6), vz * carry + spread(0.7 + kick), (0.12 + Math.random() * 0.12) * (1 + kick * 1.2), 0.8 + Math.random() * (0.6 + kick), y);
+      const carry = 0.25 + Math.random() * (0.35 + suck * 0.25);
+      this.add(POWDER, x + spread(0.25 + suck * 0.2), y + 0.05 + Math.random() * 0.1, z + spread(0.25 + suck * 0.2),
+        vx * carry + spread(0.7 + kick + suck * 0.5), 0.1 + Math.random() * (0.6 + kick * 2.6 + suck * 1.5) * loose, vz * carry + spread(0.7 + kick + suck * 0.5), (0.12 + Math.random() * 0.12) * (1 + kick * 1.2 + suck * 0.9), 0.8 + Math.random() * (0.6 + kick + suck), y);
       // 굵은 알갱이는 바퀴에 채여 튀었다가 바로 떨어지고, 고운 가루만 남아 떠요.
       for (let j = 0; j < GRAINS; j++) {
         const toss = 0.3 + Math.random() * 0.55;

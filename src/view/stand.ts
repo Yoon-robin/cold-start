@@ -13,6 +13,27 @@ const FIT = { w: 2.55, h: 1.24 } as const, LENS = 0.437;
 export interface Pose { at: THREE.Vector3; turn: THREE.Quaternion; tan: number; shift: { x: number; y: number } }
 
 const ease = (t: number) => t * t * (3 - 2 * t);
+/** room 안에 차가 담기는 거리(m)와 렌즈 */
+function fit(room: Room, aspect: number): { far: number; tan: number } {
+  const need = Math.max(FIT.h / room.h, FIT.w / (room.w * aspect)), far = clamp(need / LENS, 6.23, 11);
+  return { far, tan: need / far };
+}
+
+/** 여는 동안 보이는 불 꺼진 차의 사진(public/night.webp, night-tall.webp)을 찍은 구도. 메뉴의 구도보다 조금 넓어서, 메뉴가 열릴 때 다가가며 맞아요. tools/cover.mjs도 이 값으로 찍어요. */
+export const NIGHT = {
+  wide: { width: 1600, height: 900, room: { x: 0.44, y: 0, w: 0.54, h: 1 } },
+  tall: { width: 412, height: 892, room: { x: 0.03, y: 0.1, w: 0.94, h: 0.52 } },
+} as const;
+type Picture = { width: number; height: number; room: Room };
+
+/** 화면을 꽉 채운(object-fit: cover) 사진을 얼마나 키우고(scale) 옮기면(px) 사진 속 차가 room에 설 차와 겹치는지. 사진 밖이 보일 만큼은 줄이거나 옮기지 않아요. */
+export function fitPicture(picture: Picture, room: Room, width: number, height: number): { scale: number; x: number; y: number } {
+  const cover = Math.max(width / picture.width, height / picture.height), w = picture.width * cover, h = picture.height * cover;
+  const scale = Math.max((height * fit(picture.room, picture.width / picture.height).tan) / (h * fit(room, width / height).tan), width / w, height / h);
+  const slide = (at: number, long: number, from: number, size: number) => { const free = Math.max(0, (size * scale - long) / 2); return clamp((at - 0.5) * long - (from - 0.5) * size * scale, -free, free); };
+  const middle = (r: Room) => [r.x + r.w / 2, r.y + r.h / 2] as const, [px, py] = middle(picture.room), [x, y] = middle(room);
+  return { scale, x: slide(x, width, px, w), y: slide(y, height, py, h) };
+}
 
 /** 메뉴에서 차를 밖에서 보여 주다가, 출발을 누르면 문을 지나 운전석으로 들어가요. 자리는 모두 차에서 본 좌표예요. */
 export class Stand {
@@ -41,10 +62,10 @@ export class Stand {
 
   /** 뒤쪽 옆에서 차와 그 앞의 길을 함께 봐요. 아주 천천히 맴돌아요. */
   watch(room: Room, aspect: number): Pose {
-    const sway = this.isStill ? 0 : 1, need = Math.max(FIT.h / room.h, FIT.w / (room.w * aspect)), far = clamp(need / LENS, 6.23, 11);
+    const sway = this.isStill ? 0 : 1, { far, tan } = fit(room, aspect);
     const around = 0.534 + Math.sin(this.now * 0.085) * 0.091 * sway, at = new THREE.Vector3(Math.sin(around) * far * this.side, 1.02 + far * 0.044 + Math.sin(this.now * 0.061 + 1) * 0.084 * sway, Math.cos(around) * far);
     const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(at, new THREE.Vector3(0, 0.72, .405), new THREE.Vector3(0, 1, 0)));
-    return { at, turn, tan: need / far, shift: { x: 0.5 - room.x - room.w / 2, y: 0.5 - room.y - room.h / 2 } };
+    return { at, turn, tan, shift: { x: 0.5 - room.x - room.w / 2, y: 0.5 - room.y - room.h / 2 } };
   }
 
   /** 밖에서 보던 자리에서 seat(운전자의 눈)까지 가는 길의 지금 자리 */

@@ -193,13 +193,15 @@ export class Roadside {
     return group;
   }
 
-  update(s: number, budget: number): void {
+  /** 앞쪽 조각을 budget걸음까지 만들어요. 다 만들었으면 true */
+  update(s: number, budget: number): boolean {
+    let isFull = false;
     const from = Math.floor((s - 90 - START) / LENGTH), to = Math.floor((s + this.ahead - START) / LENGTH);
     for (; budget > 0; budget--) {
       if (!this.job) {
         let i = Math.max(0, from);
         while (this.pieces.has(i)) i++;
-        if (i > to) break;
+        if (i > to) { isFull = true; break; }
         this.job = this.build(i);
       }
       if (this.job.next().done) this.job = undefined;
@@ -209,6 +211,7 @@ export class Roadside {
       if (piece.userData.bank) piece.userData.bank.visible = Math.abs(START + (i + 0.5) * LENGTH - s) < 110 + LENGTH / 2;
       if (!piece.visible && !this.isHome(i)) this.remove(i);
     }
+    return isFull;
   }
 
   /** 출발 표지. 메뉴에서는 제목과 겹쳐서 걷어 둬요. */

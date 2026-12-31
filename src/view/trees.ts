@@ -457,21 +457,27 @@ export class Trees {
     return this.bare[d < 26 ? variant % 2 : d < 70 ? 2 + variant % 2 : 4];
   }
 
+  /** (x, z) 둘레에 걸친 숲의 칸. 아직 심지 않은 칸은 꺼낼 때 심어요. */
+  *cellsNear(x: number, z: number): Generator<readonly Tree[]> {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), reach = Math.ceil(this.radius / CELL);
+    for (let i = cx - reach; i <= cx + reach; i++) for (let j = cz - reach; j <= cz + reach; j++) {
+      if (Math.hypot((i + 0.5) * CELL - x, (j + 0.5) * CELL - z) <= this.radius + CELL * 0.71) yield this.forest.cell(i, j);
+    }
+  }
+
   update(x: number, z: number): void {
     this.time.value = performance.now() * 0.001;
     // 칸 너비만큼 기다리면 가까운 나무도 한꺼번에 모양이 바뀌어요.
     if ((x - this.x) ** 2 + (z - this.z) ** 2 < 4) return;
-    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), reach = Math.ceil(this.radius / CELL);
     const hasMovedCell = cx !== Math.floor(this.x / CELL) || cz !== Math.floor(this.z / CELL);
     this.x = x; this.z = z;
-    const reach = Math.ceil(this.radius / CELL);
     const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion(), euler = new THREE.Euler();
     const at = new THREE.Vector3(), size = new THREE.Vector3(), tint = new THREE.Color();
     const meshes = [...this.firs, ...this.reds, ...this.bare, this.brush];
     for (const mesh of meshes) mesh.count = 0;
-    for (let i = cx - reach; i <= cx + reach; i++) for (let j = cz - reach; j <= cz + reach; j++) {
-      if (Math.hypot((i + 0.5) * CELL - x, (j + 0.5) * CELL - z) > this.radius + CELL * 0.71) continue;
-      for (const tree of this.forest.cell(i, j)) {
+    for (const trees of this.cellsNear(x, z)) {
+      for (const tree of trees) {
         const d = Math.hypot(tree.x - x, tree.z - z);
         if (d > this.radius) continue;
         const choice = hash(tree.x * 10, tree.z * 10, 71);

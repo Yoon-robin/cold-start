@@ -83,7 +83,7 @@ npm run party    # 같이 달리는 방의 서버(5186). 개발 서버의 게임
 - `src/view` — three.js 화면. 주행 상태를 읽기만 해요.
 - `src/net` — 같이 달리는 방: 주고받는 말(`protocol.ts`, 서버와 함께 써요), 연결(`party.ts`), 늦게 온 자리로 지금 자리를 셈하기(`follow.ts`).
 - `server` — 방을 맡고 게임 파일도 보여 주는 서버. Node만 있으면 되고 npm 꾸러미는 안 써요.
-- `public` — 링크 미리보기 그림과 홈 화면 아이콘. `tools/cover.mjs`가 만들어요.
+- `public` — 여는 동안 보이는 사진, 링크 미리보기 그림, 홈 화면 아이콘. `tools/cover.mjs`가 만들어요.
 - `src/audio` — 엔진 합성(AudioWorklet), 효과음, 친구 차 소리, 내 음악, 코드라이버 음성(운영체제의 한국어 음성, 처음에는 꺼져 있어요).
 - `src/ui` — 메뉴, 주행 표시, 길 지도, 녹화, 입력, 기록과 설정(localStorage). 제목과 숫자의 글자체(`cold-start.ttf`)는 직접 그린 거예요. `tools/font.mjs`를 고치고 `node tools/font.mjs`로 다시 만들어요.
 

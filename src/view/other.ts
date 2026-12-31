@@ -118,7 +118,8 @@ export class Other {
     this.body.position.y = noise1(s * 0.35, 5) * 0.018 - SUNK;
     if (p.tunnel <= 0 && gap < 90) for (const edge of [-1, 1]) {
       const c = Math.cos(psi), n = Math.sin(psi), back = CAR.rear + 0.3;
-      burst.wake(x + c * edge * 0.75 - n * back, rear, z + n * edge * 0.75 + c * back, n * v, -c * v, shown * smoothstep(4, 18, v) * 90 * snow * dt);
+      // 뒤따르며 보면 눈가루가 겹겹이 쌓여요. 내 차만큼 피우면 브레이크등까지 가려서, 바퀴 높이로만 깔아요.
+      burst.wake(x + c * edge * 0.75 - n * back, rear, z + n * edge * 0.75 + c * back, n * v, -c * v, shown * smoothstep(4, 18, v) * 90 * snow * dt, 0, 0.2);
     }
     this.brake += (Number(isBraking) - this.brake) * Math.min(1, dt * 14);
     this.red.color.copy(TAIL).multiplyScalar(lerp(0.6, 3, this.brake));

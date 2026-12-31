@@ -52,7 +52,8 @@ export class Terrain {
     this.group.clear();
   }
 
-  update(x: number, z: number, budget: number): void {
+  /** 가까운 타일부터 budget장까지 만들어요. 둘레가 다 찼으면 true */
+  update(x: number, z: number, budget: number): boolean {
     const cx = Math.floor(x / SIZE), cz = Math.floor(z / SIZE);
     const reach = Math.ceil(this.radius / SIZE);
     const wanted: { i: number; j: number; d: number }[] = [];
@@ -75,6 +76,7 @@ export class Terrain {
       this.group.remove(mesh);
       this.tiles.delete(key);
     }
+    return wanted.length <= budget;
   }
 
   private updateCovers(x: number, z: number): void {

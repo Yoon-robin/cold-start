@@ -9,6 +9,13 @@ const SAME = 0.15;
 /** isStopped는 정상에 닿지 못하고 멈췄는지예요. */
 interface Run { distance: number; bends: Bend[]; worst?: Bend; finest?: Bend; isStopped?: boolean }
 
+/** "정상"까지의 거리, 올라가는 높이, 코너 수 */
+export function describeRoad(road: Road): string {
+  road.extend(SPRINT + 20);
+  const corners = road.notes.filter(({ kind, s }) => kind === 'corner' && s > 0 && s < SPRINT).length;
+  return `${SPRINT / 1000} km · 오르막 ${Math.round(road.at(SPRINT).y - road.at(0).y)} m · 코너 ${corners}개`;
+}
+
 /** "정상"까지 가는 길의 모양. 출발은 왼쪽, 정상은 오른쪽에 오게 돌려요. 달린 뒤에는 간 데까지 진하게, 벌고 잃은 굽이는 색으로, 멈춘 자리는 ×로 그려요. */
 export function drawMap(road: Road, run?: Run): string {
   road.extend(SPRINT + 20);

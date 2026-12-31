@@ -8,7 +8,7 @@ html { font-size: max(100%, 50% + min(.89vh, .5vw)); }
 @media (max-height: 35em) and (orientation: landscape) { html { font-size: min(100%, 4.5vh); } }
 :root {
   --snow: #eef3f7; --night: #0d1a2e; --lamp: #ffa336; --tail: #d3261d; --ice: #a9d6f0; --slate: #4d5f76; --dim: #b3c1cf;
-  --lean: -11deg; --pad: clamp(1rem, 3vw, 2.75rem);
+  --pad: clamp(1rem, 3vw, 2.75rem);
   /* 눕힌 아이폰은 카메라 섬과 둥근 모서리가 화면 옆을 가려요. */
   --left: max(var(--pad), env(safe-area-inset-left)); --right: max(var(--pad), env(safe-area-inset-right));
   --glass: #0a1220c4; --foot: max(1.125rem, env(safe-area-inset-bottom));
@@ -33,62 +33,62 @@ svg { fill: none; stroke: currentColor; display: block; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; padding: 0; background: none; -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 3px solid var(--lamp); outline-offset: 4px; }
-kbd { font: 700 .86em/1 var(--korean); display: inline-block; padding: .32em .5em; border-radius: 3px; background: var(--snow); color: var(--night); margin-right: .1875rem; }
+kbd { font: 600 .92em/1 var(--korean); display: inline-block; padding: .3em .5em; border-radius: 3px; box-shadow: inset 0 0 0 1px #eef3f766; color: var(--snow); margin-right: .25rem; }
 
 /* 숫자는 직접 그린 글자체로 써요. 글자마다 폭이 같아서 바뀌어도 흔들리지 않아요. */
-h1, .title, .route b, .way .km, .way small, #time, #far, #lead, #delta, .gap, .pace, #kmh, #gear, .speed span, #steps, #resultMain, .flying, #resultMore dd { font-family: "Cold Start", var(--korean); font-weight: 400; }
+h1, .title, .route b, .temp, #time, #far, #lead, #delta, .gap, .pace, #kmh, #gear, .speed span, #steps, #resultMain, .flying, #resultMore dd { font-family: "Cold Start", var(--korean); font-weight: 400; }
 
-/* 글자체와 같은 각도로 기운 판. 글은 그대로 두고 바탕만 기울여요. */
 /* 메뉴, 멈춤, 결과의 글은 상자 없이 그림 위에 바로 놓고, 그 옆만 밤빛으로 눌러요. */
 .way, .note, .go, #toast, #hint, #lead, #delta { position: relative; isolation: isolate; }
-.note::before, .go::before, #toast::before, #hint::before, #lead.near::before, #delta::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 3px; background: var(--face, var(--snow)); transform: skewX(var(--lean)); }
+.note::before, .go::before, #toast::before, #hint::before, #lead.near::before, #delta::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: .375rem; background: var(--face, var(--snow)); }
 
 /* 색에 뜻이 있는 곳(고른 길, 지금 브레이크, 회전계)은 윈도우 고대비 모드에서도 색을 지켜요. 이미 밝고 어두운 차이가 커요. */
 #hud, .way, .go, #bends svg, #steps, #week { forced-color-adjust: none; }
 
 /* 메뉴: 위에 제목, 아래에 고를 것. 가운데는 창밖이 보이게 비워요. */
 #menu { position: fixed; inset: 0; overflow: auto; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: .75rem; padding: max(var(--pad), env(safe-area-inset-top)) max(clamp(1.25rem, 5vw, 4.75rem), var(--right)) max(var(--pad), env(safe-area-inset-bottom)) max(clamp(1.25rem, 5vw, 4.75rem), var(--left)); background: linear-gradient(90deg, #070d17e8, #070d17c9 30rem, #070d1700 53rem); }
-h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: .8; margin-left: -.09em; padding-top: .06em; text-transform: uppercase; text-shadow: 0 2px 34px #070d17b0; }
+/* 제목은 한 줄로, 아래 고르는 줄과 같은 너비예요. */
+h1, .title { font-size: min(5.375rem, (100vw - 2.5rem) / 6.45); line-height: .9; white-space: nowrap; text-transform: uppercase; text-shadow: 0 1px 26px #070d17a6; }
 .choose { width: min(34rem, 100%); }
-@media (min-width: 40em) and (orientation: landscape) {
-  .choose { display: grid; grid-template-columns: 55.5% 44.5%; }
-  .choose > :not(.way + .way), #openParty { grid-column: 1 / -1; }
+/* 눕힌 휴대폰은 낮아서 둘씩 놓아요. */
+@media (max-height: 35em) and (orientation: landscape) {
+  .choose { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
+  .choose > :not(.way) { grid-column: 1 / -1; }
 }
-#openParty small { color: var(--lamp); }
 #menu:not([hidden]) .choose > * { animation: arrive .4s calc(.08s + .035s * var(--turn, 0)) cubic-bezier(.2, .8, .3, 1) backwards; } .choose > :nth-child(2) { --turn: 1; } .choose > :nth-child(3) { --turn: 2; } .choose > :nth-child(4) { --turn: 3; } .choose > :nth-child(5) { --turn: 4; } .choose > :nth-child(n + 6) { --turn: 5; }
 @keyframes arrive { from { opacity: 0; translate: -1.25rem 0; } }
-.road { display: flex; align-items: center; gap: 1rem; margin-bottom: .875rem; }
+.road { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.125rem; }
 .route { flex: none; background: #f4bd17; color: #12326b; border-radius: 4px; box-shadow: inset 0 0 0 2px #f4bd17, inset 0 0 0 4px #12326b; padding: .5625rem .8125rem .5rem; text-align: center; line-height: 1; }
 .route small { display: block; font-weight: 700; font-size: .6875rem; margin-bottom: .25rem; }
 .route b { font-size: 1.1875rem; font-weight: 400; }
-#sky { flex: none; font-weight: 700; font-size: .875rem; text-shadow: 0 1px 6px #070d17; }
-#map { flex: 1; max-width: 22rem; min-width: 0; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 6px #070d17); }
-#map .from, #map .top { fill: var(--lamp); stroke: none; } #map .tunnel { stroke: #070d17; stroke-width: 2; stroke-linecap: butt; }
-.way { width: 100%; display: grid; grid-template-columns: 1fr auto; row-gap: .125rem; align-items: baseline; text-align: left; padding: .6875rem .5rem .625rem 1.375rem; }
-.way .to { margin-left: -.07em; font-size: 2.375rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; transform: skewX(var(--lean)); transform-origin: left bottom; justify-self: start; }
-.way .km { font-size: 1.5625rem; white-space: nowrap; }
-.way:has(.pips:not([hidden])) { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: min(1rem, 3vw); } .pips { display: flex; gap: .1875rem; align-self: center; } .pips i { flex: 0 1 .6875rem; height: .75rem; border-radius: 1px; transform: skewX(var(--lean)); box-shadow: inset 0 0 0 1.5px currentColor; opacity: .55; } .pips .had { background: currentColor; opacity: 1; }
-/* 지난 7일의 길이 들어온 만큼 제목이 자리를 내줘요. */
-#menu:has(#week:not([hidden])) h1 { font-size: clamp(4rem, min(26vw, 14.5vh), 10.5rem); }
+.about { flex: none; display: grid; gap: .25rem; line-height: 1.2; text-shadow: 0 1px 6px #070d17; } .about b { font-size: 1.0625rem; } .about span { font-size: .875rem; color: #c9d5e0; }
+#map { flex: 1; max-width: 14rem; margin-left: auto; min-width: 0; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 6px #070d17); }
+#map .from, #map .top { fill: var(--lamp); stroke: none; } #map .tunnel { stroke: #070d17; stroke-width: 1.5; stroke-linecap: butt; }
+/* 고르는 줄. 왼쪽에 이름, 오른쪽에 그 기록이 서요. */
+.way { width: 100%; min-height: 3.25rem; display: flex; flex-wrap: wrap; align-items: center; gap: .125rem 1rem; padding: .5rem .875rem .5rem 1.25rem; border-top: 1px solid #eef3f733; text-align: left; }
+.way .to { font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.way:first-of-type { min-height: 4rem; } .way:first-of-type .to { font-size: 1.75rem; font-weight: 800; }
+.way small { margin-left: auto; font-size: .9375rem; font-weight: 500; color: #c9d5e0; }
+.pips { display: flex; gap: .1875rem; } .pips i { width: .625rem; height: .625rem; border-radius: 1px; box-shadow: inset 0 0 0 1.5px currentColor; opacity: .5; } .pips .had { background: currentColor; opacity: 1; }
 /* 지난 7일의 길. 막대는 그날 길에서 넘은 목표만큼 차요. */
 #week { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(7, 1fr); margin-bottom: .5rem; }
 #week::before { content: attr(aria-label) / ''; grid-column: 1 / -1; font-size: .8125rem; font-weight: 600; color: #c9d5e0; text-shadow: 0 1px 8px #070d17; }
 #week button { position: relative; isolation: isolate; min-height: max(44px, 2.75rem); display: grid; justify-items: center; align-content: center; gap: .375rem; font-size: .9062rem; font-weight: 700; line-height: 1; color: #c9d5e0; }
-#week button::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 3px; transform: skewX(var(--lean)); transition: background .12s; }
+#week button::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 3px; transition: background .12s; }
 #week button:hover::before { background: #ffffff1f; } #week [aria-current=true] { color: var(--night); } #week [aria-current=true]::before, #week [aria-current=true]:hover::before { background: var(--snow); }
-#week i { width: 1.875rem; height: .25rem; border-radius: 1px; transform: skewX(var(--lean)); background: linear-gradient(90deg, currentColor var(--had), color-mix(in srgb, currentColor 28%, transparent) 0); } #week .full i { background: var(--lamp); }
-.way small { grid-column: 1 / -1; font-size: .9375rem; font-weight: 600; color: #c9d5e0; }
+#week i { width: 1.875rem; height: .25rem; border-radius: 1px; background: linear-gradient(90deg, currentColor var(--had), color-mix(in srgb, currentColor 28%, transparent) 0); } #week .full i { background: var(--lamp); }
 /* 고른 것 옆에 나트륨등 빛깔 막대가 서요. 메뉴와 멈춤 화면이 같아요. */
-.choice::before { content: ''; position: absolute; z-index: -1; inset: .8125rem auto .75rem .125rem; width: .375rem; border-radius: 1px; background: var(--lamp); transform: skewX(var(--lean)); scale: 1 0; transition: scale .18s cubic-bezier(.2, .8, .3, 1); }
-.choice::after { content: ''; position: absolute; z-index: -2; inset: 0 0 0 .375rem; background: linear-gradient(90deg, #eef3f72e, #eef3f700); opacity: 0; transition: opacity .18s; }
+.choice::before { content: ''; position: absolute; z-index: -1; inset: .75rem auto .75rem 0; width: .1875rem; background: var(--lamp); scale: 1 0; transition: scale .18s cubic-bezier(.2, .8, .3, 1); }
+.choice::after { content: ''; position: absolute; z-index: -2; inset: 0; background: linear-gradient(90deg, #eef3f729, #eef3f70a); opacity: 0; transition: opacity .18s; }
+.choice:focus-visible { outline: 1px solid #eef3f799; outline-offset: -1px; }
 /* 아무것도 안 골랐으면 정상이에요. */
 .choice:is(:hover, :focus-visible)::before, .choose:not(:has(.way + .way:is(:hover, :focus-visible))) .way:first-of-type::before, #pauseRow:not(:has(button + button:is(:hover, :focus-visible))) button:first-child::before { scale: 1; }
 .choice:is(:hover, :focus-visible)::after, .choose:not(:has(.way + .way:is(:hover, :focus-visible))) .way:first-of-type::after, #pauseRow:not(:has(button + button:is(:hover, :focus-visible))) button:first-child::after { opacity: 1; }
-.under { display: flex; flex-wrap: wrap; gap: .25rem 1.375rem; margin-top: .5rem; }
-.under button, .row button:not(.go), #closeSettings, .music button { padding: .625rem 0; font-weight: 700; font-size: 1rem; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .375rem; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
+.under { display: flex; flex-wrap: wrap; gap: 0 1.5rem; padding-top: .375rem; border-top: 1px solid #eef3f733; }
+.under button, .row button:not(.go), #closeSettings, .music button { padding: .625rem 0; font-weight: 600; font-size: 1rem; color: #d5dfe8; transition: color .15s; }
 .under button { padding-block: .75rem; text-shadow: 0 1px 8px #070d17; min-width: 44px; min-height: 44px; text-align: left; }
-.under button:hover, .row button:not(.go):hover, #closeSettings:hover, .music button:hover { text-decoration-color: currentColor; }
-.keys { display: flex; flex-wrap: wrap; gap: .5625rem 1.125rem; margin-top: .75rem; font-size: .8438rem; font-weight: 600; color: #c9d5e0; } .keys span { white-space: nowrap; }
+:is(.under button, .row button:not(.go), #closeSettings, .music button):hover { color: #fff; text-decoration: underline 1px; text-underline-offset: .375rem; }
+.keys { display: flex; flex-wrap: wrap; gap: .5625rem 1.125rem; margin-top: .5rem; font-size: .8125rem; font-weight: 500; color: #b9c6d3; } .keys span { white-space: nowrap; }
 /* 창밖이 비어 있으니 단추보다 길어도 한 줄로 둬요. 마지막 하나만 둘째 줄로 떨어지지 않아요. */
 @media (min-width: 47.6em) { #menu .keys { width: max-content; } }
 :root:not(.pad) .forPad, .pad :is(.keys:not(.forPad), .forKeys) { display: none; }
@@ -101,9 +101,9 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 .boarding { --wait: .68s; }
 @keyframes settle { from { opacity: 0; translate: var(--off); } }
 .trip { position: absolute; left: var(--left); top: max(var(--pad), env(safe-area-inset-top)); width: clamp(8.75rem, 17vw, 14.75rem); }
-#time { font-size: clamp(1.5rem, 2.2vw, 1.9375rem); line-height: 1; margin-left: -.06em; transform-origin: 0 0; }
+#time { font-size: clamp(1.5rem, 2.2vw, 1.9375rem); line-height: 1; transform-origin: 0 0; }
 #far { font-size: .875rem; font-weight: 700; margin-top: .4375rem; }
-.track { height: .1875rem; background: #eef3f740; margin-top: .5625rem; transform: skewX(var(--lean)); }
+.track { height: .1875rem; background: #eef3f740; margin-top: .5625rem; }
 #bar { display: block; height: 100%; background: var(--snow); transform-origin: left; transform: scaleX(0); }
 #lead { width: max-content; margin-top: .625rem; font-size: .9375rem; font-weight: 700; }
 #lead.near, #delta { padding: .375rem .75rem .3125rem; margin-left: .125rem; color: #fff; text-shadow: none; --face: var(--tail); }
@@ -116,7 +116,7 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 .arrived #time { margin: .125rem 0 0; font-size: clamp(3.25rem, min(9vw, 17vh), 7.5rem); transform-origin: 50% 50%; }
 .arrived #delta { position: relative; left: 0; margin: .625rem 0 0; font-size: 1rem; max-width: none; white-space: nowrap; }
 .notes { position: absolute; top: max(var(--pad), env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); }
-.note { --face: var(--glass); display: flex; align-items: center; gap: .625rem; color: var(--snow); padding: .375rem 1.25rem .375rem .875rem; text-shadow: none; white-space: nowrap; }
+.note { --face: #0a1220a6; display: flex; align-items: center; gap: .625rem; color: var(--snow); padding: .375rem 1.25rem .375rem .875rem; text-shadow: none; white-space: nowrap; }
 .note svg { width: 3rem; height: 3rem; stroke-width: 7; }
 .note .word { display: block; font-size: 1.375rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
 .note .gap { font-size: 1.0625rem; font-weight: 800; } .note .pace { font-size: 1.0625rem; margin-left: .75rem; color: var(--dim); }
@@ -129,10 +129,10 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 .note.fast::before { box-shadow: 0 0 0 .1875rem var(--snow); }
 .note.fast .pace:not(:empty) { color: var(--night); background: var(--snow); border-radius: 1px; box-shadow: 0 0 0 .25rem var(--snow); }
 .speed { position: absolute; left: var(--left); bottom: max(var(--pad), env(safe-area-inset-bottom)); display: grid; grid-template-columns: auto auto 1fr; align-items: end; column-gap: .75rem; }
-#rev { grid-column: 1 / -1; width: clamp(9.375rem, 12.5vw, 12rem); height: .375rem; margin-bottom: .75rem; transform: skewX(var(--lean)); --cut: repeating-linear-gradient(90deg, #000 0 calc(6.25% - 3px), #0000 calc(6.25% - 3px) 6.25%); -webkit-mask: var(--cut); mask: var(--cut);
+#rev { grid-column: 1 / -1; position: relative; width: clamp(9.375rem, 12.5vw, 12rem); height: .1875rem; margin-bottom: .75rem; overflow: hidden;
   background: linear-gradient(90deg, var(--snow) 81.25%, var(--tail) 81.25%) no-repeat, #eef3f738; background-size: 100% 100%; }
-#rev::after { content: ''; position: absolute; inset: 0; transform: translateX(calc(var(--rev, 0) * 100%)); background: #26344bd9; }
-#kmh { font-size: clamp(3.5rem, 5vw, 4.75rem); line-height: .74; min-width: 1.86ch; text-align: right; margin-left: -.1em; }
+#rev::after { content: ''; position: absolute; inset: 0; transform: translateX(calc(var(--rev, 0) * 100%)); background: #3a475ae6; }
+#kmh { font-size: clamp(3.25rem, 4.2vw, 4rem); line-height: .74; min-width: 1.86ch; text-align: right; margin-left: -.05em; }
 .speed span { font-size: .9375rem; line-height: 1; }
 #gear { font-size: 1.375rem; line-height: 1; align-self: end; order: 1; color: var(--lamp); }
 .speed > .unit { display: grid; gap: .375rem; justify-items: start; }
@@ -144,9 +144,9 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 #recording::before { content: ''; display: inline-block; width: .625rem; height: .625rem; margin-right: .4375rem; border-radius: 50%; background: var(--tail); }
 .bare #hud > :not(#pauseButton, #recording) { opacity: 0; }
 #pauseButton { position: absolute; right: calc(var(--right) - .5rem); top: max(var(--pad), env(safe-area-inset-top)); width: 3rem; height: 2.75rem; display: grid; place-items: center; pointer-events: auto; }
-#pauseButton svg { width: 1.875rem; stroke-width: 5; transform: skewX(var(--lean)); filter: drop-shadow(0 1px 4px #070d17); }
+#pauseButton svg { width: 1.875rem; stroke-width: 5; filter: drop-shadow(0 1px 4px #070d17); }
 
-/* 휴대폰: 발밑의 고무 페달과 핸들 화살표 */
+/* 휴대폰: 핸들 화살표와 페달. 길이 비쳐 보이게 옅은 유리로 둬요. */
 #touch { --key: 4.875rem; --tall: 5.125rem; display: none; }
 .touch.driving #touch { position: fixed; inset: auto 0 0; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; animation: appear .2s .12s backwards; }
 @keyframes appear { from { opacity: 0; } }
@@ -154,21 +154,20 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 #touch > div { --side: max(1rem, env(safe-area-inset-left)); position: relative; display: flex; gap: .625rem; align-items: flex-end; width: min(50%, 14rem + var(--side)); padding: 3.5rem 0 var(--foot) var(--side); pointer-events: auto; touch-action: none; }
 #touch > div + div { --side: max(1rem, env(safe-area-inset-right)); justify-content: flex-end; padding-inline: 0 var(--side); }
 /* 엄지가 핸들을 얼마나 꺾고 있는지. 가운데에서 꺾는 쪽으로 차올라요. */
-#touch p { position: absolute; left: var(--side); bottom: calc(var(--foot) + var(--tall) + .4375rem); width: calc(var(--key) * 2 + .625rem); height: 5px; margin: 0; background: linear-gradient(90deg, #0000 calc(50% - 1px), var(--snow) 0 calc(50% + 1px), #0000 0) #344860e0; }
+#touch p { position: absolute; left: var(--side); bottom: calc(var(--foot) + var(--tall) + .4375rem); width: calc(var(--key) * 2 + .625rem); height: 3px; margin: 0; background: linear-gradient(90deg, #0000 calc(50% - 1px), var(--snow) 0 calc(50% + 1px), #0000 0) #344860e0; }
 #touch i { position: absolute; inset: 0 0 0 50%; background: var(--lamp); transform-origin: 0; transform: scaleX(var(--steer, 0)); }
 #touch small { position: absolute; inset: auto 0 100%; padding-bottom: .375rem; text-align: center; font-size: .8125rem; font-weight: 700; text-shadow: 0 1px 6px #070d17; transition: opacity .4s; } #touch .known small { opacity: 0; }
 #touch button { position: relative; isolation: isolate; width: var(--key); height: var(--tall); display: grid; place-items: center; font-size: min(.875rem, 4vw); font-weight: 800; }
 /* 손가락과 가까운 쪽을 단추 중심으로 재니, 기울이거나 눌러도 판만 움직여요. */
-#touch button::before { content: ''; position: absolute; inset: 5% 4%; z-index: -1; transform: skewX(var(--lean)); border-radius: 4px; background: #1a2a40ed; border-top: 4px solid #899cb1; box-shadow: 0 5px #060c16; transition: .09s; }
-#touch button:has(span)::before { inset: 16% 0 8%; background-image: repeating-linear-gradient(var(--rib, 0deg), #060c1699 0 3px, transparent 3px 8px); }
+#touch button::before { content: ''; position: absolute; inset: 5% 4%; z-index: -1; border-radius: .875rem; background: #16243aa8; box-shadow: inset 0 0 0 1px #eef3f740; transition: .09s; }
+#touch button:has(span)::before { inset: 16% 0 8%; }
 #touch [data-pedal=gas] { height: 7.625rem; }
-#touch [data-pedal=gas]::before { inset: 0 16% 4%; --rib: 90deg; }
+#touch [data-pedal=gas]::before { inset: 0 8% 4%; }
 .autoGas #touch [data-pedal=gas] { display: none; } .autoGas #touch [data-pedal=brake] { width: 7.5rem; max-width: none; }
-#touch span { background: var(--night); padding: .125rem; }
 #touch [data-pedal=brake] span { margin-top: .5rem; }
-#touch .held::before { background-color: #344860; border-color: var(--lamp); box-shadow: inset 0 0 0 3px var(--lamp); }
+#touch .held::before { background: #4b5f79c7; box-shadow: inset 0 0 0 2px var(--lamp); }
 #touch button > * { transition: translate .09s; }
-#touch .held::before, #touch .held > * { translate: 0 4px; transition: none; }
+#touch .held::before, #touch .held > * { translate: 0 2px; transition: none; }
 #touch svg { width: 2.75rem; stroke-width: 4.4; }
 .touch .speed { bottom: 10.25rem; } .touch .keys, .touch .go kbd { display: none; }
 
@@ -178,7 +177,7 @@ h1, .title { font-size: clamp(4.5rem, min(26vw, 18.5vh), 10.5rem); line-height: 
 .panel > * { flex: none; }
 #result:not([hidden]) :is(h2, #resultWhy, #resultMore, #bends, .row) { animation: arrive .42s calc(.12s + .05s * var(--turn, 0)) cubic-bezier(.2, .8, .3, 1) backwards; } #resultMore { --turn: 3; } #bends { --turn: 5; } #result .row { --turn: 7; }
 h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: balance; }
-:is(#resultMain, .flying) { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem .1rem; white-space: nowrap; font-size: clamp(3.75rem, min(10.5vw, 15vh), 7.5rem); line-height: .9; margin: .875rem 0 1.125rem -.06em; } :is(#resultMain, .flying) small { font-size: 1.25rem; font-weight: 700; margin-left: .2rem; }
+:is(#resultMain, .flying) { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem .1rem; white-space: nowrap; font-size: clamp(3.75rem, min(10.5vw, 15vh), 7.5rem); line-height: .9; margin: .875rem 0 1.125rem; } :is(#resultMain, .flying) small { font-size: 1.25rem; font-weight: 700; margin-left: .2rem; }
 .flying { position: fixed; z-index: 5; pointer-events: none; }
 #resultWhy { margin-top: .5rem; font-weight: 600; line-height: 1.45; } #resultWhy span { display: inline-block; }
 #resultMore { border-top: 2px solid #eef3f766; } #resultMore:empty { display: none; }
@@ -187,11 +186,11 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 #resultMore button { margin: -.5625rem 0 -.5rem; padding: .5625rem 0 .5rem; min-height: 44px; font: 700 1rem var(--korean); color: var(--lamp); text-decoration: underline 1px; text-underline-offset: .3em; }
 /* 목표 다섯 칸. 넘을수록 정상에 가까워지는 계단이에요. 색을 못 가려도 채운 칸과 빈 칸으로 알아요. */
 #steps { display: flex; align-items: end; gap: .375rem; margin: 0 .1875rem .625rem; } #steps span { flex: 1; text-align: center; font-size: .9375rem; line-height: 1; color: var(--dim); }
-#steps i { display: block; height: calc(.625rem + .4375rem * var(--rise, 0)); margin-bottom: .4375rem; border-radius: 2px; transform: skewX(var(--lean)); transform-origin: bottom; box-shadow: inset 0 0 0 2px #eef3f73d; }
+#steps i { display: block; height: calc(.625rem + .4375rem * var(--rise, 0)); margin-bottom: .4375rem; border-radius: 2px; transform-origin: bottom; box-shadow: inset 0 0 0 2px #eef3f73d; }
 #steps span:nth-child(2) { --rise: 1; } #steps span:nth-child(3) { --rise: 2; } #steps span:nth-child(4) { --rise: 3; } #steps span:nth-child(5) { --rise: 4; }
 #steps .had i { background: var(--snow); } #steps .new i { background: #7cc8f5; animation: climb .42s calc(.35s + .13s * var(--rise, 0)) cubic-bezier(.2, .9, .3, 1.25) backwards; } #steps .next i { box-shadow: inset 0 0 0 2px var(--snow); }
 #steps .new { color: #7cc8f5; } #steps .next, #steps .had { color: var(--snow); }
-@keyframes climb { from { transform: skewX(var(--lean)) scaleY(0); } }
+@keyframes climb { from { transform: scaleY(0); } }
 #bends { margin: .75rem 0 0; } #bends small:empty { display: none; } #bends .stop { stroke: var(--tail); stroke-width: 5; } #bends svg { width: 100%; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; } #bends .line { stroke: #eef3f73d; } #bends .tunnel { stroke: none; } #bends .ran { stroke: var(--snow); }
 #bends .from, #bends .top { fill: var(--snow); stroke: none; } #bends .won { color: #7cc8f5; } #bends .lost { color: #ff7a6b; } #bends path:is(.won, .lost) { stroke: currentColor; stroke-width: 7; }
 #bends circle:not(.from) { fill: currentColor; stroke: var(--night); stroke-width: 2; } #bends g path { stroke: #fff; stroke-width: 3; }
@@ -203,7 +202,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 .go:has(~ :not([hidden]) ~ :not([hidden])) { grid-column: 1 / -1; justify-self: start; }
 .go { --face: var(--lamp); padding: .75rem 1.5rem; margin-left: .25rem; color: var(--night); font-weight: 800; font-size: 1.0625rem; } .go:hover { --face: #ffb75f; }
 .row button:not(.go) kbd { display: none; }
-.go kbd { margin: 0 0 0 .375rem; background: var(--night); color: var(--lamp); }
+.go kbd { margin: 0 0 0 .375rem; box-shadow: inset 0 0 0 1px #0d1a2e80; color: inherit; }
 
 /* 친구와 달리는 방 */
 #party h2 { font-size: 2.25rem; line-height: 1.2; }
@@ -267,7 +266,7 @@ dialog[open] { animation: slide .26s cubic-bezier(.2, .8, .3, 1); } dialog[open]
 @keyframes slide { from { opacity: 0; translate: -3rem 0; } }
 dialog::backdrop { background: #070d1766; }
 #pauseRow { flex-direction: column; align-items: stretch; gap: 0; margin: .75rem 0 .5rem !important; }
-#pauseRow button { position: relative; isolation: isolate; margin: 0; padding: .625rem .5rem .5625rem 1.375rem; text-align: left; text-decoration: none; font-size: 1.75rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.2; }
+#pauseRow button { position: relative; isolation: isolate; min-height: 3.25rem; margin: 0; padding: .5rem .5rem .5rem 1.25rem; border-top: 1px solid #eef3f733; text-align: left; text-decoration: none; font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; color: var(--snow); }
 /* 밝기와 시야를 바꾸는 동안에는 그 칸만 남기고 비켜서, 창밖을 보며 맞춰요. */
 dialog:is(.looking, :has(.look input:focus-visible))::backdrop { background: none; }
 dialog.looking { visibility: hidden; }
@@ -279,10 +278,10 @@ dialog.looking { visibility: hidden; }
 .looking .look:has(.moving) { visibility: visible; background: var(--night); border-color: transparent; box-shadow: 0 0 0 .75rem var(--night); }
 dialog header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 dialog .row { margin: .875rem 0 .25rem; } dialog .tools { margin: .25rem 0 0; }
-.tabs { display: flex; margin-top: 1rem; border-bottom: 2px solid var(--snow); }
-.tabs button { position: relative; isolation: isolate; flex: 1; padding: .6875rem 0 .625rem; font-size: 1.0625rem; font-weight: 800; letter-spacing: -.02em; color: var(--dim); }
-.tabs button::before { content: ''; position: absolute; inset: 0 .25rem; z-index: -1; border-radius: 3px 3px 0 0; transform: skewX(var(--lean)); }
-.tabs button:hover { color: var(--snow); } .tabs [aria-selected=true], .tabs [aria-selected=true]:hover { color: var(--night); } .tabs [aria-selected=true]::before { background: var(--snow); }
+.tabs { display: flex; gap: 1.75rem; margin-top: 1.25rem; border-bottom: 1px solid #eef3f740; }
+.tabs button { position: relative; padding: .6875rem .125rem .75rem; font-size: 1.0625rem; font-weight: 700; letter-spacing: -.02em; color: var(--dim); }
+.tabs button::after { content: ''; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--lamp); scale: 0 1; transition: scale .2s cubic-bezier(.2, .8, .3, 1); }
+.tabs :is(button:hover, [aria-selected=true]) { color: var(--snow); } .tabs [aria-selected=true]::after { scale: 1; }
 /* 세 쪽을 한자리에 겹쳐 둬요. 탭을 바꿔도 창의 크기와 단추 자리가 그대로예요. */
 .pages { display: grid; } .pages section { grid-area: 1 / 1; min-width: 0; } .pages section:not(.open) { visibility: hidden; }
 form > .pages > section > label, .pick, .music { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; padding: .75rem 0; border-bottom: 1px solid #eef3f72b; font-weight: 600; }
@@ -292,43 +291,54 @@ form small, #homeNote { display: block; font-weight: 500; font-size: .8125rem; c
 .music button { flex: none; font-size: .9375rem; } .music { padding-block: .25rem; }
 /* 둘 가운데 하나는 목록을 열지 않고 한 번에 골라요. */
 .pick { gap: 0; padding-block: .5rem; } .pick span { flex: 1; }
-.pick label { position: relative; isolation: isolate; min-width: 3.75rem; padding: .625rem .875rem; text-align: center; color: var(--dim); }
-.pick label::before { content: ''; position: absolute; inset: 0 -1px; z-index: -1; border: 2px solid var(--snow); border-radius: 3px; transform: skewX(var(--lean)); }
-.pick label:has(:checked) { color: var(--night); } .pick label:has(:checked)::before { background: var(--snow); }
+.pick label { position: relative; isolation: isolate; min-width: 3.75rem; padding: .5rem .875rem; text-align: center; color: var(--dim); }
+.pick label::before { content: ''; position: absolute; inset: 0; z-index: -1; background: #eef3f714; } .pick label:nth-of-type(1)::before { border-radius: .375rem 0 0 .375rem; } .pick label:last-of-type::before { border-radius: 0 .375rem .375rem 0; }
+.pick label:has(:checked) { color: var(--snow); } .pick label:has(:checked)::before { background: #eef3f733; box-shadow: inset 0 0 0 1px #eef3f799; }
 .pick label:hover:not(:has(:checked)) { color: var(--snow); }
 .pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .pick label:has(:focus-visible)::before { outline: 3px solid var(--lamp); outline-offset: 3px; }
-/* 막대는 주행 화면의 회전수 눈금을 닮았어요. 보이는 눈금과 손잡이는 가늘어도, 손가락을 받는 줄과 손잡이는 2.75rem이에요. 아이폰은 손잡이를 잡아야 움직일 때가 있어요.
+/* 보이는 막대와 손잡이는 가늘어도, 손가락을 받는 줄과 손잡이는 2.75rem이에요. 아이폰은 손잡이를 잡아야 움직일 때가 있어요.
    넓힌 만큼은 줄 사이와 옆의 빈 곳을 써서 창이 커지지 않아요. */
 input[type=range] { -webkit-appearance: none; appearance: none; width: calc(clamp(8rem, 36vw, 10.5rem) + 2rem); height: 2.75rem; margin: -.75rem -1rem; flex: none; background: none; cursor: pointer; touch-action: pan-y;
-  --bar: repeating-linear-gradient(90deg, #0000 0 calc(8.333% - 3px), var(--night) calc(8.333% - 3px) 8.333%) center / calc(100% - 2rem) .6875rem no-repeat, linear-gradient(90deg, var(--snow) calc(var(--at, 0) * (100% - .75rem) + .375rem), #eef3f73d 0) center / calc(100% - 2rem) .6875rem no-repeat;
-  --grip: linear-gradient(var(--snow), var(--snow)) center / .75rem 1.625rem no-repeat, linear-gradient(var(--night), var(--night)) center / 1.125rem 2rem no-repeat; }
-input[type=range]::-webkit-slider-runnable-track { height: 100%; background: var(--bar); transform: skewX(var(--lean)); }
-input[type=range]::-moz-range-track { height: 100%; background: var(--bar); transform: skewX(var(--lean)); }
+  --bar: linear-gradient(90deg, var(--snow) calc(var(--at, 0) * (100% - .75rem) + .375rem), #eef3f738 0) center / calc(100% - 2rem) .1875rem no-repeat;
+  --grip: radial-gradient(circle, var(--snow) .5rem, #0000 .5625rem); }
+input[type=range]::-webkit-slider-runnable-track { height: 100%; background: var(--bar); }
+input[type=range]::-moz-range-track { height: 100%; background: var(--bar); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 2.75rem; height: 2.75rem; background: var(--grip); }
-input[type=range]::-moz-range-thumb { width: 2.75rem; height: 2.75rem; border: 0; border-radius: 0; background: var(--grip); transform: skewX(var(--lean)); }
+input[type=range]::-moz-range-thumb { width: 2.75rem; height: 2.75rem; border: 0; border-radius: 0; background: var(--grip); }
 input[type=range]:focus-visible { outline-offset: -.375rem; }
-input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; width: 2.875rem; height: 1.5rem; margin: 0 .125rem 0 0; flex: none; border: 2px solid var(--snow); border-radius: 3px; transform: skewX(var(--lean)); cursor: pointer; }
-input[type=checkbox]::before { content: ''; position: absolute; inset: .1875rem auto .1875rem .1875rem; width: 1.125rem; border-radius: 1px; background: var(--dim); transition: translate .14s ease-out; }
-input[type=checkbox]:checked { background: var(--snow); } input[type=checkbox]:checked::before { background: var(--night); translate: 1.125rem; }
-dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { background: var(--snow); color: var(--night); }
+input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; width: 2.875rem; height: 1.5rem; margin: 0 .125rem 0 0; flex: none; border: 0; border-radius: 1rem; background: #eef3f72e; cursor: pointer; transition: background .16s; }
+input[type=checkbox]::before { content: ''; position: absolute; inset: .1875rem auto .1875rem .1875rem; width: 1.125rem; border-radius: 50%; background: var(--snow); transition: translate .14s ease-out; }
+input[type=checkbox]:checked { background: var(--lamp); } input[type=checkbox]:checked::before { background: var(--night); translate: 1.375rem; }
+dialog .keys { margin-top: 1.125rem; color: var(--dim); }
 #toast { inset: 1.625rem auto auto 50%; transform: translateX(-50%); margin: 0; border: 0; overflow: visible; width: max-content; max-width: calc(100vw - 3rem); text-wrap: balance; background: none; color: var(--night); font-weight: 700; padding: .75rem 1.5rem; }
 /* 달리는 동안에는 표지판을 가리지 않게 핸들 쪽에 떠요. */
 .driving #toast { inset-block: auto 12%; } .touch.driving #toast { bottom: 14.5rem; }
 /* 메뉴 바로 뒤의 층이에요. 메뉴가 먼저 뜨고(open), 풍경이 준비되면 뒤로 창밖이 밝아져요(done). 그 전에 출발하면 앞으로 나와 기다려요. */
-#loading { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: max(var(--pad), env(safe-area-inset-top)) max(clamp(1.25rem, 5vw, 4.75rem), var(--right)) max(var(--pad), env(safe-area-inset-bottom)) max(clamp(1.25rem, 5vw, 4.75rem), var(--left)); background: #070d17; font-weight: 700; font-size: 1.0625rem; transition: opacity .7s; }
-#loading.open > * { opacity: 0; }
+#loading { position: fixed; inset: 0; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; padding: max(var(--pad), env(safe-area-inset-top)) max(clamp(1.25rem, 5vw, 4.75rem), var(--right)) max(var(--pad), env(safe-area-inset-bottom)) max(clamp(1.25rem, 5vw, 4.75rem), var(--left)); background: linear-gradient(#10151d, #1b212b 55%, #0c1119); transition: opacity .7s; }
+/* 불 꺼진 차. 풍경이 준비되면 같은 자리의 진짜 차로 바뀌고 등이 켜져요. */
+#loading picture { position: absolute; inset: 0; z-index: -2; } #loading img { width: 100%; height: 100%; object-fit: cover; animation: appear .5s backwards; transition: transform 1s cubic-bezier(.4, 0, .2, 1); }
+/* 여는 동안에는 게임이 화면을 붙들고 있어요. 자리만 옮기는 움직임은 그래도 멈추지 않아요. */
+.sky { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
+.sky i { --tile: 21rem; position: absolute; inset: calc(var(--tile) * -1) calc(var(--tile) * -.3) 0; opacity: .5; will-change: transform; animation: snowfall 7s linear infinite; background: radial-gradient(circle at 12% 18%, #fff 0 .06rem, #0000 .11rem), radial-gradient(circle at 71% 9%, #fff 0 .045rem, #0000 .09rem), radial-gradient(circle at 44% 41%, #fff 0 .055rem, #0000 .1rem), radial-gradient(circle at 88% 57%, #fff 0 .06rem, #0000 .11rem), radial-gradient(circle at 27% 73%, #fff 0 .04rem, #0000 .085rem), radial-gradient(circle at 60% 88%, #fff 0 .055rem, #0000 .1rem); background-size: var(--tile) var(--tile); }
+.sky .near { --tile: 33rem; opacity: .38; animation-duration: 5.3s; filter: blur(1px); background-size: var(--tile) var(--tile); }
+@keyframes snowfall { from { transform: translate(calc(var(--tile) * .3), 0); } to { transform: translate(0, var(--tile)); } }
+@media (prefers-reduced-motion: reduce) { .sky i { animation: none; } }
+.wait { display: flex; align-items: center; gap: 1.125rem; font-weight: 600; text-shadow: 0 1px 8px #070d17; }
+/* 계기판의 수온계. 식은 엔진(C)에서 데워진 가운데까지 바늘이 올라와요. */
+.temp { position: relative; width: 7.5rem; color: #a9e6c1; } .temp svg { width: 100%; stroke-width: 2.5; stroke-linecap: round; filter: drop-shadow(0 0 5px #57c98b59); } .temp .hot { stroke: #ff5a3c; stroke-width: 4; } .temp text { fill: currentColor; stroke: none; font-size: 13px; }
+.temp i { position: absolute; left: calc(50% - .09375rem); bottom: 0; width: .1875rem; height: 3.125rem; border-radius: 2px 2px 0 0; background: linear-gradient(#ff8a3d, #ff5a1f 70%, #7c2408); transform-origin: 50% 100%; transform: rotate(calc(-56deg + 58deg * var(--warm, .04))); transition: transform 1.3s cubic-bezier(.3, .5, .4, 1); }
+#loading.open > :not(picture, .sky) { opacity: 0; }
 /* 풍경을 준비하는 동안에는 화면이 띄엄띄엄 바뀌어서, 움직이며 나타나면 도중에 걸려 보여요. */
 #loading:not(.done) ~ #menu { transition: none; } #loading:not(.done) ~ #menu .choose > * { animation-duration: 0s; animation-delay: 0s; }
-.driving #loading { z-index: 1; } .driving #loading > * { opacity: 1; }
-#loading.done { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .7s, visibility 0s .7s; }
+.driving #loading { z-index: 1; } .driving #loading > :not(picture, .sky) { opacity: 1; }
+#loading.done { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 1s, visibility 0s 1s; }
 
 @media (max-width: 47.5em) {
-  /* 세로 화면에서는 길 지도가 계기판 위에 놓여서, 아래쪽을 밤빛으로 덮어요. */
-  #menu { gap: .5rem; background: linear-gradient(#070d1799, #070d1700 17%, #070d1700 24%, #070d17da 41%, #070d17f0); }
-  .way { padding-block: .375rem; }
-  #week { margin-bottom: 0; }
-  .road { margin-bottom: .375rem; }
+  /* 세로 화면에서는 아래쪽만 밤빛으로 덮어요. */
+  #menu { gap: .5rem; background: linear-gradient(#070d17a6, #070d1700 16%, #070d1700 calc(100% - 26rem), #070d17cc calc(100% - 20rem), #070d17eb); }
+  .way { padding-inline: .875rem .25rem; } .way small { font-size: .875rem; }
+  .road { gap: .75rem; margin-bottom: .875rem; } .about span { font-size: .8125rem; } #map { display: none; }
   .note { padding: .375rem 1rem .375rem .625rem; gap: .5rem; } .note svg { width: 2.75rem; height: 2.75rem; } .note .word { font-size: 1.3125rem; } .note .gap, .note .pace { font-size: 1rem; } .note .pace { margin-left: .5625rem; }
   .note.small { left: auto; right: calc(100% + .75rem); } .note.small svg { width: 1.75rem; height: 1.75rem; } .note.small .word { font-size: .9375rem; }
   .notes { left: auto; right: calc(var(--right) + .3125rem); top: calc(max(var(--pad), env(safe-area-inset-top)) + 5.25rem); transform: none; } .trip { width: 7.375rem; }
@@ -341,15 +351,15 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
   .panel { --fade: max(env(safe-area-inset-top), min(4rem, 7vh)); inset: auto 0 0; width: 100%; max-height: 100%; padding: var(--fade) 1.25rem var(--foot); background: linear-gradient(#070d1700, #070d17e0 var(--fade), #070d17f5); animation-name: rise; }
   dialog { inset: auto 0 0; width: 100%; height: auto; max-height: 100dvh; padding: 1.25rem 1.25rem max(1.125rem, env(safe-area-inset-bottom)); background: #070d17f0; } @keyframes slide { from { opacity: 0; translate: 0 2rem; } }
   :is(#resultMain, .flying) { font-size: clamp(3.75rem, min(18vw, 15vh), 7.5rem); }
-  #pauseRow button { font-size: 1.4375rem; } .row { gap: .25rem .9375rem; } .go { padding-inline: 1rem; } .panel .row { column-gap: .75rem; }
+  #pauseRow button { min-height: 3rem; } .row { gap: .25rem .9375rem; } .go { padding-inline: 1rem; } .panel .row { column-gap: .75rem; }
 }
 /* 더 좁으면 구간 차이가 멈춤 단추를 덮어서 글을 두 줄로 접고, 굽이 기록 둘은 한 줄에 들어가게 줄여요. */
 @media (max-width: 22em) { #delta { max-width: 7.25rem; white-space: normal; } #bends figcaption { font-size: .9375rem; } }
 /* 낮은 화면에서는 길 그림이 차를 가로지르고 "설정"이 화면 밖으로 밀려요. */
 @media (max-height: 46em) and (orientation: portrait) {
   #menu { gap: .5rem; padding-bottom: max(.375rem, env(safe-area-inset-bottom)); }
-  .choose { position: relative; } .road { position: absolute; right: 0; bottom: 100%; margin: 0; } :is(#map, #sky) { display: none; }
-  .way { padding-block: .1875rem; line-height: 1.2; } #menu .keys { display: none; }
+  .choose { position: relative; } .road { position: absolute; right: 0; bottom: calc(100% + .5rem); margin: 0; } :is(#map, .about) { display: none; }
+  .way { min-height: 2.875rem; } #menu .keys { display: none; }
   #week::before { display: none; }
   .under { margin-top: .25rem; }
 }
@@ -384,8 +394,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
 /* 바탕 글씨를 키우면 세로 휴대폰의 키도 35em보다 작아져서, 눕힌 화면인지도 봐요. */
 /* 휴대폰은 손에 들고 보지만 PC는 두 배쯤 떨어져서 봐요. 자리가 넉넉한 화면에서는 작은 글씨와 누르는 것을 키워요. */
 @media (min-width: 64em) and (min-height: 47em) {
-  h1 { font-size: clamp(4.5rem, min(26vw, 16.5vh), 10.5rem); } #menu:has(#week:not([hidden])) h1 { font-size: clamp(4rem, 12vh, 10.5rem); }
-  .way small { font-size: 1.125rem; } .under button { font-size: 1.125rem; } .keys { font-size: 1rem; } .route small { font-size: .8125rem; } .route b { font-size: 1.375rem; }
+  .way small, .about span { font-size: 1rem; } .under button { font-size: 1.0625rem; } .keys { font-size: .875rem; } .route small { font-size: .8125rem; } .route b { font-size: 1.375rem; }
   dialog { width: min(48rem, 66vw); } dialog:has(#pauseRow[hidden]) h2 { font-size: 2.25rem; } .tabs button { font-size: 1.25rem; } #closeSettings, dialog .row button:not(.go) { font-size: 1.125rem; }
   form > .pages > section > label, .pick, .music { font-size: 1.1875rem; } form small, #homeNote { font-size: 1rem; } input[type=range] { width: 15rem; }
   dialog:has(#pauseRow[hidden]) :is(.pages > section > label) { padding-block: 1.125rem; } dialog:has(#pauseRow[hidden]) .pick { padding-block: .875rem; }
@@ -393,21 +402,16 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); } dialog kbd { backgroun
 }
 /* 기록이 있는 사람은 키를 알아요. 좁은 세로 화면에서 키 안내까지 두면 길 그림이 차 위로 밀려 올라가요. */
 @media (max-width: 47.5em) { #menu:has(#week:not([hidden])) .keys { display: none; } }
-/* 노트북처럼 낮은 화면에서는 제목을 한 줄로 펴고 단추를 나란히 놓아야 메뉴가 다 들어가요. */
-@media (max-height: 50em) and (orientation: landscape) {
-  dialog { padding-block: 1.25rem; }
-  :is(h1, .title) br { display: none; } #menu:has(#week:not([hidden])) h1 { font-size: clamp(4rem, 15vh, 11.875rem); }
-  .way .to { font-size: 2rem; } .way { align-content: start; }
-}
+@media (max-height: 50em) and (orientation: landscape) { dialog { padding-block: 1.25rem; } }
 @media (max-height: 35em) and (orientation: landscape) {
-  #menu { gap: .375rem; padding-block: max(.75rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-bottom)); } h1, .title { font-size: min(21vh, 5.25rem); } #menu:has(#week:not([hidden])) h1 { font-size: min(18vh, 4.5rem); }
-  .choose { position: relative; width: min(31rem, 100%); } .road { position: absolute; right: 0; bottom: .5rem; margin: 0; } :is(#map, #sky) { display: none; }
-  .way { padding-block: .4375rem; } .way .to { font-size: 1.5rem; } .way .km { font-size: 1.25rem; } .keys { display: none; }
+  #menu { gap: .375rem; padding-block: max(.75rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-bottom)); } h1, .title { font-size: min(14vh, 3.75rem); }
+  .choose { position: relative; width: min(31rem, 100%); } .road { position: absolute; right: 0; bottom: .5rem; margin: 0; } :is(#map, .about) { display: none; }
+  .way, .way:first-of-type { min-height: 3.25rem; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; } .way small { margin: 0; font-size: .8125rem; } .pips { display: none; } .way .to, .way:first-of-type .to { font-size: 1.25rem; } .keys { display: none; }
   #week { margin: 0; grid-template-columns: auto repeat(7, 1fr); align-items: center; }
   #week::before { grid-column: auto; margin-right: 1rem; }
   .under { margin-top: .375rem; }
   #touch { --key: 4.375rem; --tall: 4.25rem; } #touch small { inset: 50% auto auto calc(100% + .625rem); translate: 0 -50%; padding: 0; white-space: nowrap; } #touch [data-pedal=gas] { height: 6.125rem; }
-  .touch .speed { bottom: auto; top: 11.125rem; } #kmh { font-size: 3.75rem; } #rev { width: 10rem; height: .5625rem; margin-bottom: .625rem; } .touch.driving #toast { left: 50%; right: auto; bottom: 34%; transform: translateX(-50%); max-width: none; }
+  .touch .speed { bottom: auto; top: 11.125rem; } #kmh { font-size: 3.75rem; } #rev { width: 10rem; margin-bottom: .625rem; } .touch.driving #toast { left: 50%; right: auto; bottom: 34%; transform: translateX(-50%); max-width: none; }
   /* 속도계 위아래에는 자리가 없어서, 방향 단추와 브레이크 사이에 놓아요. */
   .touch #slide { position: fixed; left: calc(max(1rem, env(safe-area-inset-left)) + 10rem); bottom: max(1.125rem, env(safe-area-inset-bottom)); font-size: 1rem; } .touch #slide i { width: 3.25rem; margin-right: .375rem; } .touch #slide small { font-size: .8125rem; }
   #hint { bottom: max(var(--pad), env(safe-area-inset-bottom)); } .driving #toast { bottom: 34%; } .touch #hint { bottom: 5%; font-size: min(.9375rem, 1.9vw); padding: .5625rem .875rem; }

@@ -3,6 +3,7 @@ import { CAR } from '../sim/car.ts';
 import { NUMBERS, PAINTS } from '../net/paints.ts';
 import type { Drive } from '../sim/drive.ts';
 import { hash, lerp, smoothstep } from '../sim/random.ts';
+import type { Surround } from './surround.ts';
 import { buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildPlates, buildTails, buildWheel, dent, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './sedan.ts';
 
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
@@ -45,23 +46,13 @@ const REFLECTION = /* glsl */ `
     vec3 ray = reflect(-geometryViewDir, normal);
     vec3 r = ray * mat3(viewMatrix);
     float edge = 1. - saturate(dot(normal, geometryViewDir));
-    float fresnel = .053 + .8 * edge * edge * edge * edge * edge;
-    float bearing = atan(r.z, r.x) * .477465 + vBody.z * .018 + vBody.x * .022;
-    // 겨울 길을 달린 칠은 뿌예서 비친 가지가 또렷하지 않아요.
-    float sky = texture2D(grain, vec2(bearing, clamp(.85 * r.y, .02, .97)), 1.).g * smoothstep(.04, .23, r.y);
-    #if NUM_DIR_LIGHTS > 0
-      // 터널에서는 달빛이 사라지는 만큼 나무 대신 천장과 벽 띠가 비쳐요.
-      float moon = saturate(directionalLights[0].color.b * 40.);
-      sky = mix(.32 + .42 * smoothstep(.23, .26, r.y), sky, moon);
-    #endif
-    // bearing은 한 바퀴에 3만큼 돌아요. 물결 수가 정수가 아니면 이음매에서 비친 땅이 칼로 자른 듯 끊겨요.
-    float horizon = r.y + .031 * sin(14.66077 * bearing) + .018 * vBody.y;
-    float bank = 1. - smoothstep(-.127, -.062, horizon);
-    float rail = 1. - smoothstep(.01, .048, abs(horizon + .206));
-    vec3 night = vec3(.002, .0023, .0027) + vec3(.034, .038, .045) * sky * (1. - .74 * max(r.y, 0.));
-    night += vec3(.038, .041, .046) * bank * (1. + r.y * .87 - rail * .78);
-    // 눈밭과 뿌연 하늘도 가로등 색으로 물들어서, 비친 모습이 푸르게 남으면 차만 오려 붙인 것 같아요.
-    night *= mix(vec3(1.), air / dot(air, vec3(.3, .59, .11)), .37);
+    bool isPane = vGloss > 1.25 && vGloss < 1.4;
+    // 유리는 앞뒤 두 면이 비춰요.
+    float fresnel = (isPane ? .085 : .053) + (isPane ? .9 : .8) * edge * edge * edge * edge * edge;
+    // 겨울 길을 달린 칠은 뿌예서 비친 것이 유리에서보다 흐려요. 등불은 아래에서 따로 비추니 여기서는 눌러요.
+    vec3 night = min(textureLod(surround, r, isPane ? blur - .6 : blur + 1.2).rgb, 1.);
+    // 칠 속의 은가루는 넓게 흩어진 둘레 빛을 칠의 색으로 되돌려요.
+    if (!isPane) outgoingLight += mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .4, .3))), .45) * min(textureLod(surround, normalize(r + normal * mat3(viewMatrix)), blur + 3.5).rgb, 1.) * 1.6 * smoothstep(.5, .95, vGloss);
     vec3 glint = vec3(0.), lamps = vec3(0.);
     #if NUM_POINT_LIGHTS > 0
       for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
@@ -78,7 +69,6 @@ const REFLECTION = /* glsl */ `
         glint += light * (spot * spot * 67. + 2.9 * streak + .135 / (1. + 18. * miss));
         if (vGloss > 1.25) glint += light * (3.5 / ((1. + 48. * miss) * (1. + 14. * miss)));
         lamps += light * max(0., dot(normal, direction));
-        night += light * (.001 + .21 * bank * (1. - .82 * rail) + .071 * sky * (1. - r.y)) * (1. + .6 * r.y);
       }
     #endif
     float coat = vGloss;
@@ -95,13 +85,10 @@ const REFLECTION = /* glsl */ `
       night += air * (.013 + .21 * (1. - smoothstep(-.14, -.04, r.y + .22 * (vPanel.y - .5))));
       coat = 2.6;
     }
-    if (vGloss > 1.25 && vGloss < 1.4) {
+    if (isPane) {
       outgoingLight = vec3(.0005, .001, .0013);
       diffuseColor.a = .55 * (1. - fresnel);
-      float wire = abs(abs(r.y - 1.14 * r.x) - .036);
-      night *= .24 + .56 * smoothstep(.002, .012, wire);
       float high = smoothstep(.25, .99, vPanel.y);
-      night += vec3(.018, .021, .026) * high * (.15 + sky);
       if (vBody.z < -.34 && abs(vBody.x) < .665) night *= .76;
       vec2 uv = vPanel * vec2(1.3, .66);
       float dust = texture2D(grain, uv * .15).r;
@@ -170,8 +157,8 @@ const REFLECTION = /* glsl */ `
     outgoingLight += tail * (.18 / (1. + dot(d, d) * 2.3)) * smoothstep(1.85, 2.16, vBody.z) * (1. - smoothstep(.59, .64, vBody.y));
   }
   if (abs(vBody.x) < .12 && abs(vBody.z) < .32 && vBody.y < .32) {
-    // 바퀴는 굴러도 바퀴집이 드리우는 그늘은 위에 남아요.
-    outgoingLight *= (.26 + .74 * smoothstep(-.31, -.19, vAxleHeight)) * (1. - .83 * smoothstep(.08, .29, vAxleHeight));
+    // 바퀴는 굴러도 바퀴집이 드리우는 그늘은 위에 남아요. 휠에는 길에서 튄 때가 앉아 있어요.
+    outgoingLight *= mix(.55, 1., smoothstep(.2, .212, length(vBody.yz))) * (.26 + .74 * smoothstep(-.31, -.19, vAxleHeight)) * (1. - .83 * smoothstep(.08, .29, vAxleHeight));
     float radius = length(vBody.yz), dried = texture2D(grain, vBody.yz * 1.7).r;
     if (radius > .204) {
       float sidewall = smoothstep(.204, .221, radius) * (1. - smoothstep(.26, .288, radius));
@@ -185,9 +172,9 @@ const REFLECTION = /* glsl */ `
 /** 빨리 구르는 휠은 셔터가 열린 동안 홈이 여러 번 지나가요. 홈의 색과 그늘과 깊이가 한 바퀴로 번져서 매끈한 접시처럼 보여요. */
 const SMEAR = /* glsl */ `
   float hub = length(position.yz), smear = position.x > .06 && position.x < .12 && hub > .02 && hub < .1835 ? spin : 0.;
-  vSpokes = smear * smoothstep(.09, .112, hub) * (1. - smoothstep(.165, .18, hub));
+  vSpokes = smear * (1. - smoothstep(.165, .18, hub));
   #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
-    vColor.rgb = mix(vColor.rgb, vec3(.11, .126, .137), vSpokes);
+    vColor.rgb = mix(vColor.rgb, vec3(.135, .152, .164), vSpokes);
   #endif`;
 
 /** 카메라가 차를 따라 돌 때 차까지 흐려지지 않게, 차 안처럼 투명도를 0으로 남겨요(post.ts). */
@@ -202,7 +189,7 @@ function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'glass'
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.x = mix(position.x, .113 - .01 * smoothstep(.1, .18, hub), smear * .85);')
         .replace('#include <project_vertex>',
           '#include <project_vertex>\n vPanel = uv; vBody = position; vAxleHeight = (mat3(modelMatrix) * position).y; vGloss = gloss;');
-      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform vec3 tail; uniform vec3 air;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
+      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform samplerCube surround; uniform float blur; uniform vec3 tail; uniform vec3 air;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
     }
     const shadow = kind === 'shade' ? 'if (gl_FragColor.a < .01) discard; gl_FragColor.rgb = vec3(gl_FragColor.a);' : '';
     if (kind !== 'glass') shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>',
@@ -231,8 +218,12 @@ function placeShade(car: THREE.Object3D, shade: THREE.Mesh, drive: Drive): void 
     - (m[13] + m[1] * x + m[9] * z);
   const left = offset(-.8, 0), right = offset(.8, 0);
   const front = offset(0, -1.6), rear = offset(0, 1.6);
+  const middle = (left + right + front + rear) * .25, roll = (right - left) / 1.6, pitch = (rear - front) / 3.2;
+  // 바퀴 자국 사이로 솟은 눈이 그늘 위로 나오면 차 밑이 환하게 비어 보여요. 솟은 만큼 들어 올려요.
+  let lift = 0;
+  for (const x of [-.4, 0, .4]) for (const z of [-1, 0, 1]) lift = Math.max(lift, offset(x, z) - middle - roll * x - pitch * z);
   shade.matrix.set(1, 0, 0, 0,
-    (right - left) / 1.6, 1, (rear - front) / 3.2, (left + right + front + rear) * .25,
+    roll, 1, pitch, middle + lift,
     0, 0, 1, 0, 0, 0, 0, 1);
 }
 
@@ -257,9 +248,10 @@ export class Own {
   /** 둘레에서 차에 고르게 닿는 빛 */
   private readonly air = { value: new THREE.Color() };
 
-  constructor() {
+  /** surround는 차 둘레를 찍은 그림이에요. */
+  constructor(surround: Surround) {
     const { body, cabin, glass } = buildOwnShell(), wheel = buildWheel();
-    const uniforms = { tail: { value: this.red.color }, air: this.air, spin: this.spin, grain: { value: createGrain() } };
+    const uniforms = { tail: { value: this.red.color }, air: this.air, spin: this.spin, grain: { value: createGrain() }, surround: { value: surround.texture }, blur: { value: Math.log2(surround.size / 64) } };
     const shell = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true }), 'coat', uniforms);
     const frame = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'coat', uniforms);
     // 반대편 창부터 깊이를 써요. 투과율은 배경색에만 곱하고 후처리가 읽는 알파는 두 번 모두 0으로 남겨요.
@@ -336,7 +328,7 @@ export class Own {
     // 화면이 고르지 않아도 깜박이지 않게 또렷해질 때는 서서히 해요.
     this.spin.value = Math.max(this.spin.value - dt * 10, smoothstep(6, 15, Math.abs(car.vx)), smoothstep(0.8, 1.5, (Math.abs(car.vx) * dt) / (CAR.wheelRadius * MOST_ROLL)));
     for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, car.steer, this.roll);
-    this.red.color.copy(TAIL).multiplyScalar(lerp(0.3, 3, car.brake));
+    this.red.color.copy(TAIL).multiplyScalar(lerp(0.3, 3, car.brake) * Math.min(1, beam * 2.3));
     this.white.color.copy(HEADLAMP).multiplyScalar(beam);
   }
 }

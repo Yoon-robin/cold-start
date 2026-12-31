@@ -2,7 +2,7 @@
 // 고치고 나면: node tools/font.mjs
 import { writeFileSync } from 'node:fs';
 
-const CAP = 720, STEM = 142, BAR = 112, LEAN = Math.tan((11 * Math.PI) / 180), GAP = 34;
+const CAP = 720, STEM = 122, BAR = 96, GAP = 34;
 const B = BAR / 2, T = CAP - B, L = STEM / 2;
 
 /** 점마다 [x, y, 모서리 반지름]. 모서리는 원보다 조금 네모나게 굴려요. */
@@ -71,7 +71,7 @@ const u16 = (v) => [(v >> 8) & 255, v & 255], u32 = (v) => [...u16((v >>> 16) & 
 const chars = Object.keys(GLYPHS).sort((a, b) => a.codePointAt(0) - b.codePointAt(0));
 const glyphs = [{ width: 500, contours: [] }, ...chars.map((char) => {
   const [width, ...strokes] = GLYPHS[char];
-  return { width: Math.round(width + GAP * 2), contours: strokes.flatMap(outline).map((c) => c.map(([x, y]) => [Math.round(x + GAP + y * LEAN), Math.round(y)])) };
+  return { width: Math.round(width + GAP * 2), contours: strokes.flatMap(outline).map((c) => c.map(([x, y]) => [Math.round(x + GAP), Math.round(y)])) };
 })];
 const box = (list) => { const p = list.flat(); return p.length ? [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))] : [0, 0, 0, 0]; };
 const glyf = [], loca = [0];

@@ -564,13 +564,20 @@ export function buildOwnShell() {
 
 /** 차 밑 그늘. 바퀴가 땅에 닿는 곳은 더 짙고 좁아요. */
 export function buildShade(): THREE.BufferGeometry {
-  const g = new THREE.PlaneGeometry(2.65, 5.3, 28, 42).rotateX(-Math.PI / 2).translate(0, .023, 0);
+  // 바퀴 둘레는 촘촘하고 멀수록 성긴 판이에요.
+  const g = new THREE.PlaneGeometry(2, 2, 44, 52).rotateX(-Math.PI / 2).translate(0, .023, 0);
   const at = g.getAttribute('position'), colors = new Float32Array(at.count * 4);
   for (let i = 0; i < at.count; i++) {
+    const u = at.getX(i), v = at.getZ(i);
+    at.setX(i, 1.1 * u + 1.2 * u ** 7);
+    at.setZ(i, 2.3 * v + 1.3 * v ** 9);
     const x = Math.abs(at.getX(i)), z = at.getZ(i);
     const edge = Math.hypot(Math.max(0, x - .49), Math.max(0, Math.abs(z) - 1.67));
     const tread = Math.hypot(Math.max(0, x - .85), (z + (z < 0 ? CAR.front : -CAR.rear)) * .73);
-    colors[4 * i + 3] = Math.max(.94 * smoothstep(.72, .095, edge), smoothstep(.236, .054, tread));
+    // 차 옆에서는 차체가 하늘을 가린 만큼 어두워요. 높이 0.9 m의 벽이 가리는 몫이고, 판의 끝에서는 0이 돼요.
+    const away = Math.hypot(Math.max(0, x - .84), Math.max(0, Math.abs(z) - 2.1));
+    const wall = .42 * (1 - away / Math.hypot(away, .9)) * smoothstep(1.4, .7, away);
+    colors[4 * i + 3] = Math.max(.94 * smoothstep(.72, .095, edge), smoothstep(.236, .054, tread), wall);
   }
   return g.setAttribute('color', new THREE.BufferAttribute(colors, 4));
 }
