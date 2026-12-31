@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CELL, type Forest, type Tree } from '../sim/forest.ts';
 import { createRng, hash, noise2, type Rng } from '../sim/random.ts';
-import { SIZE, birch, brush, fan, grass, paintForest, pine, powder, profile, redPine, twigs, type Tile } from './treeTextures.ts';
+import { SIZE, birch, brush, fan, grass, paintForest, pine, powder, profile, redPine, tuft, twigs, type Tile } from './treeTextures.ts';
 
 type Point = THREE.Vector3;
 type Level = 'near' | 'mid' | 'far';
@@ -142,13 +142,21 @@ function bough(g: Model, level: Level, p: Point, a: number, length: number, fall
   spray(roll > 0 ? 1 : -1, profile[snow], detail);
   if (far || detail === 1) return;
   spray(roll > 0 ? -1 : 1, profile[(snow + 1) % 3], 3);
-  if (level === 'near') spray(0, fan[snow > 0 ? 1 : 0], 1);
+  if (level === 'near') spray(0, fan, 1);
 }
 
+/** 전나무의 네 모양: 밑동까지 잎이 찬 나무, 아래가 빈 숲 나무, 홀쭉한 나무, 한쪽이 성긴 늙은 나무. base는 잎이 시작하는 높이, girth는 맨 아래 가지의 길이(m) */
+const FIRS = [
+  { base: 0.95, girth: 2.15, full: 0.6, layers: 25, droop: 0.62, thin: 0.2 },
+  { base: 2.9, girth: 1.9, full: 0.66, layers: 22, droop: 0.72, thin: 0.35 },
+  { base: 1.7, girth: 1.45, full: 0.6, layers: 26, droop: 0.86, thin: 0.25 },
+  { base: 2.3, girth: 2.2, full: 0.72, layers: 21, droop: 0.5, thin: 0.7 },
+] as const;
+/** 전나무. 처진 가지가 빈틈없이 겹쳐서 층이 안 보이는 원뿔이에요. */
 function fir(variant: number, level: Level) {
   const g = model(), near = level === 'near', far = level === 'far';
-  const rng = createRng(971 + variant % 2), fine = createRng(349 + variant);
-  const base = variant % 2 ? 2.95 : 1.98, height = 12;
+  const { base, girth, full, layers, droop, thin } = FIRS[variant];
+  const rng = createRng(971 + variant), fine = createRng(349 + variant), height = 12, lee = rng() * 6.3;
   const path = [new THREE.Vector3(0, -1.1, 0), new THREE.Vector3(0, 0.28, 0), new THREE.Vector3(0, 1.2, 0),
     new THREE.Vector3(0.09, 5.6, -0.06), new THREE.Vector3(0, 9, -0.13), new THREE.Vector3(-0.12, height, -0.04)];
   if (far) wood(g, [path[0], path[5]], [0.28, 0.024], 3, pine);
@@ -163,46 +171,37 @@ function fir(variant: number, level: Level) {
       if (i % 2) shoot(g, bend, a, 1.55, 0.85, 0.98, twigs[i % 3 ? 0 : 1], 1);
     }
   }
-
   if (!far) {
     drift(g, createRng(789 + variant), 1.18, near);
     litter(g, 251 + variant, 0.88, near);
   }
-  const layers = variant % 2 ? 13 : 14;
   for (let i = 0; i < layers; i++) {
-    const t = i / (layers - 1);
-    const y = base + (height - base - 0.24) * (t + 0.12 * t * (1 - t));
-    const span = (2.6 * (1 - t) ** 0.78 + 0.43 + 0.12 * t ** 2) * (0.86 + rng() * 0.28);
-    const count = Math.floor(5.46 - t * 2 + rng() * 2);
-    const start = i * 2.4 + rng() * 1.8;
+    // 위로 갈수록 가지가 짧으니 더 촘촘히 달려요.
+    const t = 1 - (1 - i / (layers - 1)) ** 1.45, y = base + (height - base - 0.3) * t;
+    const span = girth * (1 - t) ** full * (0.92 + rng() * 0.16) + 0.22, count = t > 0.94 ? 4 : 6, start = i * 2.4;
     for (let j = 0; j < count; j++) {
-      const a = start + (j + rng() * 0.66) * Math.PI * 2 / count;
-      // 바람을 맞는 쪽과 옆 나무에 가린 쪽은 가지가 짧고 성겨요.
-      const shaded = Math.max(0, Math.sin(a - 1.1 - variant % 2 * 2 + i * 0.21)) ** 2;
-      const length = span * (0.5 + rng() * 0.72) * (1 - 0.46 * shaded);
-      const fall = length * (t * 0.43 - 0.54 + rng() * 0.36) + t ** 4 * 0.2;
-      const h = y + (rng() - 0.5) * (0.26 - t * 0.08);
-      const p = new THREE.Vector3(0.08 - t ** 2 * 0.2, h, -0.08);
-      const roll = rng() * 0.62 - 0.31;
-      const snow = Math.floor(rng() * 2.48);
-      // 원거리에도 남는 큰 가지들은 거리 단계와 무관하게 같은 위치에 자라요.
-      const keep = j % 2 === 0 || (j === 1 && i >= layers - 3);
-      if (far && !keep) continue;
-      const isShort = variant >= 2 && !keep;
-      const size = isShort ? 0.63 + 0.2 * Math.cos(i * 3) : 1;
-      const angle = isShort ? a + 0.39 : a;
-      bough(g, level, p, angle, length * size, fall * size, roll, snow, keep ? 0 : 3);
-      if (!near) continue;
+      const a = start + (j + rng() * 0.7) * Math.PI * 2 / count;
+      // 옆 나무에 가린 쪽은 가지가 짧고, 높이마다 조금씩 돌아가요.
+      const shaded = Math.max(0, Math.cos(a - lee + Math.sin(i * 0.5) * 0.6)) ** 2;
+      const length = span * (0.74 + rng() * 0.36) * (1 - thin * shaded);
+      const fall = length * (0.5 * t + (rng() - 0.5) * 0.3 - droop) + t ** 5 * 0.5;
+      const p = new THREE.Vector3(0.08 - t ** 2 * 0.2, y + (rng() - 0.5) * 0.4, -0.08), roll = rng() * 0.62 - 0.31, snow = Math.floor(rng() * 2.48);
+      // 멀리서도 남는 큰 가지는 거리 단계와 무관하게 같은 자리에 자라요.
+      const keep = j % 2 === 0;
+      // 짧은 윗가지는 몇 개만 남기면 멀리서 구슬을 꿴 것처럼 보여서 다 남겨요.
+      if (far && !keep && t < 0.45) continue;
+      bough(g, level, p, a, length, fall, roll, snow, keep || far ? 0 : 3);
+      if (!near || !keep) continue;
       for (const side of [-1, 1]) {
-        const f = 0.19 + fine() * 0.51, l = length * size * (0.33 + fine() * 0.29);
-        const root = offset(p, angle, f * length * size, f * fall * size - 0.06);
-        bough(g, level, root, angle + side * (0.58 + fine() * 0.8), l, -l * (fine() * 0.51 + 0.21), fine() - 0.5, Math.floor(fine() * 3), 1);
+        const f = 0.19 + fine() * 0.51, l = length * (0.33 + fine() * 0.29);
+        const root = offset(p, a, f * length, f * fall - 0.06);
+        bough(g, level, root, a + side * (0.58 + fine() * 0.8), l, -l * (fine() * 0.51 + 0.21), fine() - 0.5, Math.floor(fine() * 3), 1);
       }
     }
   }
   for (let i = 0; i < 3; i++) {
     const bud = path[5].clone().addScaledVector(up, -0.35 + i * 0.09);
-    bough(g, level, bud, i * 2.1, 0.45 - i * 0.12, 0.48 + i * 0.16, i * 0.17 - 0.19, i % 2);
+    bough(g, level, bud, i * 2.1, 0.17 - i * 0.05, 0.5 + i * 0.14, i * 0.17 - 0.19, i % 2);
   }
   return g.build();
 }
@@ -229,12 +228,17 @@ function red(variant: number, level: Level) {
     drift(g, createRng(911 + variant), 1.1, near); litter(g, 311 + variant, 0.95, near);
   }
   if (isForked) wood(g, far ? [second[0], second[4]] : second, far ? [0.14, 0.03] : [0.16, 0.14, 0.12, 0.08, 0.03], near ? 7 : 3, redPine);
-  // 가지와 잎의 우연을 따로 써야 멀어져서 잎이 줄어도 가지가 그 자리에 있어요.
-  function tuft(p: Point, seed: number, size: number) {
-    const rng = createRng(seed), n = near ? 4 : far ? 2 : 3, spin = rng() * 6.28;
-    for (let i = 0; i < n; i++) {
-      const long = size * (0.7 + rng() * 0.6), turn = spin + (i / n) * 6.28 + rng() * 0.9;
-      bough(g, level, offset(p, turn, -0.12 * size, (rng() - 0.5) * 0.18), turn, long, long * (rng() * 0.5 - 0.1), rng() * 0.8 - 0.4, rng() < 0.6 ? 0 : 1);
+  /** 잎뭉치 하나: 선 그림이 엇갈리고, 가까이에서는 누운 그림이 속을 채워요. 가지와 잎의 우연을 따로 써야 멀어져서 잎이 줄어도 가지가 그 자리에 있어요. */
+  function pad(p: Point, seed: number, size: number) {
+    const rng = createRng(seed), standing = near ? 3 : 2, spin = rng() * Math.PI;
+    for (let i = 0; i < standing + (far ? 0 : 1); i++) {
+      const isFlat = i === standing, a = spin + (i / standing) * Math.PI + rng() * 0.5, lean = isFlat ? 1.2 : rng() * 0.9 - 0.45;
+      const half = size * (0.8 + rng() * 0.6) * (rng() < 0.5 ? -1 : 1), side = radial(a), rise = radial(a + Math.PI / 2, Math.sin(lean), Math.cos(lean)), tall = Math.abs(half) * (1.15 + rng() * 0.4);
+      const corner = (u: number, v: number) => {
+        const at = p.clone().addScaledVector(side, (u - 0.5) * 2 * half).addScaledVector(rise, ((isFlat ? 0.55 : 0.78) - v) * tall);
+        return g.vertex(at, side.clone().multiplyScalar((u - 0.5) * Math.sign(half) * 1.5).addScaledVector(up, 1 - v * 1.2).normalize(), tuft, u, v, isFlat ? 0.66 : 1.02 - v * 0.6, 1, 0);
+      };
+      g.quad(corner(0, 0), corner(0, 1), corner(1, 0), corner(1, 1));
     }
   }
   // 아래쪽에는 말라 죽은 가지 토막만 남아 있어요.
@@ -248,16 +252,16 @@ function red(variant: number, level: Level) {
     const t = i / (limbs - 1), isSecond = isForked && i % 2 === 1, p = isSecond ? at(second, 0.3 + 0.68 * t) : at(trunk, crown + (0.97 - crown) * t);
     const a = i * 2.4 + rng() * 1.3, r = 0.085 - t * 0.045;
     const long = (reach - (reach - 0.9) * t ** 1.4) * (0.5 + rng() * 0.8) * (1 - lopsided * (1 - Math.cos(a - bow)) / 1.6);
-    const elbow = offset(p, a, long * 0.5, long * (rng() * 0.24 - 0.1)), tip = offset(elbow, a + rng() * 1.4 - 0.7, long * 0.5, long * (0.1 + rng() * 0.32));
+    const elbow = offset(p, a, long * 0.55, long * (0.02 + rng() * 0.24)), tip = offset(elbow, a + rng() * 1.1 - 0.55, long * 0.45, long * (0.06 + rng() * 0.26));
     wood(g, far ? [p, tip] : [p, elbow, tip], far ? [r, 0.03] : [r, r * 0.75, 0.025], near ? 5 : 3, redPine, true);
     const seed = 3000 + variant * 100 + i * 5, size = far ? 1.05 : 0.86;
-    tuft(tip, seed, size * (0.9 + rng() * 0.35));
+    pad(tip, seed, size * (0.9 + rng() * 0.35));
     for (const [k, out] of [0.72, 0.36].entries()) {
       const spot = offset(elbow.clone().lerp(tip, out), a + (k ? -1.6 : 1.6), 0.3 + rng() * 0.45, 0.1 + rng() * 0.32);
-      if (rng() < 0.82 && !(far && k)) tuft(spot, seed + 1 + k, size * (0.7 + rng() * 0.4));
+      if (rng() < 0.82 && !(far && k)) pad(spot, seed + 1 + k, size * (0.7 + rng() * 0.4));
     }
   }
-  for (const top of isForked ? [trunk[7], second[4]] : [trunk[7]]) tuft(top, 2900 + variant, far ? 1.05 : 0.9);
+  for (const top of isForked ? [trunk[7], second[4]] : [trunk[7]]) pad(top, 2900 + variant, far ? 1.05 : 0.9);
   return g.build();
 }
 
@@ -435,7 +439,7 @@ export class Trees {
       }
       return meshes;
     }
-    this.firs = variants(fir, 4);
+    this.firs = variants(fir, 4, 4);
     this.reds = variants(red, 4, 4);
     this.bare = variants(bare, 2);
     this.brush = make(shrub(), 'mid');
@@ -449,9 +453,8 @@ export class Trees {
   private pick(tree: Tree, d: number, variant: number) {
     if (tree.species === 'shrub') return this.brush;
     if (isRedPine(tree, variant)) return this.reds[Math.floor(hash(tree.z * 7, tree.x * 7, 57) * 4) + (d < 26 ? 0 : d < 70 ? 4 : 8)];
-    const isFir = tree.species === 'fir', n = isFir ? 4 : 2;
-    const i = d < 26 ? variant % n : d < 70 ? n + variant % n : n * 2 + variant % (n / 2);
-    return (isFir ? this.firs : this.bare)[i];
+    if (tree.species === 'fir') return this.firs[variant + (d < 26 ? 0 : d < 70 ? 4 : 8)];
+    return this.bare[d < 26 ? variant % 2 : d < 70 ? 2 + variant % 2 : 4];
   }
 
   update(x: number, z: number): void {
@@ -476,8 +479,8 @@ export class Trees {
         const mesh = this.pick(tree, d, variant);
         const { lean, scale } = tree;
         const plump = hash(tree.z * 9, tree.x * 9, 23);
-        const width = tree.species === 'fir' ? [1.06, 0.9, 0.85, 1.19][variant] * (0.78 + plump * 0.44) : 1;
-        const height = tree.species === 'fir' ? [0.89, 1.12, 1.07, 0.95][variant] * (1.12 - plump * 0.24) : 0.84 + choice * 0.29;
+        const width = tree.species === 'fir' ? 0.84 + plump * 0.36 : 1;
+        const height = tree.species === 'fir' ? [0.86, 1.1, 1.06, 0.98][variant] * (0.8 + hash(tree.x * 5, tree.z * 5, 39) * 0.42) : 0.84 + choice * 0.29;
         matrix.compose(at.set(tree.x, tree.y, tree.z), rotation.setFromEuler(euler.set(lean, tree.turn, lean)),
           size.set(width, height, width).multiplyScalar(scale));
         mesh.setMatrixAt(mesh.count, matrix);

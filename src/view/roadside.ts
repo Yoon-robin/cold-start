@@ -13,7 +13,8 @@ import { hash } from '../sim/random.ts';
 import { GATE, LAMP_GAP, lampSide, START, TUNNEL_LAMP_GAP, type Road, type Sample } from '../sim/road.ts';
 import { layRoad, LENGTH } from './roadbed.ts';
 import { pasture } from './pasture.ts';
-import { house, NEON, softLight, windows } from './village.ts';
+import { house, NEON, softLight } from './village.ts';
+import { pane } from './windows.ts';
 import type { Ruts } from './ruts.ts';
 import { createSlope, createSurface } from './snow.ts';
 import { SHINE } from './snowfall.ts';
@@ -157,7 +158,7 @@ export class Roadside {
       led: new THREE.MeshBasicMaterial({ ...shared, color: new THREE.Color(8, 10.5, 13) }),
       sign: yieldTo(retro({ map: sheeting(), vertexColors: true }, 2.6, this.uCar, 0.14), this.uCar),
       glass: yieldTo(mirrorGlass(), this.uCar),
-      pane: new THREE.MeshBasicMaterial({ ...shared, map: windows(), color: new THREE.Color(1.5, 1.5, 1.5) }),
+      pane: pane(),
       neon: new THREE.MeshBasicMaterial({ ...shared, color: NEON }),
       shine: new THREE.MeshBasicMaterial({ ...shared, map: softLight(), ...SHINE, transparent: true, depthWrite: false }),
     };

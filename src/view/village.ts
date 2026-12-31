@@ -3,73 +3,8 @@ import type { House } from '../sim/land.ts';
 import { clamp, hash } from '../sim/random.ts';
 import type { Road } from '../sim/road.ts';
 import { V, frost, iron, mound, sides, steel, type Frame, type Parts } from './fixtures.ts';
-import { font } from './roadPaint.ts';
 import { paint } from './textures.ts';
-
-/** 창과 간판 그림의 칸: [왼쪽, 위, 너비, 높이] (512 x 320) */
-const CELL = {
-  curtain: [0, 0, 128, 128], sash: [128, 0, 128, 128], screen: [256, 0, 128, 128], dark: [384, 0, 128, 128],
-  store: [0, 128, 256, 128], door: [256, 128, 64, 128], arch: [320, 128, 64, 128], vending: [384, 128, 64, 128], film: [448, 128, 64, 128],
-  sign: [0, 256, 512, 64],
-} as const;
-
-export const windows = () => paint(512, 320, (g) => {
-  const rect = (c: string | CanvasGradient, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
-  const warm = (x: number, y: number, w: number, h: number, from: string, to: string) => {
-    const lit = g.createRadialGradient(x + w * .45, y + h * .3, 4, x + w * .5, y + h * .4, h);
-    lit.addColorStop(0, from); lit.addColorStop(1, to);
-    rect(lit, x, y, w, h);
-  };
-  const frame = (x: number, y: number, w: number, h: number, bars: readonly number[], c = '#2b2a28') => {
-    g.strokeStyle = c; g.lineWidth = 7; g.strokeRect(x + 3, y + 3, w - 6, h - 6);
-    for (const at of bars) rect(c, x + w * at - 3, y, 6, h);
-  };
-  // 커튼을 친 방: 주름마다 빛이 갈라져요.
-  warm(0, 0, 128, 128, '#ffd89a', '#a8602a');
-  for (let i = 0; i < 128; i += 3) rect(`rgba(70,30,10,${.16 + .16 * Math.sin(i * .7) + .1 * Math.sin(i * 1.9)})`, i, 0, 3, 128);
-  rect('#ffe9bd', 58, 0, 9, 128);
-  frame(0, 0, 128, 128, [.5]);
-  // 미닫이 안쪽의 부엌
-  warm(128, 0, 128, 128, '#ffe6b4', '#b8783c');
-  rect('#7a4b26', 128, 88, 128, 40); rect('#5c3a20', 140, 24, 44, 34); rect('#d9c7a2', 200, 60, 30, 28); rect('#84502c', 194, 16, 50, 7);
-  frame(128, 0, 128, 128, [.33, .66]);
-  // 불을 끄고 텔레비전만 켠 방
-  warm(256, 0, 128, 128, '#8fb4d8', '#141c28');
-  rect('#cfe4f5', 300, 66, 34, 20);
-  for (let i = 0; i < 10; i++) rect('rgba(8,12,20,.4)', 256, i * 13, 128, 5);
-  frame(256, 0, 128, 128, [.5]);
-  warm(384, 0, 128, 128, '#1c2127', '#0a0c10');
-  frame(384, 0, 128, 128, [.5], '#191a1c');
-  // 형광등을 켠 가게: 선반에 물건이 줄지어 있어요.
-  warm(0, 128, 256, 128, '#e6efe6', '#83948a');
-  // 문 안쪽 끝의 음료 냉장고
-  rect('#6d7c78', 114, 150, 34, 88); for (let row = 0; row < 4; row++) for (let i = 0; i < 5; i++) rect(`hsl(${Math.floor(hash(i, row, 9) * 360)} 28% ${34 + hash(i, row, 8) * 26}%)`, 117 + i * 6, 154 + row * 20, 5, 14);
-  for (const [x, w] of [[8, 104], [150, 98]] as const) for (let row = 0; row < 4; row++) {
-    const y = 150 + row * 25;
-    for (let i = 0; i < w; i += 7) rect(`hsl(${Math.floor(hash(i, row, x) * 360)} ${14 + hash(i, row, 3) * 34}% ${20 + hash(i, row, 5) * 34}%)`, x + i, y - 5 - hash(i, row, 7) * 9, 6, 17);
-    rect('#4b5550', x, y + 9, w, 4);
-  }
-  rect('#2c332f', 0, 238, 256, 18);
-  frame(0, 128, 256, 128, [.25, .5, .75], '#5d6663');
-  rect('#c23b22', 14, 196, 50, 26); g.fillStyle = '#fff4d8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = font(17); g.fillText('라면', 39, 210);
-  rect('#1f5c8e', 194, 180, 46, 34); g.fillStyle = '#fff'; g.font = font(15); g.fillText('담배', 217, 198);
-  rect('#3d2b1e', 256, 128, 64, 128); warm(270, 142, 36, 50, '#ffcf8a', '#96602c'); rect('#8b6b45', 306, 196, 5, 10);
-  rect('#0c0d10', 320, 128, 64, 128);
-  const glass = g.createLinearGradient(0, 128, 0, 256);
-  glass.addColorStop(0, '#ffcf86'); glass.addColorStop(1, '#8c4f22');
-  g.fillStyle = glass; g.beginPath(); g.moveTo(330, 254); g.lineTo(330, 160); g.arc(352, 160, 22, Math.PI, 0); g.lineTo(374, 254); g.fill();
-  rect('#241a12', 349, 138, 5, 118); for (const y of [168, 196, 224]) rect('#241a12', 330, y, 44, 4);
-  rect('#aebabd', 384, 128, 64, 128);
-  for (let row = 0; row < 3; row++) for (let i = 0; i < 6; i++) rect(`hsl(${Math.floor(hash(i, row, 2) * 360)} 45% 42%)`, 389 + i * 9, 140 + row * 24, 7, 16);
-  rect('#b32019', 384, 214, 64, 42);
-  // 비닐 안쪽: 김이 서려 뿌옇고, 아래에는 줄지어 심은 것이 비쳐요.
-  const haze = g.createLinearGradient(0, 128, 0, 256);
-  for (const [at, c] of [[0, '#3a352b'], [0.3, '#a08d66'], [0.52, '#d3bf93'], [0.78, '#8f8160'], [1, '#3c3a2c']] as const) haze.addColorStop(at, c);
-  rect(haze, 448, 128, 64, 128);
-  for (let i = 0; i < 260; i++) rect(`rgba(${i % 3 ? '40,52,26' : '236,224,190'},${0.05 + 0.13 * hash(i, 1, 4)})`, 448 + hash(i, 2, 4) * 60, (i % 3 ? 208 : 134) + hash(i, 3, 4) * (i % 3 ? 44 : 90), 2 + hash(i, 4, 4) * 5, 4 + hash(i, 5, 4) * 12);
-  rect('#0f4c8a', 0, 256, 512, 64);
-  g.fillStyle = '#fff'; g.font = font(46); g.fillText('마을 슈퍼', 236, 290); g.fillStyle = '#ffd84a'; g.font = font(24); g.fillText('식품 · 잡화', 432, 291); g.fillText('택배', 48, 291);
-});
+import { CELL, SHEET, type Cell } from './windows.ts';
 
 /** 창에서 새어 벽과 눈밭에 넓게 번지는 빛 */
 export const softLight = () => paint(128, 128, (g) => {
@@ -78,11 +13,16 @@ export const softLight = () => paint(128, 128, (g) => {
   g.fillStyle = fall; g.fillRect(0, 0, 128, 128);
 });
 
-type Cell = keyof typeof CELL;
 const WALLS = [0xd9d2c0, 0xb7a68a, 0xcfd3cf, 0x8a4f3a, 0xa9b9a4];
 /** 시골집의 함석지붕 색 */
 const ROOFS = [0x2c5f8c, 0x8c3d28, 0x3b6350, 0x55595d];
-const DIM = [0xffffff, 0xb8a890, 0x8c7458, 0xd8c4a4, 0x6e5c48];
+const DIM = [0xffffff, 0xc4b6a0, 0x9c8a72, 0xe0d2ba, 0x857460];
+/** 불을 켠 방들 */
+const ROOMS: readonly Cell[] = ['curtain', 'kitchen', 'lounge', 'bedside', 'office', 'blind', 'curtain', 'lounge', 'screen'];
+/** 방마다 [벽에 번지는 빛, 앞의 눈에 떨어지는 빛] */
+const LEAK: Partial<Record<Cell, readonly [number, number]>> = {
+  curtain: [0x6a3e18, 0x4a2c10], kitchen: [0x7a4a1e, 0x5c3814], lounge: [0x7a4a1e, 0x5c3814], blind: [0x4a2c12, 0x2e1c0a], bedside: [0x3a200c, 0x1e1006], office: [0x5c6056, 0x484c44], screen: [0x141e2c, 0x0a1018],
+};
 
 /** 앞면(+z)이 길을 보는 마을 집 한 채 */
 export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi, variant }: House): void {
@@ -93,7 +33,7 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
 
   function glass(x: number, y: number, z: number, w: number, h: number, cell: Cell, turn = 0, tint = 0xffffff) {
     const [u, v, a, b] = CELL[cell], at = (dx: number, dy: number) => turn ? f(x, y + dy, z + dx * turn) : f(x + dx, y + dy, z);
-    pane.quad(at(-w / 2, -h / 2), at(w / 2, -h / 2), at(w / 2, h / 2), at(-w / 2, h / 2), tint, (u + 1) / 512, 1 - (v + b - 1) / 320, (a - 2) / 512, (b - 2) / 320);
+    pane.quad(at(-w / 2, -h / 2), at(w / 2, -h / 2), at(w / 2, h / 2), at(-w / 2, h / 2), tint, (u + 1) / SHEET[0], 1 - (v + b - 1) / SHEET[1], (a - 2) / SHEET[0], (b - 2) / SHEET[1]);
   }
   /** 창에서 새는 빛과, 앞의 눈에 떨어진 빛 */
   function spill(x: number, y: number, z: number, w: number, h: number, color: number) { shine.quad(f(x - w / 2, y - h / 2, z), f(x + w / 2, y - h / 2, z), f(x + w / 2, y + h / 2, z), f(x - w / 2, y + h / 2, z), color); }
@@ -165,7 +105,9 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
     }
   }
   const isFenced = kind === 'house' && pick(18) < 0.7;
-  const light = (n: number): Cell => { const roll = pick(n); return roll < 0.34 ? 'curtain' : roll < 0.6 ? 'sash' : roll < 0.7 ? 'screen' : 'dark'; };
+  // 한 집의 창끼리는 같은 방이 이웃하지 않아요.
+  const lit = (n: number): Cell => ROOMS[(n + Math.floor(pick(50) * ROOMS.length)) % ROOMS.length];
+  const light = (n: number): Cell => (pick(n) < 0.36 ? 'dark' : lit(n));
   function window_(x: number, y: number, z: number, w: number, h: number, cell: Cell, turn = 0) {
     // 방마다 전구의 밝기와 색이 달라요.
     glass(x, y, z, w, h, cell, turn, DIM[Math.floor(hash(x * 9, y * 9, z * 9 + variant * 50) * DIM.length)]);
@@ -176,7 +118,8 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
     mound(snow, f, x, y + h / 2 + 0.1, z + 0.09, w / 2 + 0.08, 0.06, 0.12);
     metal.box(f, trim, x, y - h / 2 - 0.05, z + 0.06, w + 0.22, 0.09, 0.2);
     mound(snow, f, x, y - h / 2 + 0.01, z + 0.08, w / 2, 0.07, 0.1);
-    if (cell === 'curtain' || cell === 'sash') { spill(x, y, z + 0.25, w * 2.6, h * 2.6, 0x7a4a1e); pool(x, z + (isFenced ? 1.15 : 2.6), w * 2.4, isFenced ? 2.3 : 5.4, 0x5c3814); }
+    const leak = LEAK[cell];
+    if (leak) { spill(x, y, z + 0.25, w * 2.6, h * 2.6, leak[0]); pool(x, z + (isFenced ? 1.15 : 2.6), w * 2.4, isFenced ? 2.3 : 5.4, leak[1]); }
   }
 
   /** 블록 담장과 철대문. 땅을 따라 층이 져요. */
@@ -207,7 +150,7 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
     // 옆면은 한 칸에 그림 한 장, 앞면은 통째로 한 장이에요.
     const film = (spots: readonly (readonly [number, number, number])[], over: (p: readonly [number, number, number]) => number, tint: number) => {
       const skin = isLit ? pane : metal, i = skin.size;
-      for (const p of spots) skin.vertex(f(...p), isLit ? tint : 0x7f8b92, isLit ? (449 + 62 * over(p)) / 512 : over(p), isLit ? 1 - (254 - 124 * clamp((p[1] - floor) / (r * 1.12), 0, 1)) / 320 : p[1] / 4);
+      for (const p of spots) skin.vertex(f(...p), isLit ? tint : 0x7f8b92, isLit ? (449 + 62 * over(p)) / SHEET[0] : over(p), isLit ? 1 - (254 - 124 * clamp((p[1] - floor) / (r * 1.12), 0, 1)) / SHEET[1] : p[1] / 4);
       for (let j = 2; j < spots.length; j++) skin.triangle(i, i + j - 1, i + j);
     };
     for (let k = 0; k < hoops; k++) for (let i = 0; i < n; i++) film([spot(i, k), spot(i, k + 1), spot(i + 1, k + 1), spot(i + 1, k)], (p) => (p[2] - back) * hoops / long - k, k % 3 ? 0x9c8c70 : 0x7d705a);
@@ -312,7 +255,7 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
   }
   if (isFenced) fence(hasWing ? 7.1 : 5.9, 0.5);
   glass(0.5, 1.12, 3.32, 1.05, 2.1, 'door');
-  for (const [i, x] of [-3, 3].entries()) window_(hasWing && i ? 3.3 : x, 1.55, hasWing && i ? 6.02 : 3.32, hasWing && i ? 1.5 : 1.9, 1.3, i === Math.floor(variant * 2) ? pick(3) < 0.5 ? 'curtain' : 'sash' : light(i));
+  for (const [i, x] of [-3, 3].entries()) window_(hasWing && i ? 3.3 : x, 1.55, hasWing && i ? 6.02 : 3.32, hasWing && i ? 1.5 : 1.9, 1.3, i === Math.floor(variant * 2) ? lit(i) : light(i));
   for (const side of sides) window_(side * (w / 2 + 0.03), 1.6, -0.4, 1.3, 1.1, light(4 + side), side);
   drifts(w, deep, 0.5);
   icicles(w, 2.5, deep / 2 + 0.66);

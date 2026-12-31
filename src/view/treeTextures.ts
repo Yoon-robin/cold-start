@@ -4,7 +4,9 @@ import { clamp, createRng, noise2, type Rng } from '../sim/random.ts';
 export const SIZE = 1024;
 export type Tile = readonly [number, number, number, number];
 export const profile: Tile[] = [[0, 0, 448, 224], [0, 224, 448, 224], [0, 448, 448, 224]];
-export const fan: Tile[] = [[448, 0, 448, 320], [448, 320, 448, 320]];
+export const fan: Tile = [448, 0, 448, 320];
+/** 소나무 잎뭉치를 옆에서 본 그림 */
+export const tuft: Tile = [448, 320, 448, 320];
 export const pine: Tile = [896, 0, 128, 304], redPine: Tile = [896, 304, 128, 304], birch: Tile = [896, 608, 128, 416];
 export const twigs: Tile[] = [[0, 672, 320, 352], [320, 672, 320, 352]];
 export const brush: Tile = [640, 672, 256, 208], grass: Tile = [640, 880, 256, 144];
@@ -37,7 +39,7 @@ function pen(data: Pixels, [left, top, w, h]: Tile) {
 
 // 다섯 가지 무늬가 거친 눈 표면을 공유해요.
 function snowCrust() {
-  const [, , w, h] = fan[0];
+  const [, , w, h] = fan;
   const data = new Float32Array(w * h);
   const rng = createRng(9511);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
@@ -46,13 +48,10 @@ function snowCrust() {
   return data;
 }
 
-function bough(data: Pixels, tile: Tile, rng: Rng, crust: Float32Array, overhead: boolean, load: number) {
-  const [left, top, w, h] = tile;
-  const line = pen(data, tile);
+/** 둥근 눈덩이를 찍는 붓. 겹친 곳은 앞쪽 표면만 남겨서 납작한 얼룩 대신 둥근 눈턱을 만들어요. lean은 윗면이 아랫면보다 밝은 정도 */
+function lumps(data: Pixels, [left, top, w, h]: Tile, crust: Float32Array, lean: number) {
   const depth = new Float32Array(w * h);
-  const needles = [0x12231f, 0x283729, 0x425340, 0x273b32, 0x39493a, 0x192c28];
-  // 눈덩이가 겹친 곳은 앞쪽 표면만 남겨서 납작한 얼룩 대신 둥근 눈턱을 만들어요.
-  function cap(x: number, y: number, rx: number, ry: number, z: number, shade: number) {
+  return (x: number, y: number, rx: number, ry: number, z: number, shade: number) => {
     const x0 = Math.max(3, Math.floor(x - rx)), x1 = Math.min(w - 4, Math.ceil(x + rx));
     const y0 = Math.max(3, Math.floor(y - ry)), y1 = Math.min(h - 4, Math.ceil(y + ry));
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
@@ -63,7 +62,7 @@ function bough(data: Pixels, tile: Tile, rng: Rng, crust: Float32Array, overhead
       const nz = Math.sqrt(d), k = j * w + i;
       if (depth[k] > z + nz * ry) continue;
       depth[k] = z + nz * ry;
-      const light = clamp(0.38 + 0.36 * nz - b * (overhead ? 0.19 : 0.41) + a * 0.09 + grain * 0.023, 0, 1);
+      const light = clamp(0.38 + 0.36 * nz - b * lean + a * 0.09 + grain * 0.023, 0, 1);
       const v = (64 + light * 179) * shade + grain * 3;
       const p = ((j + top) * SIZE + i + left) * 4;
       data[p] = v * 0.96;
@@ -71,7 +70,34 @@ function bough(data: Pixels, tile: Tile, rng: Rng, crust: Float32Array, overhead
       data[p + 2] = v * 0.88 + 39;
       data[p + 3] = 255;
     }
+  };
+}
+
+/** 소나무 잎뭉치. 잔가지 끝마다 바늘 다발이 부챗살로 벌어지고, 다발 사이로 하늘이 비쳐요. */
+function needlePad(data: Pixels, tile: Tile, rng: Rng, crust: Float32Array) {
+  const [, , w] = tile, line = pen(data, tile), cap = lumps(data, tile, crust, 0.41);
+  const greens = [0x16261d, 0x22352a, 0x2f452f, 0x3e5639, 0x1b2e26, 0x4b6040];
+  const tips = Array.from({ length: 34 }, (_, i) => {
+    const a = (i + rng()) / 34 * Math.PI, r = (0.2 + 0.8 * rng() ** 0.7) * (0.74 + 0.26 * Math.sin(a * 5.3 + 0.6 + 1.4 * Math.sin(a * 2.7)));
+    return { x: w / 2 + Math.cos(a) * r * 176, y: 238 - Math.sin(a) * r * 158 + rng() * 14, a, r };
+  }).sort((p, q) => q.r - p.r);
+  for (const { x, y } of tips) {
+    const bx = w / 2 + (x - w / 2) * 0.3 + rng() * 16 - 8, by = 262 - rng() * 26, mx = (x + bx) / 2, my = (y + by) / 2 + 13;
+    line(bx, by, mx, my, 4.6, 0x46352a); line(mx, my, x, y, 2.8, 0x3b2d23);
   }
+  for (const [i, { x, y, a }] of tips.entries()) {
+    for (let j = 0; j < 54; j++) {
+      const turn = -a + (rng() - 0.5) * 4.4, back = rng() * 17, px = x + Math.cos(a) * -back, py = y + Math.sin(a) * back, l = 17 + rng() * 17;
+      line(px, py, px + Math.cos(turn) * l, py + Math.sin(turn) * l, 0.8 + rng() * 1.1, greens[Math.floor(rng() * 4) + (Math.sin(turn) < -0.4 ? 2 : 0)]);
+    }
+    if (rng() < 0.5) for (let j = 0; j < 4; j++) cap(x + (j - 1.5) * 9 + rng() * 5, y - 9 - rng() * 5 + Math.abs(j - 1.5) * 3, 8 + rng() * 6, 4.5 + rng() * 3, 1 + i * 0.3, 0.97);
+  }
+}
+
+function bough(data: Pixels, tile: Tile, rng: Rng, crust: Float32Array, overhead: boolean, load: number) {
+  const [left, top, w, h] = tile;
+  const line = pen(data, tile), cap = lumps(data, tile, crust, overhead ? 0.19 : 0.41);
+  const needles = [0x12231f, 0x283729, 0x425340, 0x273b32, 0x39493a, 0x192c28];
 
   /** 가지를 따라 이어지는 눈이에요. 잘게 흩으면 멀리서 회색으로 섞이니 한 가지에 한 덩어리로 얹어요. */
   function ridge(x: number, y: number, u: number, v: number, size: number, z: number) {
@@ -248,7 +274,8 @@ export function paintForest(): THREE.DataTexture {
   const data = new Uint8ClampedArray(SIZE * SIZE * 4);
   const rng = createRng(6412), crust = snowCrust();
   profile.forEach((tile, i) => bough(data, tile, createRng(631 + i), crust, false, [0.98, 0.78, 0.39][i]));
-  fan.forEach((tile, i) => bough(data, tile, createRng(438 + i), crust, true, i ? 0.62 : 0.94));
+  bough(data, fan, createRng(438), crust, true, 0.8);
+  needlePad(data, tuft, createRng(2217), crust);
   twigs.forEach(tile => shoots(data, tile, rng, false));
   shoots(data, brush, rng, true);
   sedges(data, rng);

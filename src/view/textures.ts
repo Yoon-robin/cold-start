@@ -240,7 +240,7 @@ export function paintGlow(isSmeared = false): THREE.DataTexture {
     let light = (1 - r) ** 3 / (1 + (r / 0.045) ** 1.7);
     if (isSmeared) {
       // 결은 각을 따라 바뀌어요. 0과 한 바퀴가 이어지게 원 위에서 뽑고, 심지 둘레는 고르게 둬요.
-      const c = x / r, s = y / r, grain = softNoise(c * 3, s * 3, 5) + 0.8 * softNoise(c * 11, s * 11, 6);
+      const c = x / r, s = y / r, grain = 0.5 * softNoise(c * 3, s * 3, 5) + 0.7 * softNoise(c * 9, s * 9, 6) + 0.6 * softNoise(c * 26, s * 26, 7);
       light *= 1 + 0.5 * grain * smoothstep(0.03, 0.3, r);
       const along = x * 0.2 + y * 0.98, off = (x * 0.98 - y * 0.2) / (0.012 + 0.05 * r);
       light += 0.05 * Math.exp(-off * off) * Math.max(0, 1 - r / (along > 0 ? 0.92 : 0.6)) ** 2;
