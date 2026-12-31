@@ -11,6 +11,8 @@ const trimShaders: Plugin = {
   apply: 'build',
   enforce: 'pre',
   transform(code, id) {
+    // 소리 일꾼의 코드도 글로 실려서 저절로는 안 줄어요. 줄바꿈이 글자(\\n)로 적혀 있어요.
+    if (/-worklet\.js\?raw/.test(id)) return { code: code.replace(/\/\*\*.*?\*\/|(?<=\\n|;|"|\{) *\/\/.*?(?=\\n)/g, '').replace(/(\\n *)+/g, '\\n'), map: null };
     if (!/\/src\/view\/|\/three\//.test(id)) return;
     return { code: code.replace(/^[ \t]*(\/\/.*)?(\r?\n|$)/gm, '').replace(/^[ \t]+/gm, '').replace(/(\\n)(\\n|\\t)+/g, '$1').replace(/([([]) +| +(?=[)\]])/g, '$1'), map: null };
   },

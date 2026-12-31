@@ -8,7 +8,7 @@ import { Burst } from './burst.ts';
 import type { Neighbour } from '../audio/other.ts';
 import type { Ear } from '../audio/sound.ts';
 import { Cabin, EYE, HOOD_EYE } from './cabin.ts';
-import { BARE_REACH, shadedReach } from './haze.ts';
+import { BARE_REACH, TUNNEL_REACH, shadedReach } from './haze.ts';
 import { Own } from './own.ts';
 import { NEAR, Post } from './post.ts';
 import { Neck } from './neck.ts';
@@ -43,6 +43,10 @@ const MOUNT = 0.5;
 type Quality = 'low' | 'high';
 /** 전조등의 세기와, 길가의 카메라가 똑바로 마주 볼 때의 배수 */
 const BEAM = 750, FACED = 1.5;
+/** 전조등이 닿는 거리(m) */
+const THROW = { seat: 190, roadside: 300 } as const;
+/** 길가의 카메라가 차보다 앞을 보는 거리(m). 나아가는 쪽을 비워 둬야 달려 나가는 것처럼 보여요. */
+const LEAD = 0.8;
 /** 가로등이 먼 곳에서 길가의 카메라가 조리개를 여는 배수 */
 const OPEN = 3;
 /** 길가에서 찍을 때 결승 불꽃의 세기. 카메라가 불꽃 옆에 서면 온 화면이 빨개져서 차가 안 보여요. */
@@ -55,11 +59,11 @@ const FOG = new THREE.Color(0.0040, 0.0044, 0.0050);
 /** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
 const WHITEOUT = new THREE.Color(0.05, 0.05, 0.052);
 
-// 전조등은 등 하나가 점이 아니라 넓은 반사경이에요. 가까운 눈벽을 하얗게 태워 굽이 표지를 가리지 않도록 18 m 안쪽에서는 거의 더 밝아지지 않게 해요.
+// 전조등은 등 하나가 점이 아니라 넓은 반사경이에요. 가까운 눈벽을 하얗게 태워 굽이 표지를 가리지 않도록 18 m 안쪽에서는 거의 더 밝아지지 않게 해요. 길가에서 찍을 때는 차 앞에 떨어진 불빛이 보여야 해서 덜 눌러요(닿는 거리로 갈라요).
 const FALLOFF = 'getDistanceAttenuation( lightDistance, spotLight.distance';
 if (!THREE.ShaderChunk.lights_pars_begin.includes(FALLOFF)) throw new Error('three.js의 전조등 셰이더가 바뀌었어요');
 THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(FALLOFF,
-  'getDistanceAttenuation( spotLight.distance > 100. ? length( vec2( lightDistance, 18. ) ) : lightDistance, spotLight.distance');
+  'getDistanceAttenuation( spotLight.distance > 100. ? length( vec2( lightDistance, spotLight.distance > 250. ? 9. : 18. ) ) : lightDistance, spotLight.distance');
 
 // 무늬 밖(발밑과 머리 위)에는 빛이 없어요. 그대로 두면 무늬가 끝난 곳부터 가운데만큼 밝아요.
 const UNPAINTED = 'inSpotLightMap ? directLight.color * spotColor.rgb : directLight.color';
@@ -162,7 +166,7 @@ export class World {
     this.snowfall = new Snowfall(this.preset.snow);
     this.cabin = new Cabin(this.rearTarget.texture, this.snowfall.light);
     this.body.add(this.cabin.group);
-    this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, 190, Math.atan(BEAM_REACH.x), 0.25, 1.45);
+    this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, THROW.seat, Math.atan(BEAM_REACH.x), 0.25, 1.45);
     this.headlight.map = paintBeam();
     this.headlight.castShadow = true;
     const { shadow, angle } = this.headlight;
@@ -473,7 +477,7 @@ export class World {
     this.lamps.forEach((lamp, i) => {
       const found = spots[i];
       lamp.intensity = found ? found.power ?? lerp(52, 15, tunnel) : 0;
-      if (found) { lamp.position.copy(found.at); lamp.color.copy(found.color); lamp.distance = found.yaw === undefined ? BARE_REACH : shadedReach(found.yaw); }
+      if (found) { lamp.position.copy(found.at); lamp.color.copy(found.color); lamp.distance = found.yaw !== undefined ? shadedReach(found.yaw) : found.power === undefined ? TUNNEL_REACH : BARE_REACH; }
     });
     // 진짜 브레이크등은 하향등의 백에 하나쯤이에요. 더 밝으면 옆의 언덕까지 분홍으로 물들어요.
     this.tail.intensity = 0.15 + 1.1 * car.brake;
@@ -490,6 +494,7 @@ export class World {
     // 우리 눈길은 빛을 온 쪽으로 되돌려서(snow.ts의 ROUGH) 마주 보면 차 앞길이 까매요. 진짜 눈은 앞으로도 흩어 보내니 그만큼 더 비춰요.
     const facing = this.isOutside ? smoothstep(0, 0.8, ((eye.x - car.x) * s - (eye.z - car.z) * c) / Math.hypot(eye.x - car.x, eye.z - car.z)) : 0;
     this.headlight.intensity = BEAM * beam * lerp(1, FACED, facing);
+    this.headlight.distance = THROW[this.isOutside ? 'roadside' : 'seat'];
     this.deer.update(dt, this.now, drive.course, spot.s, speed, this.isOutside ? 0 : beam, eye, [this.rival.group, ...this.friends.group.children].filter((car) => car.visible), this.burst);
     this.snowfall.light.uBeam.value = beam;
     this.burst.update(dt, velocity);
@@ -720,9 +725,9 @@ export class World {
   /** 길가의 사람이 들고 찍는 것처럼 차를 따라 고개를 돌려요. */
   private film(): void {
     const { shots, shot } = this.replay!, { camera, room } = this, { x, y, z } = shots[shot];
-    const sway = (seed: number) => noise1(this.now * 0.9, seed) * 0.22 * this.shake;
+    const sway = (seed: number) => noise1(this.now * 0.9, seed) * 0.22 * this.shake, { psi } = this.drive.car;
     camera.position.set(x, y, z);
-    camera.lookAt(this.body.position.x + sway(41), this.body.position.y + 0.65 + sway(42), this.body.position.z + sway(43));
+    camera.lookAt(this.body.position.x + Math.sin(psi) * LEAD + sway(41), this.body.position.y + 0.65 + sway(42), this.body.position.z - Math.cos(psi) * LEAD + sway(43));
     this.sky.mesh.position.copy(camera.position);
     camera.fov = (Math.atan(fitLens(camera.position.distanceTo(this.body.position), room, camera.aspect)) * 360) / Math.PI;
     // 차가 화면 한가운데가 아니라 빈자리의 한가운데에 오게 화면을 밀어요.

@@ -36,6 +36,8 @@ export class Cabin {
   private readonly lever: THREE.Group;
   /** 오른손이 기어봉에 간 정도 0..1과, 기어가 바뀐 뒤 지난 시간 */
   private readonly shift = { gear: 0, reach: 0, since: Infinity };
+  /** 스스로 빛나는 눈금, 바늘, 화면과 저마다의 원래 밝기 */
+  private readonly lit: { color: THREE.Color; full: THREE.Color }[];
   private readonly tach: THREE.Object3D;
   private readonly speed: THREE.Object3D;
   private readonly charm: THREE.Group;
@@ -63,7 +65,8 @@ export class Cabin {
     this.spin = wheel;
     this.hands = hands;
     dashboard(dash, m, this.screens.material);
-    const { tach, speed } = instruments(dash, mm, m);
+    const { tach, speed, marks } = instruments(dash, mm, m);
+    this.lit = [marks, m.glow, this.screens.material].map(({ color }) => ({ color, full: color.clone() }));
     this.tach = tach;
     this.speed = speed;
     batch(tach);
@@ -146,6 +149,8 @@ export class Cabin {
 
   update(state: CabinState, dt: number): void {
     this.outside.copy(state.light);
+    // 밖이 밝으면 조리개가 조여서 계기판 불빛이 묻혀요.
+    for (const { color, full } of this.lit) color.copy(full).multiplyScalar(1 / (1 + 4 * state.light.r));
     // 누른 쪽이 아니라 앞바퀴를 따라가요. 드리프트하면 차가 도는 반대로 핸들이 감겨요.
     const turned = -WHEEL.most * Math.tanh((state.steer * WHEEL.ratio) / WHEEL.most);
     this.spin.rotation.z += (turned - this.spin.rotation.z) * (1 - Math.exp(-WHEEL.pace * dt));

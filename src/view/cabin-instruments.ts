@@ -108,7 +108,8 @@ export function instruments(dash: THREE.Group, moving: THREE.Group, m: Finishes)
   const panel = group(dash, -370, 845, -506, -0.343);
   part(panel, m.rubber, shell(439, 173, 76, [[6, -42], [0, -16], [0, 23], [3, 34], [6, 36], [13, 36], [17, 32], [22, 15], [26, -2]], 8), 0x222427);
   part(panel, m.trim, shell(412, 162, 55, [[0, 22], [2, 25], [5, 25], [8, 21], [10, -3]], 8), 0x121416);
-  part(panel, new THREE.MeshBasicMaterial({ map: scales(), color: new THREE.Color(0.78, 0.91, 0.71) }), face(WIDTH, HEIGHT, 46));
+  const marks = new THREE.MeshBasicMaterial({ map: scales(), color: new THREE.Color(0.7, 0.79, 0.64) });
+  part(panel, marks, face(WIDTH, HEIGHT, 46));
   const lens = new THREE.MeshBasicMaterial({
     map: paint(512, 192, g => {
       const shade = g.createLinearGradient(0, 0, 42, 205);
@@ -133,5 +134,5 @@ export function instruments(dash: THREE.Group, moving: THREE.Group, m: Finishes)
     part(pivot, m.glow, dial([[5, 3], [4.5, 3.5], [0, 3.5]], 18), 0x121418);
     return pivot;
   }
-  return { tach: needle(-OFFSET), speed: needle(OFFSET) };
+  return { tach: needle(-OFFSET), speed: needle(OFFSET), marks };
 }

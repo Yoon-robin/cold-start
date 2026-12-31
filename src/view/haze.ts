@@ -4,6 +4,8 @@ import * as THREE from 'three';
 const LAMP_REACH = 46;
 /** 갓 없이 사방을 비추는 불(터널등과 결승의 불꽃 신호)은 이만큼 닿게 둬서 가로등과 갈라요. */
 export const BARE_REACH = 48;
+/** 터널등은 벽에 되튀어 차 안까지 환하게 비춰요(cabin-finish.ts). 양옆의 두 등을 길 가운데의 빛 하나로 대신해서, 안개까지 그 자리에서 밝히면 아무것도 없는 허공이 빛나요. */
+export const TUNNEL_REACH = 49;
 
 /** 갓이 yaw(x축에서 z축 쪽으로 잰 각) 쪽의 길을 보는 가로등. three.js의 점광원에는 방향을 담을 칸이 없어서 닿는 거리의 소수 자리에 실어요. */
 export const shadedReach = (yaw: number) => LAMP_REACH + (((yaw / (Math.PI * 2)) % 1) + 1) % 1 * 0.99;
@@ -48,7 +50,7 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
     vec3 hazeRay = -vViewPosition / hazeFar;
     for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
       if (pointLights[i].distance < ${LAMP_REACH.toFixed(1)}) continue;
-      gl_FragColor.rgb += lampHaze(pointLights[i].position, hazeRay, hazeFar, pointLights[i].color, pointLights[i].distance < ${(LAMP_REACH + 1).toFixed(1)} ? viewMatrix[1].xyz : vec3(0.)) * fogDensity;
+      gl_FragColor.rgb += lampHaze(pointLights[i].position, hazeRay, hazeFar, pointLights[i].color, pointLights[i].distance < ${(LAMP_REACH + 1).toFixed(1)} ? viewMatrix[1].xyz : vec3(0.)) * fogDensity * (pointLights[i].distance > ${(TUNNEL_REACH - 0.5).toFixed(1)} ? .3 : 1.);
     }
   #endif
   #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_SPOT_LIGHTS > 0 && !defined( INDOORS )

@@ -122,6 +122,8 @@ function bough(g: Model, level: Level, p: Point, a: number, length: number, fall
   const far = level === 'far';
   const tip = offset(p, a, length, fall);
   const side = radial(a + Math.PI / 2);
+  // 가지마다 그림의 다른 데서 시작해요. 다 같은 데서 시작하면 눈덩이가 놓인 자리가 가지마다 되풀이돼요.
+  const crop = 0.34 * Math.abs(Math.sin(a * 37.7 + length * 11));
   function spray(wing: number, tile: Tile, lod: number) {
     const top = wing === 0;
     const width = length * (lod ? 0.62 : 0.84) + 0.13;
@@ -133,7 +135,7 @@ function bough(g: Model, level: Level, p: Point, a: number, length: number, fall
       pos.addScaledVector(side, width * spread);
       pos.y += width * (top ? 0.18 - t * 0.49 - s * roll : -s * (0.84 + wing * roll) - t * 0.05);
       const n = radial(a + spread * 1.91, 1, top ? 0.6 - t * 0.48 : 0.92 - v * 1.36);
-      return g.vertex(pos, n, tile, t, v, (0.24 + reach * 0.88) * (lod === 1 ? 0.88 : 1), 1, lod);
+      return g.vertex(pos, n, tile, crop + t * (1 - crop), v, (0.24 + reach * 0.88) * (lod === 1 ? 0.88 : 1), 1, lod);
     }
     g.quad(edge(0, 0), edge(0, 1), edge(1, 0), edge(1, 1));
   }
@@ -279,8 +281,12 @@ function forestMaterial(time: { value: number }) {
         if (color.b == 2.) coverage = 1. - smoothstep(34., 46., range);
         if (color.b == 3.) coverage = 1. - smoothstep(54., 69., range);
         float tint = color.g == -1. ? 1. : instanceColor.r;
-        if (color.g == 2. && tint < 0.84) vMapUv.y += ${profile[0][3] / SIZE};
-        if (color.g == 3. && tint > 1.17) vMapUv.y -= ${profile[0][3] / SIZE};
+        if (color.g == 2. && instanceColor.r < 0.84) vMapUv.y += ${profile[0][3] / SIZE};
+        if (color.g == 3. && instanceColor.r > 1.17) vMapUv.y -= ${profile[0][3] / SIZE};
+        // 바람이 털어 낸 가지와 눈을 이고 있는 가지가 섞여 있어요.
+        vec3 limb = vec3(instanceMatrix[3].x * .37 + atan(position.x, position.z) * 1.9, position.y * 1.3, instanceMatrix[3].z * .41);
+        float held = sin(limb.x + 2.1 * sin(limb.y + limb.z)) * sin(limb.y * 1.7 + limb.x * .8);
+        tint *= mix(1., clamp(.92 + .62 * held, .3, 1.4), step(.75, leaf));
         vColor = vec4(color.r, leaf, tint, coverage);
       `)
       .replace('#include <begin_vertex>', `

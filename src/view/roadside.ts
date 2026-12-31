@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { Batch, batches, frame, type Parts } from './fixtures.ts';
 import { banks } from './banks.ts';
-import { font, castWall, catchFence, lampWear, lining, mirrorGlass, patina, sheeting, weathering, zinc } from './roadPaint.ts';
-import { interior, nameplate, portal } from './tunnel.ts';
+import { font, castWall, catchFence, lampWear, lining, mirrorGlass, patina, sheeting, STUCK, weathering, zinc } from './roadPaint.ts';
+import { interior, nameplate, portal, wallLight } from './tunnel.ts';
 import { verge } from './verge.ts';
 import { rails } from './rail.ts';
 import { board as backing, convexMirror, cornerSign, gantry, streetLight } from './signs.ts';
@@ -17,7 +17,7 @@ import { SHINE } from './snowfall.ts';
 import { paint, paintGlow } from './textures.ts';
 
 /** 터널등 */
-export const SODIUM = new THREE.Color(1, 0.67, 0.36);
+export const SODIUM = new THREE.Color(1, 0.6, 0.22);
 /** 가로등 불빛. 낡은 나트륨등은 진한 주황이고, 고장 나 바꿔 단 LED등은 푸르게 희어요. */
 const STREET = { sodium: new THREE.Color(1.27, 0.87, 0.48), led: new THREE.Color(0.79, 0.92, 1.05) };
 /** 불빛의 번짐은 바닥에 떨어진 빛보다 색이 짙어요(haze.ts의 deep과 같은 셈). */
@@ -69,25 +69,46 @@ function yieldTo<M extends THREE.Material>(material: M, uCar: { value: THREE.Mat
  * 역반사 표지: 우리 전조등의 빛을 온 쪽으로만 되돌려요. 그래서 운전석에서는 빛나고, 길가 카메라와 거울에서는 어두워요.
  * 빛을 받는 재질이어야 가로등이 번진 안개도 받아요(haze.ts). 아니면 멀리서 판만 까맣게 떠 보여요.
  */
-function retro(options: THREE.MeshLambertMaterialParameters, gain: number, uCar: { value: THREE.Matrix4 }): THREE.MeshLambertMaterial {
+function retro(options: THREE.MeshLambertMaterialParameters, gain: number, uCar: { value: THREE.Matrix4 }, snow = 0): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial(options);
+  material.defines = { SNOW: snow.toFixed(2) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGain = { value: gain };
     shader.uniforms.uCar = uCar;
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uGain;\nuniform mat4 uCar;')
+      .replace('#include <common>', `#include <common>\nuniform float uGain;\nuniform mat4 uCar;\n${STUCK}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float reach = length(vViewPosition);
         vec3 eye = (uCar * vec4(cameraPosition, 1.)).xyz, lamp = vec3(0., .62, -2.1);
-        vec3 spot = (uCar * vec4(cameraPosition - vViewPosition * mat3(viewMatrix), 1.)).xyz;
+        vec3 at = cameraPosition - vViewPosition * mat3(viewMatrix), spot = (uCar * vec4(at, 1.)).xyz;
         vec3 ray = normalize(spot - lamp), miss = ray - normalize(spot - eye);
-        float beam = smoothstep(.42, .9, -ray.z) / (1. + dot(miss, miss) * 25.);
-        totalEmissiveRadiance += diffuseColor.rgb * beam * uGain / (1. + reach * reach * .0011);
-        diffuseColor.rgb *= .42;`)
+        // 하향등은 위쪽을 잘라 비춰서, 가까이 다가간 표지일수록 위부터 어두워져요.
+        float beam = smoothstep(.42, .9, -ray.z) * mix(1., .3, smoothstep(.015, .13, ray.y)) / (1. + dot(miss, miss) * 25.);
+        // 표지 그림의 아랫줄(v < .5)은 터널 안의 비상전화와 비상구라 눈이 안 붙어요.
+        // 달라붙은 눈은 빛을 온 쪽으로 되돌리지 못하고, 얇게 언 물은 반사를 군데군데 죽여요. 고르게 되비추면 판이 스스로 빛나는 것 같아요.
+        float caked = stuck(at, SNOW > 0. && vMapUv.y > .5 ? SNOW : -1.), film = mix(1., pow(.15 + .6 * lump(at * vec3(4., 2.4, 4.) + 7.) + .4 * lump(at * vec3(17., 6., 17.)), 1.6), min(1., SNOW * 8.));
+        // 표지의 유리알은 겉에서도 빛을 되돌려서, 밝게 비칠수록 노랑이 희게 바래요.
+        totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .6, .1))), .14) * beam * uGain * film * (1. - .96 * caked) / (1. + reach * reach * .0011);
+        diffuseColor.rgb = mix(diffuseColor.rgb * .42, vec3(.72, .76, .82), caked);`)
       // 안개를 코앞까지 다 받으면 터널등 옆의 초록 표지판이 허옇게 떠서 글이 안 읽혀요.
       .replace('#include <fog_fragment>', `vec3 clear = gl_FragColor.rgb;
         #include <fog_fragment>
         gl_FragColor.rgb = mix(clear, gl_FragColor.rgb, smoothstep(10., 60., reach));`);
+  };
+  return material;
+}
+
+/** 제설차가 튀긴 눈이 가드레일의 골과 아래쪽에 눌어붙어 있어요. 매끈한 철판만 이어지면 새로 만든 모형처럼 보여요. */
+function crusted(material: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (modelMatrix * vec4(transformed, 1.)).xyz;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt;\n${STUCK}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float trough = 1. - smoothstep(.0, .16, abs(vMapUv.y - .5)), foot = 1. - smoothstep(.05, .3, vMapUv.y);
+        float caked = stuck(vAt * vec3(.6, 1.6, .6), -.04 + .2 * max(trough, foot) + .22 * (lump(vAt * .37) - .5));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.6, .62, .65) * (.7 + .5 * lump(vAt * 60.)), caked);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .95, caked);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1. - caked;');
   };
   return material;
 }
@@ -120,12 +141,12 @@ export class Roadside {
       fence: catchFence(),
       soft: yieldTo(metal.clone(), this.uCar),
       snow: new THREE.MeshStandardMaterial({ ...shared, map: wear, roughness: 0.92 }),
-      zinc: new THREE.MeshStandardMaterial({ ...shared, map: zinc(), roughness: 0.46, metalness: 0.39 }),
+      zinc: crusted(new THREE.MeshStandardMaterial({ ...shared, map: zinc(), roughness: 0.46, metalness: 0.39 })),
       concrete: new THREE.MeshStandardMaterial({ ...shared, map: castWall(), roughness: 0.92 }),
-      tunnel: lining(),
+      tunnel: lining(wallLight),
       lamp: new THREE.MeshBasicMaterial({ ...shared, color: new THREE.Color(13, 8, 3) }),
       led: new THREE.MeshBasicMaterial({ ...shared, color: new THREE.Color(8, 10.5, 13) }),
-      sign: yieldTo(retro({ map: sheeting(), vertexColors: true }, 2.38, this.uCar), this.uCar),
+      sign: yieldTo(retro({ map: sheeting(), vertexColors: true }, 2.6, this.uCar, 0.14), this.uCar),
       glass: yieldTo(mirrorGlass(), this.uCar),
     };
     const glow = { map: paintGlow(true), ...SHINE, depthWrite: false, fog: true };

@@ -13,7 +13,7 @@ export const NEAR = 0.06;
  * 운전석에서 도는 것까지 길게 열면 미끄러질 때마다 굽이와 표지가 뭉개져요.
  * 길가의 카메라는 차를 따라 고개를 돌려서 배경이 흘러요.
  */
-const SHUTTER = { seat: { move: 1 / 30, turn: 1 / 75 }, roadside: { move: 1 / 48, turn: 1 / 48 } } as const;
+const SHUTTER = { seat: { move: 1 / 40, turn: 1 / 75 }, roadside: { move: 1 / 48, turn: 1 / 48 } } as const;
 /** 함께 달리는 차를 감싸는 상자의 가운데 높이와, 옆·위·앞으로 뻗은 길이(m), 되짚을 차의 가장 많은 수. 바닥은 길이라 빼요. */
 const HULL = { y: 0.85, half: new THREE.Vector3(1.08, 0.79, 2.6), most: 3 } as const;
 
@@ -48,7 +48,7 @@ const Rush = {
         // 눈은 먼 길에 초점을 맞춰요. 코앞의 계기판과 핸들은 살짝 번져요.
         vec2 tall = vec2(float(textureSize(tDiffuse, 0).y) / float(textureSize(tDiffuse, 0).x), 1.);
         still *= .22;
-        for (float k = 0.; k < 6.; k++) still += texture2D(tDiffuse, vUv + .0015 * tall * vec2(cos(k * 1.0472 + .4), sin(k * 1.0472 + .4))).rgb * .13;
+        for (float k = 0.; k < 6.; k++) still += texture2D(tDiffuse, vUv + .002 * tall * vec2(cos(k * 1.0472 + .4), sin(k * 1.0472 + .4))).rgb * .13;
         // 틈, 손과 핸들이 맞닿은 곳, 송풍구 안에는 빛이 못 들어가요. 양옆의 점이 둘 다 더 가까우면 움푹 팬 자리예요.
         // 깊이 값은 평평한 면에서 화면을 따라 곧게 변해서, 양옆의 가운데와 견주기만 하면 돼요.
         highp float here = texture2D(tDepth, vUv).r, far = ${NEAR.toFixed(2)} / max(1. - here, 1e-4);

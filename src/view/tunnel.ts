@@ -24,28 +24,61 @@ for (let i = 1; i < profile.length; i++) {
   distance.push(distance[i - 1] + Math.hypot(x - profile[i][0], y - profile[i][1]));
 }
 
+/** 등이 매달린 자리(가운데에서 옆으로, 바닥에서 위로, m)와 갓이 보는 쪽. 갓은 아래와 길 가운데를 봐요. */
+const LAMP = { x: 3.31, y: 4.877, aim: { x: -0.465, y: -0.885 }, long: 1.3 } as const;
+
+/**
+ * 안벽의 한 점에 닿는 등불의 세기. u는 등 사이를 1로 센 자리, v는 왼쪽 바닥에서 천장을 넘어 오른쪽 바닥까지를 1로 센 자리예요.
+ * 갓이 위를 막아서 등은 벽과 길을 비추고, 천장은 거기서 되튄 빛만 받아요. 진짜 터널 사진 넷에서 벽은 천장보다 1.4~3.7배 밝아요.
+ */
+export function wallLight(u: number, v: number): number {
+  const d = v * distance.at(-1)!, i = Math.min(profile.length - 1, Math.max(1, distance.findIndex((far) => far >= d)));
+  const [a, b] = [profile[i - 1], profile[i]], t = (d - distance[i - 1]) / (distance[i] - distance[i - 1]);
+  const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const inward = { x: (b[1] - a[1]) / long, y: -(b[0] - a[0]) / long };
+  let direct = 0;
+  for (const side of sides) for (let n = -2; n <= 2; n++) {
+    // 등은 점이 아니라 긴 상자라서, 등의 길이 안쪽은 바로 앞에 있는 셈이에요.
+    const along = Math.max(0, Math.abs((n - u) * TUNNEL_LAMP_GAP) - LAMP.long / 2), dx = side * LAMP.x - x, dy = LAMP.y - y, r = Math.hypot(dx, dy, along);
+    const out = -(side * LAMP.aim.x * dx + LAMP.aim.y * dy) / r, facing = (inward.x * dx + inward.y * dy) / r;
+    direct += Math.max(0, Math.min(1, out / 0.35)) * Math.max(0, facing) / Math.max(1, r * r);
+  }
+  const up = Math.max(0, Math.min(1, (y - 3.4) / 1.6));
+  return direct / (direct + 0.16) * 0.95 + 0.17 - 0.08 * up;
+}
+
+/** 구간마다 조금씩 다른 콘크리트의 밝기 */
+const lit = ({ s }: Sample) => 0.78 + 0.1 * noise1(s / 5, 93) + 0.16 * noise1(s / 23, 71);
+
 function lining(parts: Parts, rows: Sample[]) {
-  const { tunnel, concrete, metal, snow } = parts;
+  const { tunnel, metal, snow } = parts;
   for (let j = 0; j < rows.length; j++) {
     const p = rows[j], f = frame(p);
-    const light = 0.8 + 0.18 * noise1(p.s / 5, 93) + 0.1 * noise1(p.s / 23, 71);
+    const light = lit(p);
     for (let i = 0; i < profile.length; i++) {
       const [x, y] = profile[i], k = tunnel.size, n = profile.length;
       tunnel.vertex(f(x, y), y > 2.5 ? 0xb1b2b2 : 0xe4e5de, p.s / TUNNEL_LAMP_GAP, distance[i] / distance[n - 1], light);
       if (j && i) tunnel.join(k - n - 1, k - 1, k, k - n);
     }
-    if (!j) continue;
-    const q = rows[j - 1], prev = frame(q);
+  }
+  for (let j = 1; j < rows.length; j++) {
+    const p = rows[j], q = rows[j - 1], f = frame(p), prev = frame(q), light = lit(p);
     for (const side of sides) {
       const x = (d: number) => side * (wall - d);
       const curb = [[wall - CURB.from, -0.12], [wall - CURB.from, 0.097], [wall - CURB.to, CURB.top], [0, CURB.top]];
+      // 연석도 벽과 같은 등불을 받아요. 벽 그림의 맨콘크리트 띠를 빌려 써서 등 밑은 밝고 등 사이는 어두워요.
       for (let i = 1; i < curb.length; i++) {
-        const [a, b] = curb[i - 1], [c, d] = curb[i];
-        concrete.quad(prev(x(a), b), f(x(a), b), f(x(c), d), prev(x(c), d), i === 2 ? 0xfffbdf : 0xb6aba1, q.s / 4, 0, (p.s - q.s) / 4, (d - b + a - c) / 4);
+        const [a, b] = curb[i - 1], [c, d] = curb[i], v = (y: number) => side < 0 ? y : 1 - y, k = tunnel.size;
+        const [low, high] = i === 3 ? [0.181, 0.207] : [0.207, 0.209], color = i === 3 ? 0xb3aea2 : 0x8d877c;
+        for (const [at, s, l] of [[prev, q.s, 0], [f, p.s, 1]] as const) {
+          tunnel.vertex(at(x(a), b), color, s / TUNNEL_LAMP_GAP, v(high), light);
+          tunnel.vertex(at(x(c), d), color, s / TUNNEL_LAMP_GAP, v(low), light);
+          if (l) tunnel.join(k, k + 2, k + 3, k + 1);
+        }
       }
-      metal.quad(prev(x(0.23), 2.54), f(x(0.23), 2.54), f(x(0.23), 2.675), prev(x(0.23), 2.675), 0x696761);
-      metal.quad(prev(x(0), 2.54), f(x(0), 2.54), f(x(0.23), 2.54), prev(x(0.23), 2.54), 0x353432);
-      for (const h of [2.78, 2.91]) metal.rod(prev(x(0.075), h), f(x(0.075), h), 0.044, 0x3e3c38, 5);
+      metal.quad(prev(x(0.23), 2.54), f(x(0.23), 2.54), f(x(0.23), 2.675), prev(x(0.23), 2.675), 0xb4b1a8);
+      metal.quad(prev(x(0), 2.54), f(x(0), 2.54), f(x(0.23), 2.54), prev(x(0.23), 2.54), 0x6e6b65);
+      for (const h of [2.78, 2.91]) metal.rod(prev(x(0.075), h), f(x(0.075), h), 0.044, 0xaaa69b, 5);
       metal.rod(prev(side * 3.38, 4.96), f(side * 3.38, 4.96), 0.049, iron, 5);
       for (const [a, b, c, d] of [[0, 10.8, 7, 10.45], [7, 10.45, 14, 9.25]]) {
         snow.quad(prev(side * a, b), prev(side * c, d), f(side * c, d), f(side * a, b), frost);
@@ -56,7 +89,7 @@ function lining(parts: Parts, rows: Sample[]) {
 
 function fixture(parts: Parts, p: Sample) {
   for (const side of sides) {
-    const f = frame(p, side * 3.31, 4.877), m = parts.metal;
+    const f = frame(p, side * LAMP.x, LAMP.y), m = parts.metal;
     const fit: Frame = (x, y, z) => f(0.885 * x + side * 0.465 * y, 0.885 * y - side * 0.465 * x, z);
     m.box(fit, iron, 0, 0, 0, 0.395, 0.187, 1.47);
     m.box(fit, steel, 0, -0.096, 0, 0.373, 0.057, 1.39);

@@ -223,7 +223,7 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
             float strewn = smoothstep(-.03, .13, drag + .5 * exp(-deep / 2.) - .4 - deep * .018);
             // 물기는 어귀에서 몇십 미터 안에 말라요. 가장자리는 또렷하지 않고 서서히 말라요.
             float damp = soft(vec2(lat * .8 + 30., along * .13)) * .55 + path * .55 + (chunk.a - .4) * .1;
-            wet = indoor * (1. - strewn) * smoothstep(-.2, .4, damp - .46 - deep * .005);
+            wet = indoor * (1. - strewn) * smoothstep(-.2, .4, damp - .46 - deep * .011);
             open = 1. - indoor * (1. - strewn * .55);
           }
           // 한 차의 양쪽 바퀴는 함께 움직이되 닳은 폭과 바닥이 드러나는 시점은 달라요.
@@ -304,9 +304,9 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           // 드러난 아스팔트에는 녹은 물이 군데군데 고여 가로등과 앞차의 등이 길게 비쳐요.
           gloss = max(gloss, bare * open * smoothstep(.34, .6, wind.g * .5 + pile.a * .5 + grit.g * .5) * .62);
           // 터널 안은 눈이 없는 아스팔트: 노란 중앙선 두 줄과 흰 길가선
-          vec3 tar = vec3(.07, .068, .066) * (.55 + .8 * texture2D(uClumps, vec2(lat, along) * 1.9).a) * (1. - .28 * path);
+          vec3 tar = vec3(.07, .068, .066) * (.55 + .8 * texture2D(uClumps, vec2(lat, along) * 1.9).a) * (1. - .1 * path);
           // 바퀴에 묻어 온 소금기가 마르면 바퀴가 덜 지나는 데부터 허옇게 남아요.
-          tar = mix(tar, vec3(.16, .155, .145), smoothstep(.3, .8, soft(vec2(lat * 1.3, along * .05)) + (crumb.a - .4) * .2) * (1. - .75 * path) * .6) * (1. + comb * .3);
+          tar = mix(tar, vec3(.16, .155, .145), smoothstep(.3, .8, soft(vec2(lat * 1.3, along * .05)) + (crumb.a - .4) * .2) * (1. - .55 * path) * .6);
           float chipped = smoothstep(.2, .45, crumb.a);
           float mid = (1. - smoothstep(.055, .075, abs(abs(lat) - .13))) * chipped;
           float edge = (1. - smoothstep(.065, .09, abs(abs(lat) - 3.45))) * chipped;
@@ -383,7 +383,7 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += bounce(normal,snowy,glaze)*verge;
         float pool = (.42 + .58 * pow(.5 + .5 * cos(along * ${((Math.PI * 2) / TUNNEL_LAMP_GAP).toFixed(5)}), 1.5)) * lampPool(along / ${TUNNEL_LAMP_GAP.toFixed(1)}, smoothstep(-3., 3., lat));
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .5, .13) * pool * 2.6 * indoor * smoothstep(-2., 6., deep);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .45, .08) * pool * 3.2 * indoor * smoothstep(-2., 6., deep);
         // 비스듬히 볼수록 밤하늘이 비쳐요
         totalEmissiveRadiance += vec3(.024, .027, .031) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 5.) * bare * .26 * open * (1. - iceEdge);`)
       // 매끈한 얼음에 비친 달은 한 점에 빛이 다 몰려 하얀 네모로 타요. 은은한 윤만 남겨요.

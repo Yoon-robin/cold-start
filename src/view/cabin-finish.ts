@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createRng } from '../sim/random.ts';
+import { TUNNEL_REACH } from './haze.ts';
 import { paint } from './textures.ts';
 
 function grain(woven: boolean) {
@@ -209,7 +210,8 @@ const shade = /* glsl */ `
       float power = max(lamp.r, max(lamp.g, lamp.b));
       lamp *= mix(vec3(1.),lamp / max(.01,power),.5);
       // 까만 비닐은 가로등 바로 밑에서도 전조등이 비춘 눈길의 몇십 분의 일만 밝아요. 더 밝으면 갈색 플라스틱처럼 보여요.
-      lamp *= (1. - smoothstep(190.,540.,r2)) * .62 / (8. + r2);
+      // 터널에서는 등과 밝은 벽이 앞유리를 통째로 채워서 대시보드 윗면까지 누렇게 물들어요.
+      lamp *= (1. - smoothstep(190.,540.,r2)) * (pointLights[i].distance > ${(TUNNEL_REACH - 0.5).toFixed(1)} ? 4.5 : .62) / (8. + r2);
       lit += shine(p, n, ray, dye, lamp, l, gloss);
       // 눈과 대시보드에 맞고 튀는 빛은 창 아래에서 올라와 지붕 안쪽까지 훑어요.
       float sweep = p.z + .42 - .78 * l.z - l.x * p.x;
