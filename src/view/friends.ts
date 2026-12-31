@@ -6,7 +6,7 @@ import type { Drive } from '../sim/drive.ts';
 import { lerp, smoothstep } from '../sim/random.ts';
 import { START } from '../sim/road.ts';
 import type { Burst } from './burst.ts';
-import { Other, shadeAt, type Parts } from './other.ts';
+import { Other, shadeAt, type Leader, type Parts } from './other.ts';
 
 /** 같은 방에서 달리는 친구. id는 방의 자리(0..7)라 색이 겹치지 않아요. */
 export interface Friend { readonly id: number; readonly name: string; readonly follower: Follower }
@@ -54,6 +54,8 @@ export class Friends {
   sharp: readonly THREE.Group[] = [];
   /** 들릴 만큼 가까운 친구 가운데 가장 가까운 차 */
   neighbour: Neighbour | null = null;
+  /** 바로 앞에서 달리는 친구의 자리. 없으면 null */
+  leader: Leader | null = null;
   private shouldPlace = false;
   private cars: { friend: Friend; car: Other; tag: ReturnType<typeof createTag> }[] = [];
 
@@ -109,11 +111,11 @@ export class Friends {
   /** rival의 update 다음에 불러요. 등 하나를 함께 써서, 바로 앞의 친구가 가져가요. */
   update(dt: number, drive: Drive, burst: Burst, snow: number, isHidden: boolean): void {
     this.sharp = [];
-    this.neighbour = null;
+    this.neighbour = this.leader = null;
     if (!this.crew) return;
     this.shouldPlace = true;
     const clock = this.crew.clock(), { road, spot } = drive;
-    const seen: { car: Other; lit: number; gap: number }[] = [];
+    const seen: { car: Other; at: Leader; lit: number; gap: number }[] = [];
     let closest = EARSHOT;
     for (const { friend, car, tag } of this.cars) {
       const at = friend.follower.at(clock, dt), ahead = at ? at.s - spot.s : 0, gap = Math.abs(ahead);
@@ -128,7 +130,7 @@ export class Friends {
       // 옆과 뒤에 있는 차에는 내 전조등이 닿지 않아요.
       const shade = lerp(1, shadeAt(gap), smoothstep(2, 6, ahead));
       car.show(dt, { ...at, speed: at.along, isBraking: at.brake > 0 }, { shown, shade, lit }, drive, burst, snow);
-      if (lit) seen.push({ car, lit, gap });
+      if (lit) seen.push({ car, at, lit, gap });
       tag.position.copy(car.group.position);
       tag.position.y += 1.65;
       tag.material.opacity = shown * smoothstep(4, 9, gap) * smoothstep(READABLE, 115, gap) * 0.93;
@@ -136,6 +138,7 @@ export class Friends {
     if (!seen.length) return;
     seen.sort((a, b) => a.gap - b.gap);
     seen[0].car.shine(this.beam, seen[0].lit);
+    this.leader = seen[0].at;
     this.sharp = seen.slice(0, SHARP).map(({ car }) => car.group);
   }
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BARE_REACH } from './haze.ts';
 
 const BOX = new THREE.Vector3(44, 18, 60);
 /** 전조등 바로 앞의 눈은 따로 촘촘히 채워요. 넓은 상자에 고르게 뿌리면 빛줄기 안에는 몇 송이밖에 없어요. 눈보라에서는 길이 보이도록 이 몫과 밝기를 줄여요. */
@@ -12,7 +13,7 @@ const FOCUS = 9, BLUR = 0.02;
 const SMALLEST = 0.0016;
 export const LAMPS = 3;
 
-export interface SnowLight { [name: string]: THREE.IUniform; uCar: { value: THREE.Matrix4 }; uLamps: { value: THREE.Vector3[] }; uTints: { value: THREE.Color[] }; uHaze: { value: number[] } }
+export interface SnowLight { [name: string]: THREE.IUniform; uCar: { value: THREE.Matrix4 }; uLamps: { value: THREE.Vector3[] }; uTints: { value: THREE.Color[] }; uHaze: { value: number[] }; uShade: { value: number[] } }
 
 /** 줄로 늘어난 눈에서 눈에 가장 가까운 곳까지의 거리. a와 b는 눈에서 본 두 끝이에요. */
 export const NEAREST = /* glsl */ `float nearest(vec3 a, vec3 b) { vec3 way = b - a; return length(a + way * clamp(-dot(a, way) / max(dot(way, way), 1e-6), 0., 1.)); }`;
@@ -40,6 +41,8 @@ export class Snowfall {
     uTints: { value: Array.from({ length: LAMPS }, () => new THREE.Color(0)) },
     /** 등마다 눈안개에 번지는 세기(haze.ts) */
     uHaze: { value: Array<number>(LAMPS).fill(0) },
+    // 갓이 있는 등은 1, 사방을 비추는 등은 0
+    uShade: { value: Array<number>(LAMPS).fill(0) },
     uStorm: { value: 0 },
     /** 전조등의 세기 0..1 */
     uBeam: { value: 1 },
@@ -152,6 +155,7 @@ export class Snowfall {
     lamps.forEach((l, i) => {
       u.uLamps.value[i].copy(l.position);
       u.uHaze.value[i] = l.intensity * fog;
+      u.uShade.value[i] = Number(l.distance < BARE_REACH);
       u.uTints.value[i].copy(l.color).multiplyScalar(l.intensity ? 1 : 0);
     });
     u.uDoor.value.copy(door);

@@ -1,10 +1,19 @@
 import * as THREE from 'three';
 import { TUNNEL_LAMP_GAP } from '../sim/road.ts';
+import { RUT_REACH, RUT_ROWS, type Ruts } from './ruts.ts';
 import { bakeClumps, bakeRock, bakeRoad, bakeSnow, ROAD_SPAN } from './textures.ts';
 
 // 물체 공간 쪽에도 같은 줄이 있어서, 앞의 선언까지 넣어야 실제로 쓰는 쪽이 바뀌어요.
 const NORMAL_READ = 'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;';
 if (!THREE.ShaderChunk.normal_fragment_maps.includes(NORMAL_READ)) throw new Error('three.js의 법선 셰이더가 바뀌었어요');
+
+// 거친 눈의 셈(ROUGH)은 빛을 온 쪽으로만 되돌려서, 맞은편에서 보면 결마다 까매져 길이 물고기 비늘처럼 보여요. 진짜 눈은 알갱이 사이로 빛을 앞으로도 흘려보내요.
+const SHINY = 'reflectedLight.directSpecular += irradiance * specularBRDF';
+if (!THREE.ShaderChunk.lights_physical_pars_fragment.includes(SHINY)) throw new Error('three.js의 빛 셰이더가 바뀌었어요');
+const SOAK = THREE.ShaderChunk.lights_physical_pars_fragment.replace(SHINY, /* glsl */ `
+  float faced = dot(geometryNormal, directLight.direction), ahead = smoothstep(.1, .85, -dot(geometryViewDir, directLight.direction));
+  reflectedLight.directDiffuse += directLight.color * material.diffuseColor * (RECIPROCAL_PI * .8 * ahead * (faced + sqrt(faced * faced + .09)) * .5);
+  ${SHINY}`);
 
 let rockTexture: THREE.Texture | undefined;
 let crustTexture: THREE.Texture | undefined;
@@ -54,7 +63,9 @@ const BUMP = /* glsl */ `
   vec2 slopeOf(float relief) {
     vec2 dh = vec2(dFdx(relief), dFdy(relief));
     float wide = length(fwidth(vGround));
-    return dh * min(1., mix(.7, .1, smoothstep(.008, .05, wide)) * wide / max(length(dh), 1e-6));
+    // 비스듬한 면에서는 화면의 가로세로가 땅에서 같은 쪽으로 겹쳐요. 그만큼 눕히지 않으면 작은 오차가 커져 방충망처럼 깨져요.
+    float apart = length(cross(normalize(dFdx(vGround)), normalize(dFdy(vGround))));
+    return dh * smoothstep(0., .9, apart) * min(1., mix(.7, .1, smoothstep(.008, .05, wide)) * wide / max(length(dh), 1e-6));
   }`;
 
 /**
@@ -71,7 +82,7 @@ function addSnow(material: THREE.MeshStandardMaterial, change: (shader: THREE.We
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGround;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.)).xyz;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${COMMON}\n${CRUST}\n${BUMP}`).replace('#include <opaque_fragment>', GLINT);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${COMMON}\n${CRUST}\n${BUMP}`).replace('#include <opaque_fragment>', GLINT).replace('#include <lights_physical_pars_fragment>', SOAK);
     change(shader);
   };
   return material;
@@ -112,7 +123,8 @@ const CRUST = /* glsl */ `
     float bare = .82-up+(drift.r-.5)*.83+(swell.r-.5)*.85
       -tilt.y*.46+(grit.g-.5)*.29+stoneGrain*.32;
     float shelf = smoothstep(.79,.985,slab.g)*detail;
-    float edge = bare-.38*shelf*smoothstep(.22,.65,chip.a+.48*(grit.g-.5))+.04*(1.-joint)+max(mask.y,0.)*2.-1.42*(1.-mask.x);
+    // 갈라진 틈에는 군데군데 눈이 끼어요. 다 끼면 그물을 씌운 것처럼 보여요.
+    float edge = bare-.38*shelf*smoothstep(.22,.65,chip.a+.48*(grit.g-.5))-.42*(1.-joint)*(1.-smoothstep(.1,.5,bare))*smoothstep(.45,.59,grit.r*.6+swell.g*.4)+max(mask.y,0.)*2.-1.42*(1.-mask.x);
     float width = .069+.5*min(.32,fwidth(edge));
     float rock = smoothstep(-width,width,edge)*smoothstep(.15,.52,mask.x);
     snowy = 1.-rock;
@@ -125,7 +137,8 @@ const CRUST = /* glsl */ `
     vec3 granite = mix(vec3(.174,.167,.158),vec3(.085,.054,.033),stain);
     float tone = -.09+2.1*slab.a+1.14*(chip.a-.5)*detail+.91*(grit.g-.5)+1.16*(fracture.a-.5)*fine+2.42*stoneGrain;
     granite *= clamp(tone,.16,1.91)*(.03+.97*joint)*(.4+1.17*slab.g)*(1.-.55*lip);
-    granite += vec3(.105,.114,.125)*(1.-smoothstep(.02,.31,edge))*joint;
+    // 눈은 바위에서 칼로 자른 듯 끝나지 않고, 얇은 가루눈으로 옅어져요.
+    granite = mix(granite, vec3(.5,.545,.62), (.24+.6*smoothstep(.48,.62,grit.r*.5+grain.g*.5))*(1.-smoothstep(.0,.2,edge)));
     granite += vec3(.16,.145,.086)*smoothstep(.19,.37,stoneGrain+.22*(grit.g-.5))*fine;
     return mix(snow,granite,rock);
   }
@@ -149,9 +162,11 @@ export function createSlope(): THREE.MeshStandardMaterial {
 }
 
 /** 다져진 눈길. surface.xy는 차도에서 빙판과 터널 깊이, 눈둑에서 부서진 정도와 그늘, 비탈에서는 눈이 쌓인 경계와 그늘이에요. 경계가 -2보다 작으면 바위 없이 눈만 덮여요. z는 길이 방향 거리예요. */
-export function createSurface(): THREE.MeshStandardMaterial {
+export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
   const { map, normalMap } = bakeRoad(1024);
   return addSnow(new THREE.MeshPhysicalMaterial({ ...ROUGH, map, normalMap, roughness: 1 }), (shader) => {
+    shader.uniforms.uRuts = { value: ruts.texture };
+    shader.uniforms.uRutEnds = ruts.ends;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 surface; varying vec3 vSurface;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = surface;');
@@ -171,6 +186,17 @@ export function createSurface(): THREE.MeshStandardMaterial {
           float rise = steep(.25, .6, block) * .5 * cos(turn) * sharp;
           float across = (rise * 5. * groove + lug * steep(.04, .14, rib) * sign(a - .42) * fine) * inside - steep(.88, 1.08, a) * (lug * groove - 1.) * fine;
           return vec4(inside, inside * (lug * groove - 1.), across * side / .1, inside * rise * 88. * groove);
+        }
+        // 방금 지나간 바퀴 하나의 자국을 보태요. x는 눌린 정도, y는 옆에 밀려 쌓인 눈, z는 높이가 옆으로 바뀌는 빠르기(1/m).
+        uniform sampler2D uRuts; uniform vec2 uRutEnds;
+        void stamp(float row, float lat, float along, float rough, float crumble, float blur, inout vec3 print) {
+          vec4 rut = texture2D(uRuts, vec2(along / ${RUT_REACH.toFixed(1)}, (row + .5) / ${RUT_ROWS.toFixed(1)}));
+          float off = lat - rut.x, side = off < 0. ? -1. : 1., a = abs(off) - rut.y + rough;
+          float push = clamp(side * rut.w, 0., 1.), wide = .05 + .09 * crumble + .16 * push, high = (.002 + .016 * crumble) * (1. + 2. * push);
+          float inside = (1. - smoothstep(-blur, blur, a)) * rut.z;
+          float heap = smoothstep(-blur, .35 * wide, a) * (1. - smoothstep(.35 * wide, wide + blur, a)) * rut.z;
+          float slope = side * rut.z * ((.009 + .012 * crumble) * steep(-.05 - blur, .02 + blur, a) + high * (steep(-blur, .35 * wide, a) - steep(.35 * wide, wide + blur, a)));
+          print = vec3(max(print.x, inside), max(print.y, heap * crumble * (.4 + .6 * push)), abs(slope) > abs(print.z) ? slope : print.z);
         }
         vec3 hash3(vec2 p);
         vec3 traffic(float s, float lane) {
@@ -205,7 +231,7 @@ export function createSurface(): THREE.MeshStandardMaterial {
           float wheel = lat < center ? -1. : 1.;
           vec3 tire = traffic(along*.069+flow.y,lane*13.+wheel);
           float off = lat-center-wheel*.72;
-          float fine = 1.-smoothstep(.035,.26,length(wide));
+          float fine = 1.-smoothstep(.06,.5,length(wide));
           float detail = 1.-smoothstep(17.,40.,length(vViewPosition));
           vec4 pile = texture2D(uClumps,vec2(lat*.31,along*.24));
           vec3 grit = texture2D(map,vec2(lat*.37,along*.041)).rgb-.49;
@@ -232,7 +258,8 @@ export function createSurface(): THREE.MeshStandardMaterial {
           float pack = max(rut,cut)*(1.-drift*.75);
           bare = (1.-smoothstep(-blur,blur,rim+.43-.64*wear+dirt*.36+drift*.41))*rut*open;
           vec3 snow = vec3(.79,.84,.91)*(.95+dirt*.42+.19*(wind.g-.5)*detail);
-          vec3 slush = vec3(.315,.31,.303)*(.63+.72*mix(flow.y,tire.z,bound)+dirt*1.24);
+          // 차선마다 고른 밝기가 가운데에서 맞닿으면, 길을 건너는 자국이 반으로 잘려 보여요.
+          vec3 slush = vec3(.315,.31,.303)*(.63+.72*mix(mix(brake.y,flow.y,smoothstep(0.,.18,abs(lat))),tire.z,bound)+dirt*1.24);
           vec3 asphalt = vec3(.042,.04,.038)*(.89+crumb.a*.5)+vec3(.115)*smoothstep(.02,.22,dirt+streak.g*.18);
           worn = vec4(mix(snow,slush,pack),.93-.39*pack);
           float crown = (1.-smoothstep(.05,.43,abs(lat)+grit.r*.21))*(1.-pack)*smoothstep(.19,.64,wind.r+grit.r*.6);
@@ -297,7 +324,26 @@ export function createSurface(): THREE.MeshStandardMaterial {
           diffuseColor.rgb = mix(diffuseColor.rgb,outside,verge);
           relief = verge*(relief*mix(.32,1.,hill) + (1.-hill)*(.009*soil.g+.028*chips-.004*line+.009*chip.a) + foot*(.052*(flute-.5)+.011*(breakage.g-.5)+.013*(scuff-.5)+.007*(chip.a-.23)));
           snowy = mix(snowy,powder,verge);
-        }`)
+        }
+        vec3 print = vec3(0.);
+        // 바퀴가 밀어 올린 턱은 군데군데 부서져요. 끊김 없이 이어지면 밧줄을 깐 것처럼 보여요.
+        float rough = (crumb.a - .4) * .05 + (chunk.a - .4) * .03, crumble = smoothstep(.38, .8, soft(vec2(along * 1.9, lat * 2.6)) * .7 + chunk.a * .5), blur_ = .018 + wide.x * .7 + wide.y * .03;
+        if (along < uRutEnds.x && along > uRutEnds.x - ${RUT_REACH.toFixed(1)}) {
+          for (int i = 0; i < 4; i++) stamp(float(i), lat, along, rough, crumble, blur_, print);
+          print *= smoothstep(uRutEnds.x - ${RUT_REACH.toFixed(1)}, uRutEnds.x - ${(RUT_REACH - 30).toFixed(1)}, along);
+        }
+        if (along < uRutEnds.y && along > uRutEnds.y - ${RUT_REACH.toFixed(1)}) {
+          vec3 other = vec3(0.);
+          for (int i = 4; i < 6; i++) stamp(float(i), lat, along, rough, crumble, blur_, other);
+          print = mix(print, other, step(print.x + print.y, other.x + other.y) * smoothstep(uRutEnds.y - ${RUT_REACH.toFixed(1)}, uRutEnds.y - ${(RUT_REACH - 30).toFixed(1)}, along));
+        }
+        print *= open * (1. - .85 * iceEdge) * (1. - .7 * bare);
+        // 바퀴의 블록이 찍힌 무늬. 한 점보다 가늘어지면 고르게 펴요.
+        float lug = along * 88. + abs(fract(lat * 5.) - .5) * 9., lugs = print.x * (1. - smoothstep(.4, 1.4, wide.y * 88. + wide.x * 50.));
+        diffuseColor.rgb *= 1. - print.x * .3 + lugs * .12 * sin(lug);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.74, .79, .86) * (.76 + .5 * chunk.a), print.y * (.45 + .55 * smoothstep(.3, .6, chunk.a + (crumb.a - .4) * .5)));
+        snowy = max(snowy, print.y * open);
+        press.zw += vec2(print.z, 0.) - (chunk.xy * 2. - 1.) * print.y * .3 + vec2(0., lugs * .22 * cos(lug));`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(worn.a, .94, shoulder);
         roughnessFactor = mix(roughnessFactor,.76+.18*snowy,verge);
         roughnessFactor = mix(roughnessFactor,.31,glaze);

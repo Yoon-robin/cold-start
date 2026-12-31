@@ -32,6 +32,8 @@ export const createBeam = () => new THREE.SpotLight(BEAM, 0, THROW, 0.6, 0.85, 1
 
 /** 길을 기준으로 본 차의 움직임. speed는 길을 따라, side는 길 오른쪽으로 가는 빠르기(m/s), pull은 밟거나(+) 줄이는(−) 세기(m/s²)예요. */
 export interface Motion { s: number; lat: number; turn: number; speed: number; side: number; pull: number; isBraking: boolean }
+/** 눈길에 자국을 남기며 앞서가는 차의 자리 */
+export type Leader = Pick<Motion, 's' | 'lat' | 'turn'>;
 /** shown은 옅어지지 않은 정도, shade는 내 전조등을 받아 차체가 밝은 정도, lit은 이 차의 전조등이 보이는 정도(모두 0..1)예요. */
 export interface Look { shown: number; shade: number; lit: number }
 

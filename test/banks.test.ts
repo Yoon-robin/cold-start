@@ -21,8 +21,9 @@ test('길가의 바위와 풀은 차가 다니는 폭 밖에 있고, 그 안의 
         const x = at.getX(i), z = at.getZ(i), spot = road.locate(x, z, index);
         index = spot.index;
         const lat = Math.abs(spot.lat), up = at.getY(i) - road.height(x, z, spot);
-        if (uv.getX(i) === 1) { rocks++; assert.ok(lat > 7, `길 ${seed} ${spot.s.toFixed(0)} m: 바위가 ${lat.toFixed(2)} m에`); }
-        else if (lat < 7) { clods++; assert.ok(up < 0.25, `길 ${seed} ${spot.s.toFixed(0)} m, 옆으로 ${lat.toFixed(2)} m: 높이 ${up.toFixed(2)} m`); }
+        // 고드름은 uv의 y가 -2예요.
+        if (uv.getX(i) === 1 || uv.getY(i) === -2) { rocks++; assert.ok(lat > 7.3, `길 ${seed} ${spot.s.toFixed(0)} m: 바위가 ${lat.toFixed(2)} m에`); }
+        else if (lat < 7.3) { clods++; assert.ok(up < 0.25, `길 ${seed} ${spot.s.toFixed(0)} m, 옆으로 ${lat.toFixed(2)} m: 높이 ${up.toFixed(2)} m`); }
       }
     }
   }

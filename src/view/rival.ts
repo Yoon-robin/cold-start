@@ -2,7 +2,7 @@ import { SPRINT, type Drive } from '../sim/drive.ts';
 import { smoothstep } from '../sim/random.ts';
 import { findMark, findPull, isBraking, stayAhead } from '../sim/trace.ts';
 import type { Burst } from './burst.ts';
-import { createBeam, Other, shadeAt, type Parts } from './other.ts';
+import { createBeam, Other, shadeAt, type Leader, type Parts } from './other.ts';
 
 /** 함께 달리는 차: 내 최고 기록, 없으면 다음 목표. 아직 기록이 하나도 없는 사람에게는 길을 보여 주는 앞차예요. 부딪히지 않고, 겹치면 앞이 안 보이니 가까워질수록 옅어져요. */
 export class Rival {
@@ -11,6 +11,8 @@ export class Rival {
   private trace: readonly number[] = [];
   private isGuide = false;
   private ahead = 0;
+  /** 이번 장면에 이 차가 있는 자리. 안 보이면 null */
+  leader: Leader | null = null;
 
   constructor(parts: Parts) { this.car = new Other(parts); }
 
@@ -37,6 +39,7 @@ export class Rival {
     // 자취가 끝나는 정상에서는 뚝 사라지지 않게 옅어져요.
     const shown = smoothstep(3.5, 8, gap) * (mark ? smoothstep(SPRINT - 2, SPRINT - 22, mark.s) : 0);
     this.beam.intensity = 0;
+    this.leader = null;
     if (!mark || !shown || mark.s >= road.end) return this.car.hide();
     // 앞차는 내가 멈추거나 후진하면 그 자리에 서요.
     const pace = findPull(this.trace, time), rate = !this.isGuide ? 1 : before && Math.min(1, (this.ahead - before) / Math.max(dt, 1e-4)), isWaiting = this.isGuide && (speed < 1 || rate < 0.01);
@@ -44,5 +47,6 @@ export class Rival {
     const lit = mark.s > spot.s ? shown : 0;
     this.car.show(dt, { ...mark, ...pace, speed: pace.speed * rate, ...(isWaiting && { pull: 0 }), isBraking: isWaiting || isBraking(this.trace, time) }, { shown, shade: shadeAt(gap), lit }, drive, burst, snow);
     this.car.shine(this.beam, lit);
+    this.leader = mark;
   }
 }

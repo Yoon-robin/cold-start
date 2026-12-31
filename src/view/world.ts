@@ -21,6 +21,7 @@ import { Deer } from './deer.ts';
 import { Stops } from './stops.ts';
 import { Summit, type Portrait } from './summit.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
+import { Ruts } from './ruts.ts';
 import { Sharpness } from './sharpness.ts';
 import { canSee, fitLens, planShots, type Room, type Shot } from './shots.ts';
 import { MOON, Sky } from './sky.ts';
@@ -36,7 +37,7 @@ import { Wreck } from './wreck.ts';
 type View = 'cabin' | 'hood';
 type Quality = 'low' | 'high';
 /** 전조등의 세기와, 길가의 카메라가 똑바로 마주 볼 때의 배수 */
-const BEAM = 750, FACED = 2.5;
+const BEAM = 750, FACED = 1.5;
 /** 가로등이 먼 곳에서 길가의 카메라가 조리개를 여는 배수 */
 const OPEN = 3;
 /** 길가에서 찍을 때 결승 불꽃의 세기. 카메라가 불꽃 옆에 서면 온 화면이 빨개져서 차가 안 보여요. */
@@ -109,6 +110,7 @@ export class World {
   private drive!: Drive;
   private readonly terrain: Terrain;
   private readonly roadside: Roadside;
+  private readonly ruts = new Ruts();
   private readonly trees: Trees;
   private readonly suspension: Body = { y: 0, vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 };
   /** 둘러보는 각. 보는 쪽으로 부드럽게 따라가요. */
@@ -182,11 +184,11 @@ export class World {
       this.scene.add(lamp);
     }
     this.snowfall = new Snowfall(this.preset.snow);
-    this.burst = new Burst(this.preset.burst, this.snowfall.light);
+    this.burst = new Burst(this.preset.burst * 1.6, this.snowfall.light);
     this.spray = new Burst(this.preset.burst * 1.5, this.snowfall.light);
     this.front = new Stormfront(this.snowfall.light);
     this.terrain = new Terrain(this.preset.land);
-    this.roadside = new Roadside(this.preset.ahead);
+    this.roadside = new Roadside(this.preset.ahead, this.ruts);
     this.trees = new Trees(this.preset.trees);
     this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.deer.group, this.flares.group, this.wreck.group, this.sky.mesh);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples);
@@ -393,6 +395,7 @@ export class World {
     this.jolt = this.look = 0;
     this.wrecked = null;
     this.post.isCut = true;
+    this.ruts.lay(car, drive.road, drive.spot.index);
     this.burst.clear();
     this.spray.clear();
     this.cabin.cracks.close();
@@ -427,6 +430,7 @@ export class World {
     this.terrain.update(car.x, car.z, 1);
     this.roadside.update(spot.s, 1);
     this.trees.update(car.x, car.z);
+    this.ruts.roll(car, road, spot.index);
     this.plow(dt, speed);
     this.grind(dt, speed);
     this.wake(dt, speed, tunnel);
@@ -443,6 +447,8 @@ export class World {
     // 다시 보는 장면은 지난 때라서, 지금 달리는 친구들과 맞지 않아요.
     this.friends.update(dt, drive, this.burst, this.preset.burst / 1200, this.replay !== null || this.portrait !== null);
     if (this.portrait) this.rival.group.visible = false;
+    const leader = this.friends.leader ?? this.rival.leader;
+    if (leader) this.ruts.follow(leader);
 
     this.buried = drive.isBuried ? Math.min(1, this.buried + dt * 1.6) : 0;
     this.blow += ((this.stand && !this.stand.isBoarding ? this.bluster : 0) - this.blow) * Math.min(1, dt * 2.6);

@@ -176,12 +176,12 @@ const REFLECTION = /* glsl */ `
   if (abs(vBody.x) < .12 && abs(vBody.z) < .32 && vBody.y < .32) {
     // 바퀴는 굴러도 바퀴집이 드리우는 그늘은 위에 남아요.
     outgoingLight *= (.26 + .74 * smoothstep(-.31, -.19, vAxleHeight)) * (1. - .83 * smoothstep(.08, .29, vAxleHeight));
-    float radius = length(vBody.yz);
+    float radius = length(vBody.yz), dried = texture2D(grain, vBody.yz * 1.7).r;
     if (radius > .204) {
       float sidewall = smoothstep(.204, .221, radius) * (1. - smoothstep(.26, .288, radius));
       outgoingLight += vec3(.003, .0035, .004) * sidewall * (1. + .18 * cos(radius * 508.));
       // 타이어 옆면에 말라붙은 눈 녹은 물
-      outgoingLight += air * .02 * texture2D(grain, vBody.yz * 1.7).r * (1. - smoothstep(.22, .29, radius));
+      outgoingLight += air * .02 * dried * (1. - smoothstep(.22, .29, radius));
     }
   }
 `;

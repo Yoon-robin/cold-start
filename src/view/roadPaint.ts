@@ -147,10 +147,11 @@ export function lining() {
 function soot(g: Canvas) {
   const rng = createRng(171);
   for (let i = 0; i < 260; i++) {
-    const x = rng() * 768, y = 512 + (rng() + rng() + rng() - 1.5) * 190, w = 40 + rng() * 150, h = 8 + rng() * 34;
-    for (const at of [x, x - 768]) {
+    const x = rng() * 768, y = 512 + (rng() + rng() + rng() - 1.5) * 190, w = 40 + rng() * 150, h = 8 + rng() * 34, color = rng() < 0.82 ? '#120d0838' : '#cfc8b41c';
+    // 그림이 이어 붙는 자리에서 얼룩이 잘리지 않게 양쪽에 한 번씩 더 그려요.
+    for (const at of [x - 768, x, x + 768]) {
       const smoke = g.createRadialGradient(0, 0, 0, 0, 0, 1);
-      smoke.addColorStop(0, rng() < 0.82 ? '#120d0838' : '#cfc8b41c'); smoke.addColorStop(1, '#120d0800');
+      smoke.addColorStop(0, color); smoke.addColorStop(1, '#120d0800');
       g.save(); g.translate(at, y); g.scale(w, h); g.fillStyle = smoke; g.fillRect(-1, -1, 2, 2); g.restore();
     }
   }

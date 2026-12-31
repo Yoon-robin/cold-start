@@ -5,6 +5,8 @@ import { LAMPS, NEAREST, SNOW_LIGHT, TRAIL, type SnowLight } from './snowfall.ts
 
 /** 가루: 퍼지며 떠 있는 눈. 땅눈: 바람을 따라 길고 옅게 깔리는 가루. 덩이: 튀어서 떨어지는 눈. 불티: 쇠가 긁힌 자국. 연기: 가루와 같지만 떠올라요. */
 const SMOKE = -1, POWDER = 0, DRIFT = 0.25, CHUNK = 1, SPARK = 2;
+/** 가루 한 점마다 같이 튀는 굵은 알갱이 수 */
+const GRAINS = 2;
 const spread = (size: number) => (Math.random() - 0.5) * 2 * size;
 
 /** 부딪히거나 눈둑을 헤칠 때 튀는 것들. 처음 자리와 빠르기만 적어 두면 움직임은 GPU가 풀어요. */
@@ -46,7 +48,7 @@ export class Burst {
         attribute vec4 start, motion, look;
         uniform float uNow, uTrail, uTail; uniform vec3 uFlow;
         varying vec2 vAt; varying vec4 vTint; varying float vKind, vLong, vLift, vRise; flat varying float vSeed;
-        uniform float uHaze[${LAMPS}];
+        uniform float uHaze[${LAMPS}], uShade[${LAMPS}];
         ${SNOW_LIGHT}
         ${LAMP_HAZE}
         ${NEAREST}
@@ -117,7 +119,7 @@ export class Burst {
             // 떠 있는 눈가루는 땅의 눈만큼 달빛을 받고, 차 뒤에서는 미등에 붉게 물들어요.
             lit += vec3(.03, .04, .058);
             // 등불이 번진 안개 속에서는 가루도 그 빛에 잠겨요. 빼면 주황 불빛 속에서 혼자 새파랗게 떠요.
-            for (int i = 0; i < ${LAMPS}; i++) lit += lampHaze((viewMatrix * vec4(uLamps[i], 1.)).xyz, normalize(at.xyz), near, uTints[i], viewMatrix[1].xyz) * uHaze[i] + uTints[i] * 4. / (12. + dot(uLamps[i] - p, uLamps[i] - p));
+            for (int i = 0; i < ${LAMPS}; i++) lit += lampHaze((viewMatrix * vec4(uLamps[i], 1.)).xyz, normalize(at.xyz), near, uTints[i], viewMatrix[1].xyz * uShade[i]) * uHaze[i] + uTints[i] * 4. / (12. + dot(uLamps[i] - p, uLamps[i] - p));
             if (kind < .5) lit += vec3(1., .05, .02) * uTail * exp(-1.1 * length(car - vec3(0., .7, 2.6))) * smoothstep(1.8, 2.6, car.z);
             // 바람에 깔린 눈은 얇아서 등 앞에서도 솜뭉치처럼 하얗게 타지 않아요.
             if (kind > -.5 && kind < .5) lit /= 1. + (kind > .1 ? 1.4 : .7) * max(lit.r, lit.b);
@@ -181,11 +183,11 @@ export class Burst {
     };
     if (what !== 'tree') toss(SPARK, Math.round(3 + power * 45), 0.0024, 0.6, 2 + speed * 0.35, 1 + speed * 0.22);
     if (what === 'wall') return;
-    toss(POWDER, Math.round(power * this.most * 0.055), 0.3, 2.6, 1.5 + speed * 0.22, 1.5 + speed * 0.3);
-    toss(CHUNK, Math.round(power * this.most * 0.24), 0.02, 1.5, 1.5 + speed * 0.2, 1.5 + speed * 0.28);
+    toss(POWDER, Math.round(power * this.most * 0.034), 0.3, 2.6, 1.5 + speed * 0.22, 1.5 + speed * 0.3);
+    toss(CHUNK, Math.round(power * this.most * 0.15), 0.02, 1.5, 1.5 + speed * 0.2, 1.5 + speed * 0.28);
     if (what !== 'tree' || speed < 3) return;
     // 흔들린 나무가 이고 있던 눈을 쏟아요.
-    for (let i = 0; i < this.most * 0.3; i++) {
+    for (let i = 0; i < this.most * 0.19; i++) {
       const isPowder = i % 5 === 0, far = Math.sqrt(Math.random()) * 2.6, turn = Math.random() * 6.28;
       this.add(isPowder ? POWDER : CHUNK, x + Math.cos(turn) * far, y + 2.5 + Math.random() * 4.5, z + Math.sin(turn) * far,
         spread(0.5), isPowder ? -2.5 : -Math.random() * 2, spread(0.5), isPowder ? 0.35 : 0.007 + Math.random() * 0.02, isPowder ? 3 : 1.8, y, 0, Math.random() * 0.45);
@@ -220,8 +222,12 @@ export class Burst {
       const carry = 0.25 + Math.random() * 0.35;
       this.add(POWDER, x + spread(0.25), y + 0.05 + Math.random() * 0.1, z + spread(0.25),
         vx * carry + spread(0.7 + kick), 0.1 + Math.random() * (0.6 + kick * 2.6), vz * carry + spread(0.7 + kick), (0.12 + Math.random() * 0.12) * (1 + kick * 1.2), 0.8 + Math.random() * (0.6 + kick), y);
-      if (Math.random() < kick * 0.5) this.add(CHUNK, x + spread(0.2), y + 0.1, z + spread(0.2),
-        vx * carry + spread(1.6), 1 + Math.random() * 2.6, vz * carry + spread(1.6), 0.006 + Math.random() * 0.012, 0.9, y);
+      // 굵은 알갱이는 바퀴에 채여 튀었다가 바로 떨어지고, 고운 가루만 남아 떠요.
+      for (let j = 0; j < GRAINS; j++) {
+        const toss = 0.3 + Math.random() * 0.55;
+        this.add(CHUNK, x + spread(0.12), y + 0.04 + Math.random() * 0.12, z + spread(0.12),
+          vx * toss + spread(0.5 + kick * 1.2), 0.5 + Math.random() ** 2 * (2.2 + kick * 1.6), vz * toss + spread(0.5 + kick * 1.2), 0.0025 + Math.random() ** 3 * (0.008 + kick * 0.007), 0.75, y);
+      }
     }
   }
 

@@ -11,6 +11,7 @@ import { SPRINT, type Mode } from '../sim/drive.ts';
 import { hash } from '../sim/random.ts';
 import { GATE, LAMP_GAP, lampSide, START, TUNNEL_LAMP_GAP, type Road, type Sample } from '../sim/road.ts';
 import { layRoad, LENGTH } from './roadbed.ts';
+import type { Ruts } from './ruts.ts';
 import { createSlope, createSurface } from './snow.ts';
 import { SHINE } from './snowfall.ts';
 import { paint, paintGlow } from './textures.ts';
@@ -104,14 +105,14 @@ export class Roadside {
   private readonly ahead: number;
   private readonly gate = new THREE.Group();
 
-  constructor(ahead: number) {
+  constructor(ahead: number, ruts: Ruts) {
     this.ahead = ahead;
     this.group.matrixAutoUpdate = false;
     const shared = { vertexColors: true, side: THREE.DoubleSide };
     const wear = weathering();
     const metal = new THREE.MeshStandardMaterial({ ...shared, map: wear, metalness: 0.28, roughness: 0.51 });
     this.materials = {
-      road: createSurface(),
+      road: createSurface(ruts),
       bank: createSlope(),
       metal,
       fence: catchFence(),
