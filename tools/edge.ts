@@ -1,4 +1,4 @@
-// 길가 눈에 빠질 때 얼마나 느려지는지 재요: node tools/edge.ts (다른 판과 견주려면 ROOT=그 판의 폴더)
+// 길가 눈에 빠질 때 얼마나 느려지는지 재요: node tools/edge.ts (다른 버전과 견주려면 ROOT=그 버전의 폴더)
 // 곧은 길을 v km/h로 달리다 가장자리로 deg도 비스듬히 들어가요. 2초 동안 가속만 하거나, 길 쪽으로 꺾어 돌아와요.
 const root = process.env.ROOT ? `file:///${process.env.ROOT}` : new URL('..', import.meta.url).href.slice(0, -1); const { Course, Drive } = await import(root + '/src/sim/drive.ts'); const { placeAt } = await import(root + '/test/place.ts');
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

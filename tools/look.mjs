@@ -3,8 +3,8 @@
 //   node tools/look.mjs screens 이름        메뉴·주행·멈춤·결과를 PC·세로·가로로
 //   node tools/look.mjs places 이름 '[{"s":470}, {"s":2300,"view":"hood"}]' [크기 pc] [길 번호]
 //   node tools/look.mjs pace [phone|calm|pc] [cabin|hood] [출발 자리 m, ''이면 출발선] [길 번호]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
-//                                           calm은 휴대폰 크기 그대로 CPU만 안 늦춰요. 늦추는 흉내는 한 장의 셈을 두 배쯤 부풀리니, 옛 판과 견줄 때 써요
-//   node tools/look.mjs walk 이름 [글씨 배율]  사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로·좁은 세로로. 잘리거나 겹친 글과 단추를 적어요. 개발 서버에서만
+//                                           calm은 휴대폰 크기 그대로 CPU만 안 늦춰요. 늦추는 흉내는 한 장의 셈을 두 배쯤 부풀리니, 지난 버전과 견줄 때 써요
+//   node tools/look.mjs walk 이름 [글씨 배율] [크기,…]  사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로·좁은 세로로. 잘리거나 겹친 글과 단추를 적어요. 개발 서버에서만
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
 //   node tools/look.mjs press               단추를 누른 순간 화면이 멈추는 시간(느린 휴대폰 흉내)
 //   node tools/look.mjs late [길 번호] [출발 자리] [끝 자리]   달리는 동안 뒤늦게 만들어지는 셰이더와 그때 걸린 시간. 0개여야 처음 보는 순간에 안 멈칫해요
@@ -122,8 +122,8 @@ const jobs = {
       return `${text}\n  한 장에 쓴 시간: 게임 ${(game(from, to) * slow / count).toFixed(1)} ms, 그래픽 ${(gpu(from, to) / count).toFixed(1)} ms\n  1초 뒤부터 50 ms 넘음: ${late.map(blame).join(', ') || '없음'}`;
     }));
   },
-  async walk(name, scale = 1) {
-    await Promise.all(['pc', 'tall', 'wide', 'thin'].map(async (size) => save(`${name}-${size}`, await visit({ size }, async ({ call, run, capture, stitch, errors }) => {
+  async walk(name, scale = 1, sizes = 'pc,tall,wide,thin') {
+    await Promise.all(sizes.split(',').map(async (size) => save(`${name}-${size}`, await visit({ size }, async ({ call, run, capture, stitch, errors }) => {
       await call('Page.setFontSizes', { fontSizes: { standard: Math.round(16 * scale), fixed: Math.round(13 * scale) } });
       const pictures = [], blocked = [], crowded = [], key = keyOn(call), take = async (label, wait = 0) => {
         await sleep(wait);
@@ -166,7 +166,9 @@ const jobs = {
       await press('#quit'); await take('다시 메뉴', 700);
       await press('.way[data-mode=free]'); await sleep(700); await tap(500);
       await run(`rally.place(1200, 6); rally.drive.outcome = { kind: 'crash', cause: 'tree' }; 1`); await until(`!rally.drive.outcome && !rally.drive.started`); await take('그냥 달리기, 사고 뒤', 700);
-      console.log(size, '페이지 오류', errors.length, '화면 밖', await run(OUTSIDE) || '없음', '섬에 가림', blocked.join(' / ') || '없음', '겹침', crowded.join(' / ') || '없음', '기록', await run('localStorage.length'));
+      const outside = await run(OUTSIDE);
+      if (errors.length || outside || blocked.length || crowded.length) process.exitCode = 1;
+      console.log(size, '페이지 오류', errors.length, '화면 밖', outside || '없음', '섬에 가림', blocked.join(' / ') || '없음', '겹침', crowded.join(' / ') || '없음', '기록', await run('localStorage.length'));
       return stitch(pictures, size === 'tall' || size === 'thin' ? 5 : 3);
     }))));
   },
@@ -188,6 +190,7 @@ const jobs = {
         for (let i = 0; i < 1500 && rally.drive.spot.s < ${+to}; i++) { const t = performance.now(); rally.frame(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const ms = Math.round(performance.now() - t);
           for (const p of renderer.info.programs) if (!was.includes(p)) out.push(Math.round(rally.drive.spot.s) + ' m ' + ms + ' ms ' + p.cacheKey.split(',')[0] + ' ' + p.cacheKey.slice(-80).replace(/\\s+/g, ' ')); was = renderer.info.programs.slice(); } return out; })()`);
     });
+    if (late.length) process.exitCode = 1;
     console.log(late.length ? late.join('\n') : '뒤늦은 셰이더 없음');
   },
   async press() {
@@ -206,13 +209,16 @@ const jobs = {
     });
   },
   async leak() {
-    console.log(await visit({ size: 'tall', quality: 'low' }, async ({ run }) => {
+    const laps = await visit({ size: 'tall', quality: 'low' }, async ({ run }) => {
       await run(STILL);
       return run(`(() => { const w = rally.world, gl = w.gl, live = { 버퍼: 0, 질감: 0 }, out = []; w.sharpness.watch = () => false;
         for (const [make, free, k] of [['createBuffer', 'deleteBuffer', '버퍼'], ['createTexture', 'deleteTexture', '질감']]) { const m = gl[make].bind(gl), d = gl[free].bind(gl); gl[make] = () => { live[k]++; return m(); }; gl[free] = (o) => { if (o) live[k]--; d(o); }; }
         for (let lap = 0; lap < 4; lap++) { rally.start('endless'); for (let s = 50; s < 3000; s += 6) { rally.place(s, 20); w.render(1 / 60); } out.push('버퍼 ' + live.버퍼 + ' 질감 ' + live.질감); }
-        return out.join(' | '); })()`);
-    }));
+        return out; })()`);
+    });
+    // 첫 바퀴는 처음 만드는 것이 있어서 늘어요. 그 뒤로는 그대로여야 해요.
+    if (new Set(laps.slice(1)).size > 1) process.exitCode = 1;
+    console.log(laps.join(' | '));
   },
 };
 

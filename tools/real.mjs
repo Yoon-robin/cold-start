@@ -1,21 +1,31 @@
-// 진짜 밤길 사진과 견주는 장면 여덟. 늘 같은 길, 자리, 빠르기, 우연으로 찍고 밝기를 적어요. 진짜 쪽 숫자와 까닭은 docs/REALISM.md에 있어요.
-//   node tools/real.mjs 이름 [장면,…]      → shots/real/이름/장면.jpg. URL=…로 다른 버전도 찍어요
+// 진짜 밤길 사진과 견주는 장면. 늘 같은 길, 자리, 빠르기, 우연으로 찍고 밝기를 적어요. 옛것과 새것의 자리와 빠르기가 같아야 견줄 수 있어요. 진짜 쪽 숫자와 묻는 법은 docs/REALISM.md에 있어요.
+//   node tools/real.mjs 이름 [묶음 road] [장면,…]      → shots/real/이름/장면.jpg. 한 묶음에 75초쯤. URL=…로 다른 버전도 찍어요
+//   묶음: road(버전끼리 견주는 자), woods(숲과 절개지), village(마을), mixed(나무와 창)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { sleep, visit } from './browser.mjs';
 
-const SCENES = {
-  start: { code: 1234, s: 75, speed: 20 },
-  lamp: { code: 1234, s: 1500, speed: 17 },
-  dark: { code: 3377, s: 2040, speed: 17 },
-  bend: { code: 6160, s: 2720, speed: 14 },
-  plain: { code: 9001, s: 1700, speed: 20 },
-  tunnel: { code: 1234, s: 830, speed: 20 },
-  hood: { code: 4242, s: 2200, speed: 17, view: 'hood' },
-  replay: { code: 1234, s: 1100, speed: 18 },
+const SETS = {
+  road: {
+    start: { code: 261230, s: 190, speed: 20 }, lamp: { code: 1234, s: 560, speed: 17 }, dark: { code: 270101, s: 2125, speed: 17 }, bend: { code: 261230, s: 640, speed: 14 },
+    plain: { code: 261231, s: 300, speed: 20 }, tunnel: { code: 261231, s: 640, speed: 20 }, hood: { code: 261231, s: 990, speed: 17, view: 'hood' }, replay: { code: 1234, s: 1100, speed: 18 },
+  },
+  woods: {
+    start: { code: 261230, s: 455, speed: 17 }, lamp: { code: 1234, s: 400, speed: 14 }, dark: { code: 270101, s: 700, speed: 17 }, bend: { code: 3377, s: 350, speed: 17 },
+    plain: { code: 4242, s: 905, speed: 14 }, tunnel: { code: 261228, s: 800, speed: 17 }, hood: { code: 3377, s: 300, speed: 14, view: 'hood' }, replay: { code: 261230, s: 440, speed: 16 },
+  },
+  village: {
+    start: { code: 261230, s: 150, speed: 14 }, lamp: { code: 1234, s: 545, speed: 14 }, dark: { code: 270101, s: 1715, speed: 14 }, bend: { code: 261231, s: 205, speed: 14 },
+    plain: { code: 261230, s: 290, speed: 14 }, tunnel: { code: 261228, s: 2480, speed: 14 }, hood: { code: 261231, s: 320, speed: 14, view: 'hood' }, replay: { code: 270101, s: 1800, speed: 14 },
+  },
+  mixed: {
+    start: { code: 261230, s: 630, speed: 17 }, lamp: { code: 1234, s: 545, speed: 14 }, dark: { code: 270101, s: 700, speed: 17 }, bend: { code: 3377, s: 350, speed: 17 },
+    plain: { code: 261231, s: 186, speed: 14 }, tunnel: { code: 261231, s: 635, speed: 17 }, hood: { code: 261231, s: 258, speed: 14, view: 'hood' }, replay: { code: 261230, s: 440, speed: 16 },
+  },
 };
 /** 운전석에서 본 화면의 자리(0..1): 왼쪽, 위, 오른쪽, 아래 */
 const PLACES = { '하늘과 숲': [0.36, 0.05, 0.62, 0.33], '비춘 길': [0.42, 0.47, 0.72, 0.56], '대시보드 위': [0.69, 0.61, 0.96, 0.68], '문': [0.17, 0.72, 0.28, 0.95] };
-const [name = 'now', only] = process.argv.slice(2), out = new URL(`../shots/real/${name}/`, import.meta.url);
+const [name = 'now', set = 'road', only] = process.argv.slice(2), SCENES = SETS[set], out = new URL(`../shots/real/${name}/`, import.meta.url);
+if (!SCENES) throw new Error(`묶음은 ${Object.keys(SETS).join(', ')} 가운데 하나예요`);
 const wanted = only ? only.split(',') : Object.keys(SCENES);
 mkdirSync(out, { recursive: true });
 
@@ -40,7 +50,8 @@ for (const code of new Set(wanted.map((key) => SCENES[key].code))) {
       await sleep(500);
       const picture = await capture();
       writeFileSync(new URL(`${key}.jpg`, out), Buffer.from(picture, 'base64'));
-      console.log(key.padEnd(7), view === 'cabin' && key !== 'replay' ? await run(TONE(picture)) : '');
+      const where = await run(`rally.drive.spot.s.toFixed(1) + ' m ' + rally.drive.speed.toFixed(2) + ' m/s'`);
+      console.log(key.padEnd(7), where, view === 'cabin' && key !== 'replay' ? await run(TONE(picture)) : '');
     }
     if (errors.length) console.log(code, errors);
   });

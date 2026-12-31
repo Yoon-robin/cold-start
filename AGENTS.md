@@ -2,19 +2,45 @@
 
 눈 오는 밤 고갯길을 달리는 브라우저 랠리 게임이에요. 그림·소리·길을 모두 코드로 만들어요. 무엇이고 어떻게 켜는지는 [README.md](README.md)에 있어요. 보이는 글은 전부 한국어예요(답, 커밋, 문서, 주석).
 
-## 어디에 무엇이
+## 읽는 차례
 
-| 문서 | 무엇 | 언제 읽나 |
+일을 시작하면 [docs/LOOP.md](docs/LOOP.md)와 [docs/IMPROVEMENT_LOG.md](docs/IMPROVEMENT_LOG.md) 둘만 읽어요. 나머지는 그 일에 맞는 것만 열어요.
+
+| 문서 | 무엇이 있나 | 언제 여나 |
 |---|---|---|
-| [docs/LOOP.md](docs/LOOP.md) | 일하는 규칙, 넘지 않는 선, 확인하는 법 | 일을 시작할 때마다 |
-| [docs/REALISM.md](docs/REALISM.md) | 진짜 사진과 견준 점수, 티가 나는 곳의 차례 | 보이는 것을 고칠 때 |
-| [docs/MOMENTS.md](docs/MOMENTS.md) | 조작·소리·기기·메뉴의 잰 값 | 그 밖을 고칠 때 |
-| [docs/IMPROVEMENT_LOG.md](docs/IMPROVEMENT_LOG.md) | 지금 상태, 최근 차례, 다음에 볼 것 | 일을 시작할 때마다 |
-| [docs/HISTORY.md](docs/HISTORY.md) | 1~175차례에 고친 것과 까닭 | 같은 것을 또 고치려 할 때 찾아봐요 |
-| [docs/REFERENCES.md](docs/REFERENCES.md) | 다른 게임에서 배운 것, 만들 후보 | 새 기능을 고를 때 |
+| [docs/LOOP.md](docs/LOOP.md) | 넘지 않는 선, 한 차례의 차례 | 늘 |
+| [docs/IMPROVEMENT_LOG.md](docs/IMPROVEMENT_LOG.md) | 지금 상태, 할 일, robin에게 물을 것, 최근 차례 | 늘 |
+| [docs/REALISM.md](docs/REALISM.md) | 사진과 견준 흠, 순위 묻는 법, 진짜 사진의 값 | 보이는 것을 고칠 때 |
+| [docs/MOMENTS.md](docs/MOMENTS.md) | 조작·소리·기기·메뉴의 지금 값 | 그 밖을 고칠 때 |
+| [docs/HISTORY.md](docs/HISTORY.md) | 지난 차례에 고친 것과 버린 길 | 같은 것을 또 고치려 할 때 |
+| [docs/REFERENCES.md](docs/REFERENCES.md) | 다른 게임에서 배운 것 | 새 기능을 고를 때 |
 
-한 가지 사실은 한 곳에만 적어요. 잰 값은 REALISM이나 MOMENTS에, 한 일은 IMPROVEMENT_LOG에, 규칙은 LOOP에요.
+## 어디에 적나
+
+한 가지 사실은 한 곳에만 적어요. 다른 문서에서는 옮겨 적지 않고 가리켜요.
+
+| 적을 것 | 곳 |
+|---|---|
+| 이번에 한 일과 버린 길 | IMPROVEMENT_LOG의 새 차례 |
+| 다음에 할 일, robin에게 물을 것 | IMPROVEMENT_LOG |
+| 보이는 것의 흠과 잰 값 | REALISM. 이어 붙이지 않고 그 칸을 바꿔요 |
+| 조작·소리·기기의 잰 값 | MOMENTS. 마찬가지로 칸을 바꿔요 |
+| 일하는 규칙 | LOOP |
+| 하는 법이 바뀐 조작과 기능 | README |
+| 도구 쓰는 법 | 그 파일의 맨 위 주석 |
+
+`test/docs.test.ts`가 끊어진 링크, 없는 파일과 명령, 차례 번호의 어긋남, 길어진 기록, 새어 나간 PC 경로와 이메일을 잡아요.
 
 ## 명령
 
-`npm run dev`(5183), `npx tsc --noEmit`, `npm test`, `npm run build`(1 MB 아래), `node tools/look.mjs walk 이름`, `node tools/real.mjs 이름`. 브라우저를 여는 것은 한 번에 하나만, 소리는 꺼요.
+| 무엇 | 명령 |
+|---|---|
+| 켜기(5183) | `npm run dev` |
+| 지난 버전 켜기(5184) | `node tools/old.mjs` |
+| 올리기 전에 한 번에 확인 | `npm run check` (8분쯤, 개발 서버를 켜 두고) |
+| 고른 것만 확인 | `node tools/check.mjs 타입 시험 빌드` |
+| 기준 장면 찍기, 사진과 섞어 순위 묻기 | `node tools/real.mjs 이름`, `python tools/rank.py 묶음 옛것 새것` |
+| 고치는 동안 그 자리만 바로 찍기 | `node tools/eye.mjs`를 켜 두고 `python tools/snap.py 이름 줄수 '[{"s":300}]'` |
+| 메뉴부터 완주까지 걷기, 이어지는 장면 | `node tools/look.mjs walk 이름`, `film`, `screens` |
+
+명령은 Git Bash 기준이에요. 브라우저를 여는 도구는 한 번에 하나만 돌려요. 소리는 도구가 꺼요. `handover/` 폴더가 있는 PC라면 배포와 그 PC의 이야기는 거기에 있어요.

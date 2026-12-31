@@ -1,4 +1,4 @@
-// 여섯 운전자의 완주와 시간을 견줘요: node tools/drivers.ts 300 12 (첫 길, 길 수. 다른 판과 견주려면 ROOT=그 판의 폴더, 운전 보조는 ASSIST=off|normal|high)
+// 여섯 운전자의 완주와 시간을 견줘요: node tools/drivers.ts 300 12 (첫 길, 길 수. 다른 버전과 견주려면 ROOT=그 버전의 폴더, 운전 보조는 ASSIST=off|normal|high)
 const root = process.env.ROOT ? `file:///${process.env.ROOT}` : new URL('..', import.meta.url).href.slice(0, -1); const { Course, Drive } = await import(root + '/src/sim/drive.ts'); const { findNext, isTooFast } = await import(root + '/src/sim/notes.ts');
 const [from, count] = process.argv.slice(2).map(Number); const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)); const out: any = {};
 const add = (name: string, d: any) => { const o = (out[name] ??= { n: 0, done: 0, time: 0 }); o.n++; if (d.outcome?.kind === 'finish') { o.done++; o.time += d.time; } };

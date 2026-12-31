@@ -1,3 +1,4 @@
+// 친구 방을 혼자 채워 볼 때 쓰는 흉내 운전자. 다른 도구에서 joinBot을 불러요. 방 서버(npm run party)와 게임을 먼저 켜요.
 import { toMark } from '../src/net/follow.ts';
 import { BEAT, toRow, VERSION, type FromGame, type FromServer } from '../src/net/protocol.ts';
 import { Course, Drive, SPRINT } from '../src/sim/drive.ts';

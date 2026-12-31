@@ -1,4 +1,4 @@
-// 난간에 비비며 달리면 어떻게 되는지 재요: node tools/rail.ts (다른 판과 견주려면 ROOT=그 판의 폴더)
+// 난간에 비비며 달리면 어떻게 되는지 재요: node tools/rail.ts (다른 버전과 견주려면 ROOT=그 버전의 폴더)
 // 차를 난간에 붙여 놓고 난간 쪽으로 꺾은 채 밟아요. 그리고 브레이크를 모르고 난간에 기대어 도는 얌체가 얼마나 빠른지 봐요.
 const root = process.env.ROOT ? `file:///${process.env.ROOT}` : new URL('..', import.meta.url).href.slice(0, -1);
 const { Course, Drive, steerAlong } = await import(root + '/src/sim/drive.ts'); const { placeAt } = await import(root + '/test/place.ts'); const { botInput } = await import(root + '/test/bot.ts');
