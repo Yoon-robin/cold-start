@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batch, batches, frame, type Parts } from './fixtures.ts';
 import { banks } from './banks.ts';
-import { font, castWall, catchFence, lining, mirrorGlass, patina, sheeting, weathering, zinc } from './roadPaint.ts';
+import { font, castWall, catchFence, lampWear, lining, mirrorGlass, patina, sheeting, weathering, zinc } from './roadPaint.ts';
 import { interior, nameplate, portal } from './tunnel.ts';
 import { verge } from './verge.ts';
 import { rails } from './rail.ts';
@@ -44,7 +44,7 @@ export function findLamps(road: Road, s: number, count: number, extra: Lamp[]): 
   }
   for (let n = Math.ceil((s - 30) / TUNNEL_LAMP_GAP); n * TUNNEL_LAMP_GAP < s + 30; n++) {
     const p = road.at(n * TUNNEL_LAMP_GAP);
-    if (p.tunnel > 0.9) spots.push({ d: Math.abs(p.s - s - 4), at: place(p, 0, 4.9), color: SODIUM });
+    if (p.tunnel > 0.9) spots.push({ d: Math.abs(p.s - s - 4), at: place(p, 0, 4.1), color: SODIUM.clone().multiplyScalar((lampWear(n, 0) + lampWear(n, 1)) / 2) });
   }
   return spots.sort((a, b) => a.d - b.d).slice(0, count);
 }

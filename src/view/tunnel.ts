@@ -1,7 +1,7 @@
 import { hash, noise1 } from '../sim/random.ts';
 import { TUNNEL_LAMP_GAP, TUNNEL_WALL, type Road, type Sample } from '../sim/road.ts';
 import { frame, frost, iron, mound, rubber, sides, steel, type Frame, type Parts } from './fixtures.ts';
-import { font } from './roadPaint.ts';
+import { font, lampWear } from './roadPaint.ts';
 import { paint } from './textures.ts';
 
 const wall = TUNNEL_WALL;
@@ -61,8 +61,8 @@ function fixture(parts: Parts, p: Sample) {
     m.box(fit, iron, 0, 0, 0, 0.395, 0.187, 1.47);
     m.box(fit, steel, 0, -0.096, 0, 0.373, 0.057, 1.39);
     m.box(fit, rubber, 0, -0.124, 0, 0.347, 0.023, 1.315);
-    const lamp = hash(p.s, side, 4);
-    const tint = lamp < 0.14 ? 0xc99461 : lamp < 0.55 ? 0xffd193 : 0xffe7b7;
+    const lamp = lampWear(p.s / TUNNEL_LAMP_GAP, side < 0 ? 0 : 1);
+    const tint = lamp < 0.3 ? 0x120b06 : lamp < 0.6 ? 0x6a3a1c : hash(p.s, side, 4) < 0.5 ? 0xffd193 : 0xffe7b7;
     for (const z of sides) {
       parts.lamp.box(fit, tint, 0, -0.15, z * 0.31, 0.271, 0.047, 0.592);
       m.box(fit, rubber, 0, -0.163, z * 0.563, 0.308, 0.041, 0.026);

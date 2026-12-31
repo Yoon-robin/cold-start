@@ -94,6 +94,16 @@ export function castWall() {
   });
 }
 
+/**
+ * 터널등은 저마다 낡은 정도가 달라요. 스물셋에 둘은 꺼졌고 셋은 침침해요. n은 몇 번째 등인지, side는 왼쪽이 0, 오른쪽이 1이에요.
+ * 벽과 길에 비친 빛도 같은 등을 따라야 해서 셰이더에 같은 식이 하나 더 있어요.
+ */
+export const lampWear = (n: number, side: number) => { const k = (n * 7 + side * 4) % 23; return k < 2 ? 0.15 : k < 5 ? 0.45 : 0.7 + 0.025 * k; };
+export const LAMP_WEAR = /* glsl */ `
+  float lampWear(float n, float side) { float k = mod(n * 7. + side * 4., 23.); return k < 1.5 ? .15 : k < 4.5 ? .45 : .7 + .025 * k; }
+  // u는 등 사이를 1로 센 자리, side는 0(왼쪽)에서 1(오른쪽)
+  float lampPool(float u, float side) { float n = floor(u + .5); return mix(1., mix(lampWear(n, 0.), lampWear(n, 1.), side), 1. - smoothstep(.2, .5, abs(u - n))); }`;
+
 export function lining() {
   const map = tile(768, 1024, g => {
     concrete(g, 768, 1024);
@@ -149,7 +159,7 @@ export function lining() {
   });
   const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, emissiveMap: light, emissive: 0xffffff, emissiveIntensity: 1.9, roughness: 0.95, side: THREE.DoubleSide });
   // 등불이 되튄 빛에도 벽의 때가 보여야 해요. 그대로 더하면 천장이 매끈한 금속 관처럼 빛나요.
-  material.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb;')
+  material.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>' + LAMP_WEAR).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * lampPool(vMapUv.x, smoothstep(.4, .6, vMapUv.y));')
     // 벽 아래의 타일은 때가 덜 낀 데가 등불에 번들거려요.
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nfloat up = min(vMapUv.y, 1. - vMapUv.y) * 1024.; roughnessFactor = mix(roughnessFactor, .72 - .5 * sampledDiffuseColor.g, step(20., up) * step(up, 146.));'); };
   return material;

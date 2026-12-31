@@ -11,11 +11,11 @@ const profile = [
 
 const cap = [[-1, -0.45, 0.52], [-0.87, 0.53, 0.98], [0.05, 1, 1], [0.88, 0.62, 0.96], [1, -0.88, 0.52]];
 
-/** 난간이 지나는 자리. 첫머리는 바깥으로 벌어져요. */
-const latAt = (p: Sample, side: Side, from: number) => side * railAt(p.s, from).lat;
+/** 난간이 지나는 자리. 첫머리는 바깥으로 벌어져요. 제설차가 밀어 붙인 눈에 해마다 조금씩 휘고 기둥이 처져서, 부딪히는 자리(sim)와 몇 cm 달라요. */
+const latAt = (p: Sample, side: Side, from: number) => side * (railAt(p.s, from).lat + 0.035 * noise1(p.s * 0.21, 61));
 
 function height(p: Sample, side: Side) {
-  return 0.704 - side * RAIL_LAT * p.bank + 0.016 * noise1(p.s * 0.4, 53);
+  return 0.704 - side * RAIL_LAT * p.bank + 0.016 * noise1(p.s * 0.4, 53) + 0.034 * noise1(p.s * 0.13, 29);
 }
 
 function reflector(parts: Parts, f: Frame, side: Side, radius: number, soft = false) {

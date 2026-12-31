@@ -96,7 +96,9 @@ function lacquer(car: THREE.Group, light: THREE.Color) {
       float cold = smoothstep(.36, .74, abs(spot.x) + (soft(spot * 5.) - .5) * .34 + (soft(spot * 19.) - .5) * .12) * (1. - .45 * (1. - smoothstep(-2.1, -1.75, spot.y)));
       float grain = soft(spot * 260.) * .6 + soft(spot * 610.) * .4, crust = soft(spot * vec2(14., 6.) + 5.) * .5 + soft(spot * 47.) * .25 + grain * .25;
       float frost = smoothstep(.42, .8, crust * .62 + cold * .52);
-      vec3 drop = beads(spot * 95., .5) + beads(spot * 41. + 7., .25 * (1. - cold));
+      // 물방울은 바람이 몰아 놓은 데에 모이고, 서로 붙어서 둥글지 않아요.
+      float gather = smoothstep(.32, .7, soft(spot * vec2(13., 5.) + 40.)); vec2 bent = spot + (vec2(soft(spot * 70.), soft(spot * 70. + 31.)) - .5) * .011;
+      vec3 drop = beads(bent * 95., .12 + .6 * gather) + beads(bent * 41. + 7., (.05 + .3 * gather) * (1. - cold));
       drop *= 1. - frost;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.46, .5, .54) * (.55 + .8 * grain), frost * .85);
       float gloss = (1. - frost) * (1. - .6 * min(drop.z, 1.));`)
@@ -206,7 +208,8 @@ const shade = /* glsl */ `
     } else {
       float power = max(lamp.r, max(lamp.g, lamp.b));
       lamp *= mix(vec3(1.),lamp / max(.01,power),.5);
-      lamp *= (1. - smoothstep(190.,540.,r2)) * 1.87 / (8. + r2);
+      // 까만 비닐은 가로등 바로 밑에서도 전조등이 비춘 눈길의 몇십 분의 일만 밝아요. 더 밝으면 갈색 플라스틱처럼 보여요.
+      lamp *= (1. - smoothstep(190.,540.,r2)) * .62 / (8. + r2);
       lit += shine(p, n, ray, dye, lamp, l, gloss);
       // 눈과 대시보드에 맞고 튀는 빛은 창 아래에서 올라와 지붕 안쪽까지 훑어요.
       float sweep = p.z + .42 - .78 * l.z - l.x * p.x;

@@ -95,6 +95,12 @@ function scales() {
     // 덮개 안팎에서 한 번 더 비쳐 눈금 아래에 옅은 그림자가 하나 더 생겨요.
     g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.13;
     g.drawImage(g.canvas, -WIDTH / 2 + 1.5, -HEIGHT / 2 + 2.3, WIDTH, HEIGHT);
+    // 낡은 덮개와 먼지에 빛이 번져 눈금마다 옅은 테가 있어요. 작게 줄였다 늘리면 흐린 그림이 돼요.
+    const haze = document.createElement('canvas'), h = haze.getContext('2d')!;
+    haze.width = 98; haze.height = 37;
+    h.imageSmoothingQuality = 'high'; h.drawImage(g.canvas, 0, 0, 98, 37);
+    g.globalAlpha = 0.34; g.imageSmoothingQuality = 'high';
+    g.drawImage(haze, -WIDTH / 2, -HEIGHT / 2, WIDTH, HEIGHT);
   });
 }
 
