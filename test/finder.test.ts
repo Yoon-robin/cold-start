@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { Course } from '../src/sim/drive.ts';
+import { Tape } from '../src/sim/tape.ts';
 import { Finder } from '../src/ui/finder.ts';
+import { MOMENTS, momentAt } from '../src/view/exposure.ts';
 import { FAR, Orbit } from '../src/view/orbit.ts';
 import { canSee } from '../src/view/shots.ts';
 import { placeAt } from './place.ts';
@@ -47,18 +49,18 @@ test('처음에는 비탈에 가리지 않는 쪽에서 차가 다 담기게 본
   assert.ok(seen > all * 0.9, `${all}곳 가운데 ${seen}곳에서만 보여요`);
 });
 
-/** 손잡이 셋과 끄는 자리가 있는 화면 */
+/** 손잡이 넷과 끄는 자리가 있는 화면 */
 function open() {
   const heard = new Map<string, (e: object) => void>();
   const aim = { addEventListener: (type: string, listener: (e: object) => void) => { heard.set(type, listener); }, setPointerCapture() {} };
-  const dials = ['far', 'lens', 'open'].map((name) => { const output = { value: '' }; return { name, output, max: '', valueAsNumber: 0, ariaValueText: '', oninput: () => {}, style: { setProperty() {} }, parentElement: { querySelector: () => output } }; });
-  const finder = new Finder({ querySelectorAll: () => dials, querySelector: () => aim } as unknown as HTMLElement);
+  const [time, ...dials] = ['at', 'far', 'lens', 'open'].map((name) => { const output = { value: '' }; return { name, output, max: '', valueAsNumber: 0, ariaValueText: '', oninput: () => {}, style: { setProperty() {} }, parentElement: { hidden: false, querySelector: () => output } }; });
+  const finder = new Finder({ querySelectorAll: () => [time, ...dials], querySelector: () => aim } as unknown as HTMLElement);
   const drive = placeAt(course, 600, 0, 15, 'sprint'), orbit = new Orbit(drive);
   finder.hold(orbit);
   /** 카메라가 선 쪽(rad, 시계 방향)과 높이(m) */
   const stand = () => { const { at } = orbit.place(drive, body(drive), 1); return { way: Math.atan2(at.x - drive.car.x, -(at.z - drive.car.z)), up: at.y - body(drive) }; };
   const touch = (type: string, pointerId: number, clientX: number, clientY: number) => heard.get(type)!({ pointerId, clientX, clientY });
-  return { finder, orbit, stand, touch, heard, dials };
+  return { finder, orbit, stand, touch, heard, time, dials };
 }
 const turned = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
@@ -96,4 +98,27 @@ test('손잡이는 사진기의 눈금을 고르고 지금 값을 읽어 준다'
   finder.hold(null);
   lens.valueAsNumber = 0; lens.oninput();
   assert.equal(orbit.lens, 85, '닫은 뒤에는 움직이지 않아요');
+});
+
+test('지난 장면을 찍을 때는 한순간을 고를 수 있고, 달리다 멈췄을 때는 그 손잡이가 없다', () => {
+  const { finder, orbit, time } = open();
+  assert.equal(time.parentElement.hidden, true);
+  const tape = new Tape(), drive = placeAt(course, 600, 0, 15, 'sprint');
+  for (let i = 0; i < 240; i++) { drive.car.z -= 15 / 60; tape.record(drive, 1 / 60); }
+  const reel = { tape, at: 1.5 };
+  finder.hold(orbit, reel);
+  assert.deepEqual([time.parentElement.hidden, time.valueAsNumber, time.ariaValueText], [false, 1.5, `${(tape.length - 1.5).toFixed(1)}초 전`]);
+  time.valueAsNumber = Number(time.max); time.oninput();
+  assert.ok(Math.abs(reel.at - tape.length) < 0.06 && time.output.value === '끝', `${reel.at} ${time.output.value}`);
+  finder.hold(null);
+  time.valueAsNumber = 0; time.oninput();
+  assert.ok(reel.at > 3, '닫은 뒤에는 움직이지 않아요');
+});
+
+test('사진 한 장은 셔터가 열린 동안을 고르게 나눠 담고, 겹치는 도중에도 한쪽으로 쏠리지 않는다', () => {
+  const parts = Array.from({ length: MOMENTS }, (_, part) => momentAt(part));
+  const sorted = [...parts].sort((a, b) => a - b);
+  for (const [i, at] of sorted.entries()) assert.ok(Math.abs(at - ((i + 0.5) / MOMENTS - 0.5)) < 1e-9, `${i}번째 ${at}`);
+  let sum = 0;
+  for (const [i, at] of parts.entries()) { sum += at; if (i >= 5) assert.ok(Math.abs(sum / (i + 1)) < 0.12, `${i + 1}장까지의 가운데 ${(sum / (i + 1)).toFixed(3)}`); }
 });

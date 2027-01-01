@@ -258,6 +258,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 .panel .row { margin-top: 1.125rem; }
 #party .row button { white-space: nowrap; }
 #result .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: .5rem; align-items: stretch; }
+#result .row:has(> :nth-child(5 of :not([hidden]))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #result .row:not(:has(> :nth-child(4 of :not([hidden])))) { grid-template-columns: 1fr 1fr; }
 #result .row:not(:has(> :nth-child(3 of :not([hidden])))) { grid-template-columns: 1fr; }
 #result .go { grid-column: 1 / -1; }
@@ -377,6 +378,8 @@ dialog.looking :is(header, #pauseRow, .tabs), .looking .pages section > :not(:ha
 .dials > * { pointer-events: auto; }
 .dials label { display: flex; align-items: center; gap: .75rem; font-weight: 700; } .dials output { min-width: 3.5rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dials .row { margin: 0; flex-wrap: nowrap; }
+/* 고를 것이 넷이면 눈금을 줄여 한 줄에 둬요. */
+@media (min-height: 35.01em) and (orientation: landscape) { .dials:not(:has(> label[hidden])) { column-gap: clamp(1rem, 1.6vw, 3rem); input[type=range] { width: calc(clamp(6rem, 7.5vw, 13rem) + 2rem); } } }
 @media (orientation: portrait) { .dials label { width: 100%; } .dials input[type=range] { flex: 1; } .dials .row, .dials .go { flex: 1; } }
 /* 눕힌 휴대폰에서는 이름과 값을 막대 위에 올려 한 줄에 다 세워요. */
 @media (max-height: 35em) and (orientation: landscape) {
@@ -521,6 +524,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   #menu { padding-bottom: max(.375rem, env(safe-area-inset-bottom)); }
 }
 @media (max-width: 47.5em) and (orientation: portrait) {
+  #result .row:has(> :nth-child(5 of :not([hidden]))) { grid-template-columns: 1fr 1fr; }
   /* 결과가 길어도 다시 보는 차가 위에 남고, 단추는 넘겨 보는 동안에도 아래에 있어요. */
   #result { max-height: 88dvh; padding-top: min(var(--fade), 2.75rem); }
   #result .row { position: sticky; bottom: calc(-1 * var(--foot)); margin: .5rem 0 calc(-1 * var(--foot)); padding: .5rem 0 var(--foot); background: #0a101a; }

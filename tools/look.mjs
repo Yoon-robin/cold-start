@@ -8,7 +8,7 @@
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
 //   node tools/look.mjs press               단추를 누른 뒤 가장 오래 걸린 한 장(느린 휴대폰 흉내). 화면이 그만큼 멈춰요
 //   node tools/look.mjs late [길 번호] [출발 자리] [끝 자리]   달리는 동안 뒤늦게 만들어지는 셰이더와 그때 걸린 시간. 0개여야 처음 보는 순간에 안 멈칫해요
-//   node tools/look.mjs count              출발을 세는 동안 다시 시작하거나, 창을 떠나거나, 메뉴로 나가도 꼬이지 않는지
+//   node tools/look.mjs count              출발을 세는 동안 다시 시작하거나, 창을 떠나거나, 메뉴로 나가도 꼬이지 않는지. 사진을 찍다가 그래픽 장치가 끊겨도 돌아오는지
 //   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { INSETS, SIZE, sleep, visit } from './browser.mjs';
@@ -270,6 +270,12 @@ const jobs = {
       const isShown = await run(`document.querySelector('.way[data-mode=sprint]').click(); go(1); ${IS_OPEN}`);
       await run(`dispatchEvent(new Event('blur')); document.getElementById('quit').click(); go(.5)`);
       check('중계 화면에서 메뉴로 나가면 자막이 걷혀요', isShown && !await run(IS_OPEN), isShown ? '' : '중계 화면이 안 떴어요');
+      // 다 겹친 사진은 다시 안 그려서, 그래픽 장치가 끊겼다 돌아오면 까맣게 남을 수 있어요.
+      const [lit, back] = JSON.parse(await run(`(async () => { const stage = document.getElementById('stage'), { gl } = rally.world, plug = gl.getExtension('WEBGL_lose_context'), heard = (name) => new Promise((done) => stage.addEventListener(name, () => setTimeout(done), { once: true }));
+        const light = () => { go(1); const g = new OffscreenCanvas(32, 18).getContext('2d'); g.drawImage(stage, 0, 0, 32, 18); return g.getImageData(0, 0, 32, 18).data.reduce((sum, v, i) => i % 4 < 3 ? sum + v : sum, 0) / (32 * 18 * 3); };
+        rally.start('free'); go(2); dispatchEvent(new Event('blur')); document.getElementById('openFinder').click(); const lit = light();
+        const lost = heard('webglcontextlost'); plug.loseContext(); await lost; const restored = heard('webglcontextrestored'); plug.restoreContext(); await restored; return JSON.stringify([lit, light()]); })()`));
+      check('사진을 찍다가 그래픽 장치가 끊겨도 돌아와요', lit > 5 && Math.abs(back - lit) < lit * .1, `밝기 ${lit.toFixed(1)} → ${back.toFixed(1)}`);
     });
     if (wrong.length) process.exitCode = 1;
   },

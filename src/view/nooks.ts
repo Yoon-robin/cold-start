@@ -9,22 +9,23 @@ const REACH = 2.6, TAPS = 12;
 const FAR = 95;
 
 const VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
-/** 깊이를 눈에서 본 자리(m)로 되돌려요. */
+/** 깊이를 눈에서 본 자리(m)로 되돌려요. 깊이 그림의 칸 한가운데를 읽어요. 칸 사이를 읽으면 줄마다 다른 칸이 잡혀서, 평평한 길에 어두운 가로줄이 그어져요. */
 const PLACE = /* glsl */ `
   uniform highp sampler2D tDepth; uniform vec4 uLens; uniform highp vec2 uDeep; varying vec2 vUv;
   highp float gap(vec2 at) { return uDeep.y / (texture2D(tDepth, at).r * 2. - 1. + uDeep.x); }
-  highp vec3 place(vec2 at) { highp float far = gap(at); return vec3(((at * 2. - 1.) * uLens.xy + uLens.zw) * far, -far); }`;
+  highp vec3 place(highp vec2 at) { highp vec2 size = vec2(textureSize(tDepth, 0)); at = (floor(at * size) + .5) / size; highp float far = gap(at); return vec3(((at * 2. - 1.) * uLens.xy + uLens.zw) * far, -far); }`;
 
 /** 점마다 둘레에서 하늘을 가리는 몫. x는 남는 빛 0..1, y는 거리예요. */
 const MEASURE = /* glsl */ `
   ${PLACE}
   void main() {
-    highp vec3 here = place(vUv);
+    // 절반 크기로 재서 점의 가운데가 네 칸이 만나는 모서리예요. 살짝 옮겨 한 칸을 골라요.
+    highp vec2 dot1 = 1. / vec2(textureSize(tDepth, 0)), mid = vUv + dot1 * .25;
+    highp vec3 here = place(mid);
     if (-here.z > ${FAR.toFixed(1)}) { gl_FragColor = vec4(1., -here.z, 0., 1.); return; }
-    vec2 dot1 = 1. / vec2(textureSize(tDepth, 0));
     // 모서리를 넘지 않게, 양옆 가운데 가까운 쪽으로 면의 기울기를 재요.
-    highp vec3 right = place(vUv + vec2(dot1.x, 0.)) - here, left = here - place(vUv - vec2(dot1.x, 0.));
-    highp vec3 top = place(vUv + vec2(0., dot1.y)) - here, low = here - place(vUv - vec2(0., dot1.y));
+    highp vec3 right = place(mid + vec2(dot1.x, 0.)) - here, left = here - place(mid - vec2(dot1.x, 0.));
+    highp vec3 top = place(mid + vec2(0., dot1.y)) - here, low = here - place(mid - vec2(0., dot1.y));
     vec3 up = normalize(cross(abs(right.z) < abs(left.z) ? right : left, abs(top.z) < abs(low.z) ? top : low));
     // 네 점씩 네 줄이 저마다 다른 쪽을 재고, 흐릴 때 한데 모여요.
     vec2 cell = mod(floor(gl_FragCoord.xy), 4.);
@@ -32,7 +33,7 @@ const MEASURE = /* glsl */ `
     vec2 wide = min(${REACH.toFixed(2)} / -here.z, .5) * .5 / uLens.xy;
     for (float k = 0.; k < ${TAPS.toFixed(1)}; k++) {
       float far = (k + .6) / ${TAPS.toFixed(1)};
-      vec3 off = place(vUv + wide * far * far * vec2(cos(turn + k * 2.4), sin(turn + k * 2.4))) - here;
+      vec3 off = place(mid + wide * far * far * vec2(cos(turn + k * 2.4), sin(turn + k * 2.4))) - here;
       float span = length(off);
       shut += clamp(dot(off, up) / max(span, 1e-4) - .04 - .001 * -here.z, 0., 1.) * clamp(1. - span * span / ${(REACH * REACH).toFixed(3)}, 0., 1.);
     }

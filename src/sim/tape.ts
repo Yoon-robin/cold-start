@@ -6,6 +6,9 @@ const LONG = 7, GAP = 1 / 90;
 /** 이만큼(초) 서 있으면 다시 움직일 때까지 적지 않아요. 눈에 박혀 서 있던 동안만 되풀이하면 어떻게 박혔는지 볼 수 없어요. "무한 주행"은 서 있는 동안에도 눈보라가 다가오니 다 적어요. */
 const REST = 1;
 
+/** 되풀이해 보는 테이프와, 처음부터 센 지금 보는 때(초) */
+export interface Reel { readonly tape: Tape; at: number }
+
 interface Still { at: number; drive: Drive; impacts: Impact[] }
 
 /** 달린 모습의 마지막 몇 초. 판이 끝나면 화면이 이걸 읽어 다시 보여 줘요. */

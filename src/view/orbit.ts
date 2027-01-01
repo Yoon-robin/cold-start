@@ -30,6 +30,9 @@ export class Orbit {
     this.turn = FIRST.find((turn) => { this.turn = turn; return canSee(drive, this.place(drive, drive.height(drive.car.x, drive.car.z), 1).at); }) ?? FIRST[0];
   }
 
+  /** 카메라를 만진 적이 있는지 견줄 때 써요. 같으면 같은 사진이에요. */
+  get look(): string { return [this.turn, this.rise, this.far, this.lens, this.open].join(); }
+
   /** 카메라를 시계 방향으로 turn, 위로 rise만큼(rad) 옮겨요. */
   swing(turn: number, rise: number): void {
     this.turn = (this.turn + turn) % (2 * Math.PI);

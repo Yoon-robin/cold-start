@@ -96,7 +96,7 @@ robin이 말한 취향이 다른 모든 판단보다 앞서요.
 |---|---|---|
 | 그래픽·화면 | `OLD=http://localhost:5184 node tools/check.mjs 속도` | 번갈아 잰 한 장 시간의 가운데 값이 지난 버전보다 10% 넘게 늘지 않음 |
 | 화면 크기, 후처리 | `look.mjs pace pc`, `pace phone` | PC "높음" 200 fps, 휴대폰 흉내 55 fps 이상 |
-| 글이나 배치 | `look.mjs walk 이름 1.5`(글씨 1.5배) | 화면 밖·겹침 없음 |
+| 글이나 배치 | `look.mjs walk 이름 1.5`(글씨 1.5배), 터치 단추는 `node tools/touch.mjs` | 화면 밖·겹침 없음 |
 | 소리, 장면이 바뀌는 순서 | `node tools/reel.mjs 이름` | "소리 끝까지 이어짐". 소리가 달라졌으면 robin에게 영상을 보내 들려줘요 |
 | 빌드 설정 | `node tools/shaders.mjs dist 옛폴더` | 셰이더가 옛 빌드와 같음 |
 | 조작감·길·눈 | `tools/drivers.ts`, `tools/newcomer.ts` | 서툰 운전자 95% 이상 완주, 브레이크를 안 밟는 쪽이 앞서지 않음, 처음 온 사람이 1분 버티는 수가 줄지 않음 |

@@ -7,13 +7,14 @@ import { deerInSight } from '../sim/deer.ts';
 import type { Note } from '../sim/road.ts';
 import type { Fans } from '../sim/stage.ts';
 import { stopInSight } from '../sim/stops.ts';
-import type { Tape } from '../sim/tape.ts';
+import type { Reel, Tape } from '../sim/tape.ts';
 import { Burst } from './burst.ts';
 import type { Neighbour } from '../audio/other.ts';
 import type { Ear } from '../audio/sound.ts';
 import { Cabin, EYE, HOOD_EYE, REACH } from './cabin.ts';
 import { Chase } from './chase.ts';
 import { BARE_REACH, TUNNEL_REACH, shadedReach, air } from './haze.ts';
+import { MOMENTS, momentAt } from './exposure.ts';
 import { Orbit } from './orbit.ts';
 import { Own } from './own.ts';
 import { Post } from './post.ts';
@@ -42,6 +43,7 @@ import { MoonShade, takeCasters } from './shadows.ts';
 import { canSee, fitLens, planShots, type Room, type Shot } from './shots.ts';
 import { Sky } from './sky.ts';
 import { Stand, type Pose } from './stand.ts';
+import { setTravel } from './snow.ts';
 import { LAMPS, Snowfall, TRAIL } from './snowfall.ts';
 import { Stormfront } from './stormfront.ts';
 import { Terrain } from './terrain.ts';
@@ -80,6 +82,8 @@ const SNOW_WHITE = 0.8;
 const FLARE_FAR = 0.3;
 /** 다시 보기를 되감는 가장 짧은 간격(초) */
 const SHORTEST = 6;
+/** 바퀴가 차 올린 눈가루가 떠 있는 시간(초) */
+const ALOFT = 0.9;
 /** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
 /** 해 뜰 쪽의 공기가 머금는 살구빛(sky.ts의 지평선 띠와 같은 빛깔) */
 const DAWN_AIR = [0.2, 0.094, 0.018];
@@ -190,11 +194,13 @@ export class World {
   private buried = 0;
   private readonly sharpness = new Sharpness();
   /** 길가에서 다시 보여 주는 중인 테이프와 지금 자리(초). 달리는 동안에는 null */
-  private replay: { readonly tape: Tape; readonly shots: readonly Shot[]; at: number; shot: number; isAgain: boolean } | null = null;
+  private replay: Reel & { readonly shots: readonly Shot[]; shown: number; shot: number; isAgain: boolean } | null = null;
   /** 찍고 있는 기념사진 */
   private portrait: Portrait | null = null;
   /** 멈춰 세우고 사진을 찍는 중이면 그 카메라 */
   private orbit: Orbit | null = null;
+  /** 겹치고 있는 사진의 구도와 때. 달라지면 처음부터 다시 겹쳐요. */
+  private exposed = '';
   /** 메뉴에서 밖에 서 있거나, 차에 타는 중. 자리에 앉으면 null */
   private stand: Stand | null = null;
   /** 등불이 차에 닿는 정도 0..1 */
@@ -446,10 +452,13 @@ export class World {
 
   /** 테이프를 길가에서 본 모습으로 되풀이해 보여 줘요. 새 주행을 show하면 끝나요. */
   play(tape: Tape): void {
-    this.replay = { tape, shots: planShots(tape), at: 0, shot: 0, isAgain: false };
+    this.replay = { tape, shots: planShots(tape), at: 0, shown: 0, shot: 0, isAgain: false };
     this.isOutside = true;
     this.rewind();
   }
+
+  /** 되풀이해 보여 주는 테이프. 사진을 찍는 동안에는 때(at)를 바꿔 다른 순간을 세워요. */
+  get reel(): Reel | null { return this.replay; }
 
   /** 정상석 옆에 세운 차를 찍어요. seats는 함께 설 차들의 자리(0..7)를 닿은 차례로, me는 그 가운데 내 차가 몇 번째인지예요. 보던 화면은 그대로 돌아와요. 휴게소가 없는 길이면 null이에요. */
   takePhoto(width: number, height: number, seats: readonly number[] = [], me = 0): HTMLCanvasElement | null {
@@ -488,7 +497,8 @@ export class World {
     this.renderer.setSize(width, height, false);
     this.post.resize(width, height, 1);
     this.camera.aspect = width / height;
-    for (let i = 0; i < count; i++) { this.post.isCut = true; this.fade = 1; this.render(dt); }
+    this.exposed = '';
+    for (let i = 0; i < count; i++) { this.post.isCut ||= !this.orbit || i === 0; this.fade = 1; this.render(dt); }
     const photo = Object.assign(document.createElement('canvas'), { width, height });
     photo.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0);
     return photo;
@@ -499,13 +509,16 @@ export class World {
     this.finish();
     this.camera.clearViewOffset();
     this.orbit = new Orbit(this.drive);
-    this.isOutside = this.post.isCut = true;
+    this.isOutside = this.post.isCut = this.post.exposure.enabled = true;
     return this.orbit;
   }
 
   closeOrbit(): void {
     this.orbit = null;
-    this.isOutside = this.stand ? this.stand.isOutside : this.isChase;
+    this.camera.clearViewOffset();
+    this.post.exposure.enabled = false;
+    this.post.exposure.dispose();
+    this.isOutside = this.replay !== null || (this.stand ? this.stand.isOutside : this.isChase);
     this.chase.settle();
     this.post.isCut = true;
   }
@@ -513,7 +526,7 @@ export class World {
   /** 지금 보이는 그대로를 긴 쪽이 long(화소)인 그림으로 찍어요. */
   snap(long: number): HTMLCanvasElement {
     const { clientWidth: width, clientHeight: height } = this.renderer.domElement, size = long / Math.max(width, height);
-    const photo = this.capture(Math.round(width * size), Math.round(height * size), 1, 0.0005);
+    const photo = this.capture(Math.round(width * size), Math.round(height * size), MOMENTS + 1, 0);
     this.resize();
     return photo;
   }
@@ -546,7 +559,7 @@ export class World {
 
   private rewind(): void {
     const replay = this.replay!;
-    replay.at = replay.shot = 0;
+    replay.at = replay.shown = replay.shot = 0;
     this.drive = replay.tape.at(0);
     this.rival.rewind();
     this.settle();
@@ -557,9 +570,31 @@ export class World {
     const replay = this.replay!, from = replay.at;
     replay.at += dt;
     if (replay.at > Math.max(replay.tape.length, SHORTEST)) { this.fade = 0; replay.isAgain = true; return this.rewind(); }
+    replay.shown = replay.at;
     this.drive = replay.tape.at(replay.at);
     if (replay.at > replay.shots[replay.shot].until && replay.shot + 1 < replay.shots.length) { replay.shot++; this.post.isCut = true; }
     for (const impact of replay.tape.impactsIn(from, replay.at)) { this.strike(impact); if (!replay.isAgain) this.onReplayHit?.(impact); }
+  }
+
+  /** 테이프를 고른 때에 세워요. 그때 떠 있던 눈가루가 보이게, 조금 앞에서부터 그리지 않고 흘려보내요. */
+  private seek(): void {
+    const replay = this.replay!, { tape, shots, at } = replay;
+    if (at === replay.shown) return;
+    let now = Math.max(0, at - ALOFT);
+    this.drive = tape.at(now);
+    this.rival.rewind();
+    this.settle();
+    if (tape.impactsIn(-1, now).some(({ isFatal }) => isFatal)) this.wrecked = ALOFT;
+    while (now < at) {
+      const dt = Math.min(1 / 30, at - now);
+      this.drive = tape.at(now + dt);
+      for (const impact of tape.impactsIn(now, now + dt)) this.strike(impact);
+      this.stir(dt, this.drive.speed, smoothstep(-2, 10, this.tunnelDepth()));
+      for (const burst of [this.burst, this.spray]) burst.update(dt, null, 'roadside');
+      now = dt < 1 / 30 ? at : now + dt;
+    }
+    replay.shown = at;
+    replay.shot = Math.max(0, shots.findIndex(({ until }) => until >= at));
   }
 
   set hasWipers(isOn: boolean) { this.cabin.hasWipers = isOn; }
@@ -611,6 +646,7 @@ export class World {
     this.renderer.setSize(width, height, false);
     this.post.resize(width, height, ratio);
     this.camera.aspect = width / height;
+    this.exposed = '';
   }
 
   render(dt: number): void {
@@ -622,7 +658,16 @@ export class World {
     // 해상도를 바꾸면 캔버스가 지워지니 그리기 전에 해요.
     // 멈춘 화면은 아주 짧은 시간으로 다시 그려서, 빠른 것으로 잘못 세지 않게 빼요.
     if (dt > 0.001 && this.sharpness.watch(dt)) this.resize();
-    if (this.replay) this.wind(dt);
+    const { orbit, replay } = this, { exposure } = this.post;
+    if (orbit) {
+      if (replay) this.seek();
+      const look = `${orbit.look},${replay?.at}`;
+      // 다 겹친 사진은 그대로 둬요. 그리지 않으면 화면에 남아 있어요.
+      if (look === this.exposed && exposure.count === MOMENTS) return;
+      exposure.count = look === this.exposed ? exposure.count + 1 : 0;
+      this.exposed = look;
+      dt = 0;
+    } else if (replay) this.wind(dt);
     const { drive } = this;
     const { car, road, spot } = drive;
     this.now += dt;
@@ -635,17 +680,7 @@ export class World {
     this.terrain.update(car.x, car.z, 1);
     this.roadside.update(spot.s, 1);
     this.trees.update(car.x, car.z);
-    this.ruts.roll(car, road, spot.index);
-    this.plow(dt, speed);
-    this.grind(dt, speed);
-    this.wake(dt, speed, tunnel);
-    this.fling(dt, tunnel);
-    if (this.drive.gust > 0 && tunnel < 1) {
-      const p = road.at(spot.s), rate = this.drive.gust ** 2 * (1 - tunnel) * this.preset.burst * 0.6;
-      const sx = Math.sin(p.psi), sz = -Math.cos(p.psi), y = drive.height(car.x, car.z);
-      this.burst.gust(car.x, y, car.z, sx, sz, (road.at(spot.s + 12).y - p.y) / 12, speed, rate * dt);
-    }
-    this.moveBody(dt, speed);
+    this.stir(dt, speed, tunnel);
     if (this.orbit) this.pose(this.orbit.place(drive, this.body.position.y, this.camera.aspect)); else if (this.portrait) this.pose(this.portrait); else if (this.replay) this.film(); else if (this.isChase) this.trail(dt, speed); else this.moveCamera(dt, speed);
     if (this.stand && !this.orbit) this.moveStand(this.stand, dt);
     this.rival.update(dt, drive, this.burst, this.preset.burst / 1200);
@@ -668,16 +703,16 @@ export class World {
     air[3] = Math.min(1, smoothstep(0.3, 1, weather.flakes) + Math.max(0, storm - 0.12));
     this.fog.density = lerp(Math.max(weather.haze, this.preset.mist) + storm * 0.0105, 0.0045, tunnel) + engulfed * 0.012 + this.buried ** 2 * 0.1;
     this.sky.update(this.now, storm, weather);
-    const seen = Math.max(0, 1 - storm * 1.25) * (1 - tunnel), dim = this.replay ? FLARE_FAR : 1;
+    const seen = Math.max(0, 1 - storm * 1.25) * (1 - tunnel), isFilmed = this.replay !== null && !this.orbit, dim = isFilmed ? FLARE_FAR : 1;
     this.shore.update(road, spot.s, seen * dim);
     this.turbines.update(this.now, road, spot.s, weather, 1 - seen, dim);
     this.hemi.intensity = lerp(weather.hemi.power, 0.02, tunnel) + (this.isChase ? BOUNCE * (1 - this.lit) : 0);
     this.nooks?.update((this.hemi.color.r * 0.2126 + this.hemi.color.g * 0.7152 + this.hemi.color.b * 0.0722) * this.hemi.intensity * SNOW_WHITE / Math.PI, this.fog.density);
     this.moon.intensity = weather.moon.power * (1 - tunnel) * (1 - storm * 0.6);
     const spots = findLamps(road, spot.s, LAMPS, [
-      ...this.summit.update(this.now, spot.s, this.replay ? FLARE_FAR : 1),
-      ...this.stops.update(this.now, drive.course, spot.s, this.shake, this.replay ? FLARE_FAR : 1),
-      ...this.flares.burn(dt, this.now, drive.mode === 'sprint' ? spot.s : Infinity, this.burst, this.shake, this.replay ? FLARE_FAR : 1),
+      ...this.summit.update(this.now, spot.s, dim),
+      ...this.stops.update(this.now, drive.course, spot.s, this.shake, dim),
+      ...this.flares.burn(dt, this.now, drive.mode === 'sprint' ? spot.s : Infinity, this.burst, this.shake, dim),
       ...this.wreck.update(this.now, this.camera.getWorldPosition(new THREE.Vector3()), spot.s, this.shake),
     ]);
     this.lamps.forEach((lamp, i) => {
@@ -693,10 +728,12 @@ export class World {
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     // 따라잡히면 앞질러 지나가며 앞을 덮어요.
     this.front.update(dt, road, spot.s - drive.lead + this.buried * 46, drive.mode === 'endless' ? smoothstep(175, 120, drive.lead) : 0, this.lamps, this.fog.density);
-    const velocity = this.replay ? null : new THREE.Vector3(car.vx * s + car.vy * c, 0, -car.vx * c + car.vy * s);
-    this.post.pan = this.orbit && velocity && { velocity: velocity.clone(), open: this.orbit.open };
-    // 사진에서는 눈의 줄도 셔터가 열린 만큼만 길어요.
-    if (this.orbit) velocity?.multiplyScalar(this.orbit.open / TRAIL);
+    const velocity = isFilmed ? null : new THREE.Vector3(car.vx * s + car.vy * c, 0, -car.vx * c + car.vy * s);
+    // 사진을 겹치는 동안에는 셔터가 열린 시간을 나눠서 조금씩만 번져요. 눈의 줄도 그만큼만 길어요.
+    const open = orbit && orbit.open / (exposure.count ? MOMENTS : 1), track = velocity?.clone();
+    this.post.pan = open && track ? { velocity: track, open } : null;
+    if (open) velocity?.multiplyScalar(open / TRAIL);
+    setTravel(velocity ? velocity.length() * TRAIL : 0);
     const carInverse = this.body.matrixWorld.clone().invert();
     this.roadside.setCar(carInverse);
     const beam = this.beam(dt);
@@ -745,6 +782,7 @@ export class World {
     }
 
     this.moonShade.aim(this.body.position, new THREE.Vector3(s, 0, -c).multiplyScalar(this.isOutside && !this.isChase ? 0 : 1), weather.shade * (1 - tunnel) * (1 - storm));
+    if (orbit && track) this.expose(track.multiplyScalar(orbit.open));
     this.scene.updateMatrixWorld();
     this.renderer.shadowMap.needsUpdate = true;
     if (this.post.isCut || this.frame % this.preset.mirrorEvery === 0) {
@@ -752,6 +790,30 @@ export class World {
       else if (this.view === 'cabin') this.renderRear();
     }
     this.post.render(dt, this.fade * (this.orbit ? 1 : this.stand?.light ?? 1), [...this.isOutside ? [this.own.group] : [], ...(!this.isOutside || this.isChase || this.orbit) && this.rival.group.visible ? [this.rival.group] : [], ...!this.isOutside || this.isChase ? this.friends.sharp : []], this.findUp(), !this.isOutside && this.view === 'hood' ? this.body.matrixWorld : null, this.fog.color);
+  }
+
+  /** 셔터가 열린 동안 차와 카메라가 함께 간 길(path) 가운데, 지금 겹칠 순간의 자리로 옮겨요. 카메라는 점 하나 안에서도 조금씩 어긋나게 둬서 가는 선이 매끈해요. */
+  private expose(path: THREE.Vector3): void {
+    const { camera, renderer, post: { exposure: { count } } } = this, { width, height } = renderer.domElement;
+    if (!count) return camera.clearViewOffset();
+    for (const { position } of [this.body, this.rival.group, camera]) position.addScaledVector(path, momentAt(count - 1));
+    camera.setViewOffset(width, height, (count * 0.618) % 1 - 0.5, (count * 0.382 + count / MOMENTS) % 1 - 0.5, width, height);
+  }
+
+  /** 차가 dt만큼 지나가며 길과 눈에 남기는 것: 자국, 눈가루, 차체의 출렁임 */
+  private stir(dt: number, speed: number, tunnel: number): void {
+    const { drive } = this, { car, road, spot, gust } = drive;
+    this.ruts.roll(car, road, spot.index);
+    this.plow(dt, speed);
+    this.grind(dt, speed);
+    this.wake(dt, speed, tunnel);
+    this.fling(dt, tunnel);
+    if (gust > 0 && tunnel < 1) {
+      const p = road.at(spot.s), rate = gust ** 2 * (1 - tunnel) * this.preset.burst * 0.6;
+      const sx = Math.sin(p.psi), sz = -Math.cos(p.psi), y = drive.height(car.x, car.z);
+      this.burst.gust(car.x, y, car.z, sx, sz, (road.at(spot.s + 12).y - p.y) / 12, speed, rate * dt);
+    }
+    this.moveBody(dt, speed);
   }
 
   /** 앞에 보이는 길이 바라보는 쪽. 빙판, 젖은 터널 바닥, 녹은 바퀴 자국이 여기에 맞춰 앞을 비춰요. 비출 것이 없으면 null */

@@ -1,4 +1,6 @@
 import type { Controls } from '../sim/car.ts';
+import type { Reel } from '../sim/tape.ts';
+import { clamp } from '../sim/random.ts';
 import type { Orbit } from '../view/orbit.ts';
 
 /** 손잡이마다 고를 수 있는 값과 적는 법. 렌즈와 셔터는 사진기에 새겨진 눈금이에요. */
@@ -15,13 +17,23 @@ const DRAG = 0.005, KEY = { turn: 1.1, rise: 0.6 }, STICK = { turn: 1.3, rise: 1
 /** 가장 가까운 눈금 */
 const nearest = (steps: readonly number[], value: number) => steps.reduce((best, step, i) => Math.abs(Math.log(step / value)) < Math.abs(Math.log(steps[best] / value)) ? i : best, 0);
 
+/** 손잡이가 채운 만큼(0..1)과 지금 값을 보여 줘요. */
+function show(input: HTMLInputElement, share: number, value: string): void {
+  input.style.setProperty('--at', String(clamp(share, 0, 1)));
+  input.ariaValueText = input.parentElement!.querySelector('output')!.value = value;
+}
+
 /** 사진 찍는 화면. 끌거나 키로 카메라를 돌리고, 손잡이로 거리와 렌즈와 셔터를 골라요. */
 export class Finder {
   private orbit: Orbit | null = null;
-  private readonly dials: readonly { dial: Dial; input: HTMLInputElement; output: HTMLOutputElement }[];
+  private reel: Reel | null = null;
+  private readonly time: HTMLInputElement;
+  private readonly dials: readonly { dial: Dial; input: HTMLInputElement }[];
 
   constructor(box: HTMLElement) {
-    this.dials = [...box.querySelectorAll<HTMLInputElement>('input[type=range]')].map((input) => ({ dial: input.name as Dial, input, output: input.parentElement!.querySelector('output')! }));
+    const inputs = [...box.querySelectorAll<HTMLInputElement>('input[type=range]')], time = this.time = inputs.find(({ name }) => name === 'at')!;
+    time.oninput = () => { if (this.reel) { this.reel.at = time.valueAsNumber; this.paint(); } };
+    this.dials = inputs.filter((input) => input !== time).map((input) => ({ dial: input.name as Dial, input }));
     for (const { dial, input } of this.dials) {
       input.max = String(DIALS[dial].steps.length - 1);
       input.oninput = () => { if (this.orbit) { this.orbit[dial] = DIALS[dial].steps[input.valueAsNumber]; this.paint(); } };
@@ -29,8 +41,14 @@ export class Finder {
     this.follow(box.querySelector('.aim')!);
   }
 
-  /** 이 카메라를 잡아요. null이면 놓아요. */
-  hold(orbit: Orbit | null): void { this.orbit = orbit; this.paint(); }
+  /** 이 카메라를 잡아요. null이면 놓아요. film이 있으면 그 가운데 한순간을 고를 수 있어요. */
+  hold(orbit: Orbit | null, reel: Reel | null = null): void {
+    this.orbit = orbit;
+    this.reel = reel;
+    this.time.parentElement!.hidden = !reel;
+    if (reel) this.time.max = reel.tape.length.toFixed(1);
+    this.paint();
+  }
 
   /** 누르고 있는 키와 스틱만큼 카메라를 옮겨요. 패드는 오른쪽 스틱(glance)으로 돌리고 방아쇠로 다가가요. */
   update(dt: number, controls: Controls, glance: { readonly x: number; readonly y: number }, isPad: boolean): void {
@@ -60,11 +78,15 @@ export class Finder {
 
   private paint(): void {
     if (!this.orbit) return;
-    for (const { dial, input, output } of this.dials) {
+    if (this.reel) {
+      const { time, reel: { at, tape } } = this, left = Math.max(0, tape.length - at);
+      time.valueAsNumber = at;
+      show(time, at / tape.length, left < 0.05 ? '끝' : `${left.toFixed(1)}초 전`);
+    }
+    for (const { dial, input } of this.dials) {
       const { steps, name } = DIALS[dial], value = this.orbit[dial];
       input.valueAsNumber = nearest(steps, value);
-      input.style.setProperty('--at', String(input.valueAsNumber / (steps.length - 1)));
-      input.ariaValueText = output.value = name(value);
+      show(input, input.valueAsNumber / (steps.length - 1), name(value));
     }
   }
 }

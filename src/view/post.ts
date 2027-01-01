@@ -5,6 +5,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { lerp } from '../sim/random.ts';
 import { HULL, RushPass } from './rush.ts';
+import { ExposurePass } from './exposure.ts';
 
 /**
  * 셔터가 열려 있는 시간(초). move는 나아가서, turn은 고개가 돌아서 생기는 번짐이에요.
@@ -122,6 +123,8 @@ export class Post {
   private readonly bloom: UnrealBloomPass;
   private readonly mirror = new ShaderPass(Mirror);
   private readonly rush: RushPass;
+  /** 사진을 찍는 동안 여러 순간을 겹쳐요. */
+  readonly exposure = new ExposurePass();
   private readonly camera: THREE.PerspectiveCamera;
   /** 지난 프레임의 시점 */
   private readonly before = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), stood: new Map<THREE.Object3D, THREE.Matrix4>() };
@@ -141,6 +144,7 @@ export class Post {
     this.composer.addPass(new RenderPass(scene, camera));
     this.composer.addPass(this.mirror);
     this.composer.addPass(this.rush);
+    this.composer.addPass(this.exposure);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.75, 1.1);
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(Grade);

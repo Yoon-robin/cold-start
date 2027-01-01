@@ -22,13 +22,16 @@ let rockTexture: THREE.Texture | undefined;
 const stone = { map: { value: new THREE.DataTexture(new Uint8Array(4).fill(128), 1, 1) as THREE.Texture }, has: { value: 0 } };
 stone.map.value.needsUpdate = true;
 export function layStone(map: THREE.Texture): void { stone.map.value = map; stone.has.value = 1; }
+/** 셔터가 열린 동안 카메라가 나아간 거리(m) */
+const travel = { value: 0 };
+export function setTravel(distance: number): void { travel.value = distance; }
 let crustTexture: THREE.Texture | undefined;
 export const crustMap = () => crustTexture ??= bakeSnow(512);
 let clumps: { value: THREE.Texture } | undefined;
 
 // 눈 한 톨의 결정은 저마다 다른 쪽을 봐요. 빛과 눈이 맞는 결정만 반짝여요.
 const COMMON = /* glsl */ `
-  varying vec3 vGround; uniform sampler2D uClumps;
+  varying vec3 vGround; uniform sampler2D uClumps; uniform float uTravel;
   vec3 hash3(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
   float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(hash3(i).x, hash3(i + vec2(1., 0.)).x, f.x), mix(hash3(i + vec2(0., 1.)).x, hash3(i + vec2(1.)).x, f.x), f.y); }
   float crystal(vec2 g, vec3 eye, float k, float limit, float fade) {
@@ -38,7 +41,8 @@ const COMMON = /* glsl */ `
     return h.y*h.y*h.y*2.4*step(limit,h.z)*(1.-smoothstep(size*.4,size,length(fract(g)-.5)))*spark*fade;
   }
   float glint(vec2 at, vec3 eye, float far) {
-    return crystal(at*120.,eye,0.,.975,(1. - smoothstep(1.5, 9.,far))) + crystal(at*46.,eye,71.,.991,(1. - smoothstep(1.5, 26.,far)));
+    // 결정 하나는 눈과 .015 rad쯤 어긋나면 꺼져요. 그보다 멀리 나아가는 동안 셔터가 열려 있으면 그만큼 어두워져요. 안 그러면 달릴 때 하얀 줄이 길을 덮어요.
+    return (crystal(at*120.,eye,0.,.975,(1. - smoothstep(1.5, 9.,far))) + crystal(at*46.,eye,71.,.991,(1. - smoothstep(1.5, 26.,far)))) / (1. + uTravel / (far * .015));
   }`;
 const GLINT = /* glsl */ `
   // 코앞의 눈둑에 전조등이 쏟아지면 화면이 하얗게 타서 결이 사라져요. 넘치는 빛만 눌러요.
@@ -87,6 +91,7 @@ function addSnow(material: THREE.MeshStandardMaterial, change: (shader: THREE.We
     shader.uniforms.uCrust = { value: crustMap() };
     shader.uniforms.uStone = stone.map;
     shader.uniforms.uHasStone = stone.has;
+    shader.uniforms.uTravel = travel;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGround;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.)).xyz;');

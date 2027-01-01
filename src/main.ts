@@ -609,9 +609,13 @@ function closePause(): void {
   if (screen === 'paused') { show('driving'); resumedAt = performance.now(); }
 }
 
-/** 멈춘 순간을 차 둘레에서 돌아보며 찍어요. */
+/** 사진을 찍으려고 떠나온 화면 */
+let shotFrom: Screen = 'paused';
+
+/** 멈춘 순간이나, 결과 창 뒤에서 되풀이하던 장면을 차 둘레에서 돌아보며 찍어요. */
 function openFinder(): void {
-  finder.hold(world.openOrbit());
+  shotFrom = screen;
+  finder.hold(world.openOrbit(), world.reel);
   show('finder');
   get('shoot').focus();
 }
@@ -620,8 +624,8 @@ function closeFinder(): void {
   finder.hold(null);
   world.closeOrbit();
   isStale = true;
-  openPause();
-  get('openFinder').focus();
+  if (shotFrom === 'result') { show('result'); world.room = findRoom(); } else openPause();
+  get(shotFrom === 'result' ? 'openFilm' : 'openFinder').focus();
 }
 
 function openTab(tab: HTMLElement): void {
@@ -1108,7 +1112,7 @@ function bind(): void {
   get('share').onclick = () => void copyLink();
   get('send').onclick = () => void sendRecord();
   get('photo').onclick = get('partyPhoto').onclick = openPhoto;
-  get('openFinder').onclick = openFinder;
+  get('openFinder').onclick = get('openFilm').onclick = openFinder;
   get('closeFinder').onclick = closeFinder;
   get('shoot').onclick = () => void showPhoto(world.snap(settings.quality === 'high' ? 2560 : 1600), '사진', '멈춰 세운 내 차');
   get('keepPhoto').onclick = () => void keepPhoto();
@@ -1203,12 +1207,12 @@ function bind(): void {
     interrupt();
     get('pauseTitle').textContent = '게임패드 연결이 끊겼어요';
   });
-  // 그래픽 장치가 끊기면(잠자기, 드라이버 재시작) 검은 화면이 돼요. 되살아나면 three.js가 다시 채우니 한 번 더 그려요.
+  // 그래픽 장치가 끊기면(잠자기, 드라이버 재시작) 검은 화면이 돼요. 되살아나면 three.js가 다시 채우니, 겹치던 사진까지 처음부터 다시 그려요.
   get('stage').addEventListener('webglcontextlost', () => {
     interrupt();
     toast('화면이 잠깐 멈췄어요. 검은 화면이 계속되면 새로고침해 주세요');
   });
-  get('stage').addEventListener('webglcontextrestored', () => { isStale = true; });
+  get('stage').addEventListener('webglcontextrestored', () => { isResized = true; });
   addEventListener('pagehide', keepDistance);
   // 녹화하던 영상은 저장하기 전까지 이 창에만 있어요.
   addEventListener('beforeunload', (e) => { if (recorder.isOn) e.preventDefault(); });
