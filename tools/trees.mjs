@@ -1,4 +1,4 @@
-// 받은 나무 모델 둘을 게임이 쓸 그림 한 장(public/trees.webp)과 정점 묶음(public/trees.bin), 차례표(src/view/trees.json)로 구워요. 굽는 쪽은 trees.page.js예요.
+// 받은 모델의 잔가지와 껍질 사진으로 전나무 넷과 소나무 넷을 지어 그림 한 장(public/trees.webp)과 정점 묶음(public/trees.bin), 차례표(src/view/trees.json)로 구워요. 굽는 쪽은 trees.page.js예요.
 //   node tools/trees.mjs          개발 서버(5183)를 켜 두고 써요. 원본은 reference/trees/(git 밖)의 forest.glb와 spruce.glb예요. 받는 곳은 README "빌려 쓴 것"에 있어요.
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';

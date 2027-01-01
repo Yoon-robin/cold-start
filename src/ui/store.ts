@@ -2,6 +2,7 @@ import { MODEL, type Assist } from '../sim/car.ts';
 import type { DamageMode } from '../sim/damage.ts';
 import { SPLIT, SPRINT, type Mode } from '../sim/drive.ts';
 import { TRACE_STEP } from '../sim/trace.ts';
+import { parseKeys, type Keys } from './keys.ts';
 
 export interface Settings {
   quality: 'low' | 'high'; view: 'cabin' | 'hood' | 'chase';
@@ -19,6 +20,7 @@ export interface Settings {
   /** 부딪히면 망가지는 정도 */
   damage: DamageMode;
   hasShake: boolean; hasLens: boolean;
+  keys: Keys;
 }
 /** trace는 sprint 기록을 세울 때 달린 자취. 없으면 비어 있어요. reach는 "정상까지"를 아직 완주하지 못한 길에서 가장 멀리 간 거리(m), slide는 이 길에서 잡은 가장 긴 드리프트(m) */
 export interface Best { sprint: number[] | null; endless: number; reach: number; slide: number; trace: number[] }
@@ -67,13 +69,13 @@ function save(key: string, value: Record<string, unknown>): void {
 }
 
 /** 이 창이 마지막으로 읽거나 저장한 설정 */
-let seen: Partial<Settings> = {};
+let seen = {} as Settings;
 
 export function loadSettings(): Settings {
   const s = load(SETTINGS);
   const number = (key: string, from: number, to: number, other: number) => { const v = s[key]; return typeof v === 'number' && v >= from && v <= to ? v : other; };
   const bool = (key: string, other: boolean) => (typeof s[key] === 'boolean' ? (s[key] as boolean) : other);
-  return seen = {
+  seen = {
     quality: s.quality === 'low' || s.quality === 'high' ? s.quality : isTouch() ? 'low' : 'high',
     volume: number('volume', 0, 1, 0.8), engine: number('engine', 0, 1, 1), road: number('road', 0, 1, 1), music: number('music', 0, 1, 0.7),
     light: number('light', 0.8, 1.8, 1), sight: number('sight', 46, 76, 58),
@@ -86,7 +88,10 @@ export function loadSettings(): Settings {
     damage: s.damage === 'off' || s.damage === 'full' ? s.damage : 'looks',
     hasShake: bool('hasShake', !matchMedia('(prefers-reduced-motion: reduce)').matches),
     view: s.view === 'hood' || s.view === 'chase' ? s.view : 'cabin',
+    keys: parseKeys(s.keys),
   };
+  // 받은 쪽이 그 자리에서 고쳐 써도 무엇이 바뀌었는지 알게, 베낀 것을 줘요.
+  return { ...seen };
 }
 
 /** 이 창에서 바꾼 것만 저장소의 것에 얹어요. 다른 탭에서 바꾼 설정을 덮지 않아요. */

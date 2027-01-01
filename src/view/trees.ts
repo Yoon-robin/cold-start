@@ -7,6 +7,8 @@ import { cast } from './shadows.ts';
 import list from './trees.json' with { type: 'json' };
 
 type Point = THREE.Vector3;
+/** 소나무의 거리 단계 자리에 적는 표시. 소나무 가지는 굵고 짧아서 눈을 이어도 덜 처져요. */
+export const PINE = 5;
 const LEVELS = ['near', 'mid', 'far'] as const;
 type Level = typeof LEVELS[number];
 const up = new THREE.Vector3(0, 1, 0);
@@ -184,7 +186,7 @@ const BEND = /* glsl */ `
   // 소나무처럼 멀리 뻗은 가지는 덜 늘여요. 그대로 늘이면 쟁반처럼 넓어져요.
   vec2 own = fract(instanceMatrix[3].xz * vec2(.1373, .1719)) * 6.283;
   float around = atan(position.x, position.z), crown = smoothstep(1., 3.5, position.y) * min(1., 1.5 / max(.1, length(position.xz)));
-  transformed.xz *= 1. + crown * (.16 * sin(position.y * .83 + own.x * 3.) + .27 * sin(around + own.y + position.y * .31) + .24 * sin(position.y * 2.3 + own.y * 5. + 1.9 * sin(around * 2. + own.x)));
+  transformed.xz *= 1. + crown * (.1 * sin(position.y * .83 + own.x * 3.) + .17 * sin(around + own.y + position.y * .31) + .12 * sin(position.y * 2.3 + own.y * 5. + 1.9 * sin(around * 2. + own.x)));
   // 나무마다 원뿔에 가깝기도 기둥에 가깝기도 하고, 그늘에서 자란 것은 아래 가지가 말라 떨어졌어요.
   // 높이 자란 것은 가지가 듬성듬성 빠지고 꼭대기가 뭉툭해져요. 작은 나무를 그대로 키우면 칼처럼 뾰족해 보여요.
   float shaded = fract(own.x * 1.31 + own.y * 2.17), slim = .1 + .7 * sin(own.x * 5. + own.y * 3.), old = smoothstep(.95, 1.6, length(instanceMatrix[1].xyz));
@@ -192,7 +194,7 @@ const BEND = /* glsl */ `
   if (leaf > .75) transformed.xz *= (1. + .5 * slim * (position.y / 12. - .42)) * mix(1., .3, step(.9, position.y) * (1. - smoothstep(0., 1.4, position.y - 5. * shaded * shaded)));
   // 눈을 많이 인 나무는 가지가 아래로 처지고, 털어 낸 나무는 위로 들려요. 가지 층의 사이도 나무마다 달라요. 줄기(뿌리에서 가까운 데)는 그대로예요.
   float stem = max(0., length(position.xz) - .25);
-  transformed.y += smoothstep(.6, 3., position.y) * (stem * mix(-.62, .3, fract(own.x * 2.7 + own.y * 1.3)) * (leaf > .25 && color.b > 7.5 ? 1. : 0.) + .34 * sin(position.y * .62 + own.y * 3.) + .2 * sin(position.y * 1.5 + own.x * 5.));
+  transformed.y += smoothstep(.6, 3., position.y) * (stem * mix(-.34, .16, fract(own.x * 2.7 + own.y * 1.3)) * (leaf > .25 && color.b > 7.5 ? (color.b > 12.5 ? .3 : 1.) : 0.) + .34 * sin(position.y * .62 + own.y * 3.) + .2 * sin(position.y * 1.5 + own.x * 5.));
   // 열둘에 하나는 눈 무게에 꼭대기가 부러졌어요. 부러진 데는 비스듬하고, 그 아래 가지는 그대로 벌어져 있어요. 길게 좁히면 굴뚝처럼 보여요. 위는 줄기 안으로 접어 넣어요. 먼 나무는 점이 드물어서 접으면 한 단이 통째로 오므라드니, 접지 않고 그 위를 안 그려요.
   float snap = fract(own.x * 3.7 + own.y * 5.1) < .08 && color.b > 7.5 ? 6.5 + 3. * fract(own.y * 4.3) + .7 * sin(around + own.x) + .25 * sin(around * 3. + own.y * 2.) : 99.;
   if (!isFar) transformed.xz *= 1. - .4 * smoothstep(snap - .9, snap, position.y);
@@ -200,6 +202,11 @@ const BEND = /* glsl */ `
   // 꼭대기까지 곧게 좁아지면 깎은 연필 같아요. 윗가지 몇 층은 나무마다 다르게 벌어져요. 키 큰 나무는 위에서 이미 넓혀서(old) 여기서 또 넓히면 굴뚝이 돼요.
   if (leaf > .25 && color.b > 7.5) transformed.xz *= 1. + (1. - old) * smoothstep(6.5, 10., position.y) * max(0., .16 + .3 * sin(position.y * 2.9 + own.x * 4. + .8 * sin(around + own.y * 2.)));
   transformed.xz += (.0032 * position.y * position.y + .03 * pow(max(0., position.y - 9.), 2.) * sin(own.y * 7.)) * vec2(sin(own.x), cos(own.y));`;
+
+/** 눈은 가지의 윗면에만 쌓여요. 아래에서 올려다본 면은 눈을 걷고 그늘지게 해요. 곧게 선 면은 그대로예요. SHEET는 카메라를 보는 쪽, WHITE는 눈의 몫이에요. 먼 나무를 굽는 쪽(tools/trees.page.js)도 같이 써요. */
+export const BELOW = /* glsl */ `
+  float upward = smoothstep(-.5, -.1, dot(SHEET, viewMatrix[1].xyz));
+  diffuseColor.rgb *= mix(mix(.85, .42, WHITE), 1., upward);`;
 
 /** 그림자에 그리는 나무. 밑동에 깐 눈 접시는 빼요. */
 function shadeMaterial(map: THREE.Texture) {
@@ -283,8 +290,10 @@ function forestMaterial(time: { value: number }, map: THREE.Texture) {
         // 줄인 그림에서는 눈과 잎이 섞여 둘 다 잿빛이 돼요. 섞인 몫만큼 눈으로 치는 문턱을 낮춰야 먼 나무도 눈을 이고 서요.
         float mixed = clamp(shrunk * .3, 0., 1.);
         float white = smoothstep(mix(.07, .05, mixed), mix(.48, .20, mixed), diffuseColor.b);
-        diffuseColor.rgb *= vColor.r * mix(vec3(1.0), vec3(load, load, 1.0), 0.22);
+        // 가지에 구운 그늘은 속으로 갈수록 짙은데, 틈의 그늘(nooks.ts)이 한 번 더 어둡게 해요. 사진 나무는 그만큼 덜어요.
+        diffuseColor.rgb *= (vColor.b < 0. ? pow(max(vColor.r, .001), .6) : vColor.r) * mix(vec3(1.0), vec3(load, load, 1.0), 0.22);
         diffuseColor.rgb *= 1.0 + (load - 1.0 + mixed * 1.1) * white - mixed * .35 * (1. - white);
+        if (vColor.b < 0. && vColor.g > .75) {${BELOW.replace('SHEET', 'sheet').replace('WHITE', 'white')}}
         float fade = clamp(vColor.a, 0., 1.) * mix(1., edge, step(0.75, vColor.g));
         fade *= mix(1., smoothstep(2., 3.2, length(vViewPosition)), step(0.25, vColor.g));
       `)
@@ -335,8 +344,33 @@ const isLeafless = ({ species, x, z }: Tree, choice: number) => species === 'fir
 /** 소나무는 양지바른 데 모여 자라요. 그 밖에는 전나무 사이에 드문드문 섞여 있어요. */
 const isRedPine = ({ species, x, z }: Tree, variant: number) => species === 'fir' && noise2(x / 58, z / 58, 131) > [0.02, 0.16, 0.3, 0.52][variant];
 
+/** 선 자리로 정해지는 것: 모양과 크기, 기울기, 눈의 양. shape의 dead는 잎이 진 것이고, variant(0..3)는 모양 가운데 몇 번째인지예요. */
+interface Stance { tree: Tree; shape: 'shrub' | 'dead' | 'fir' | 'pine'; variant: number; matrix: THREE.Matrix4; load: number }
+
+const at = new THREE.Vector3(), size = new THREE.Vector3(), rotation = new THREE.Quaternion(), euler = new THREE.Euler();
+
+function buildStance(tree: Tree): Stance {
+  const { lean, scale, species } = tree;
+  const choice = hash(tree.x * 10, tree.z * 10, 71), plump = hash(tree.z * 9, tree.x * 9, 23), growth = hash(tree.x * 5, tree.z * 5, 39);
+  const variant = Math.floor(choice * 4), isDead = choice < .035 || isLeafless(tree, hash(tree.z * 3, tree.x * 3, 63));
+  // 밑동은 충돌 자리에 두고, 같은 터의 어린나무들이 하늘을 함께 열어 줘요.
+  // 소나무도 충돌 쪽에서는 fir예요. 굽은 줄기를 전나무처럼 늘이면 가지가 기괴하게 꺾여 보여서 본래 크기로 둬요.
+  const isPine = isRedPine(tree, variant), isFir = species === 'fir' && !isPine;
+  const stand = isFir ? noise2(tree.x / 14, tree.z / 14, 81) : 0;
+  const height = isFir ? Math.min((1.35 + .3 * plump) / scale, Math.max(.35 / scale, 0.62 + growth * growth * 1.02 + stand * .67)) : isPine ? 0.62 + growth * 0.68 : 0.84 + choice * 0.29;
+  // 키만 크고 좁으면 먼 언덕에서 굴뚝처럼 보여요. 키가 늘면 너비도 따라 넓어져요.
+  const width = isFir && isDead ? .68 : isFir ? Math.max(height * .72, 0.7 + plump * 0.61 + stand * 0.19) : isPine ? 0.68 + plump * 0.58 : 1;
+  const isTall = species === 'fir', tilt = lean * (isTall && Math.abs(lean) > .031 ? 2.26 : 1);
+  return {
+    tree, load: 0.66 + hash(tree.x * 7, tree.z * 7, 17) * 0.72,
+    shape: species === 'shrub' ? 'shrub' : isPine ? 'pine' : isFir && !isDead ? 'fir' : 'dead', variant: isPine ? Math.floor(hash(tree.z * 7, tree.x * 7, 57) * 4) : variant,
+    matrix: new THREE.Matrix4().compose(at.set(tree.x, tree.y, tree.z), rotation.setFromEuler(euler.set(tilt, tree.turn, isTall ? 0 : lean, isTall ? 'YXZ' : 'XYZ')), size.set(width, height, width).multiplyScalar(scale)),
+  };
+}
+
 /** 땅끝의 숲은 이만큼(m) 움직일 때마다 다시 세워요. 가까운 숲과 그만큼 겹쳐 서서 사이가 비지 않아요. */
 const RIM_STEP = 12;
+const LEVEL_GROUND = [0, 0] as const;
 
 export class Trees {
   readonly group = new THREE.Group();
@@ -349,7 +383,7 @@ export class Trees {
   private rimZ = Infinity;
   /** 거리 단계 셋에 넷씩. 가까운 것과 중간은 모양이 같고 그림자만 달라요. 받기 전에는 비어 있어요. */
   private firs: THREE.InstancedMesh[] = [];
-  /** 거리 단계 둘에 둘씩 */
+  /** 거리 단계 셋에 넷씩 */
   private pines: THREE.InstancedMesh[] = [];
   private readonly bare: THREE.InstancedMesh[];
   private readonly brush: THREE.InstancedMesh;
@@ -357,6 +391,8 @@ export class Trees {
   private forest!: Forest;
   private x = Infinity;
   private z = Infinity;
+  /** 칸마다 한 번만 셈해요. 2 m 갈 때마다 수천 그루를 다시 셈하면 휴대폰에서 3 ms씩 걸려요. */
+  private readonly stances = new WeakMap<readonly Tree[], readonly Stance[]>();
 
   constructor(radius: number, edge = radius) {
     this.radius = radius;
@@ -385,7 +421,7 @@ export class Trees {
   grow({ map, shapes }: Evergreens): void {
     const material = forestMaterial(this.time, map), shade = shadeMaterial(map), stand = (name: string, level: Level) => this.stand(shapes.get(name)!, material, shade, level);
     this.firs = LEVELS.flatMap((level) => ['A', 'B', 'C', 'D'].map((name) => stand((level === 'far' ? 'far' : 'fir') + name, level)));
-    this.pines = (['near', 'far'] as const).flatMap((level) => ['pine005', 'pine007'].map((name) => stand(name, level)));
+    this.pines = LEVELS.flatMap((level) => ['A', 'B', 'C', 'D'].map((name) => stand((level === 'far' ? 'farPine' : 'pine') + name, level)));
     if (this.edge > this.radius) this.rim = [...['A', 'B', 'C', 'D'].map((name) => this.stand(shapes.get(`far${name}`)!, material, shade, 'far', false)), this.stand(this.bare[4].geometry, this.bare[4].material as THREE.Material, shade, 'far', false)];
     this.x = this.rimX = Infinity;
   }
@@ -395,12 +431,10 @@ export class Trees {
     this.x = this.rimX = Infinity;
   }
 
-  private pick(tree: Tree, d: number, variant: number, isDead: boolean) {
-    if (tree.species === 'shrub') return this.brush;
-    if (tree.species === 'fir' && this.firs.length) {
-      if (isRedPine(tree, variant)) return this.pines[Math.floor(hash(tree.z * 7, tree.x * 7, 57) * 2) + (d < 26 ? 0 : 2)];
-      if (!isDead) return this.firs[variant + (d < 26 ? 0 : d < 70 ? 4 : 8)];
-    }
+  /** d(m) 떨어져 서는 모양. 상록수를 받기 전에는 모두 잎 진 나무예요. */
+  private pick({ shape, variant }: Stance, d: number): THREE.InstancedMesh {
+    if (shape === 'shrub') return this.brush;
+    if (shape !== 'dead' && this.firs.length) return (shape === 'pine' ? this.pines : this.firs)[variant + (d < 26 ? 0 : d < 70 ? 4 : 8)];
     return this.bare[d < 26 ? variant % 2 : d < 70 ? 2 + variant % 2 : 4];
   }
 
@@ -416,51 +450,37 @@ export class Trees {
     this.time.value = performance.now() * 0.001;
     if (this.rim.length && (x - this.rimX) ** 2 + (z - this.rimZ) ** 2 > RIM_STEP ** 2) {
       this.rimX = x; this.rimZ = z;
-      this.raise(this.rim, this.cellsNear(x, z, this.edge), x, z, this.radius - RIM_STEP, this.edge, ({ species }, _, variant, isDead) => species === 'shrub' ? null : this.rim[species === 'fir' && !isDead ? variant : 4]);
+      this.raise(this.rim, this.cellsNear(x, z, this.edge), x, z, this.radius - RIM_STEP, this.edge, ({ shape, variant }) => shape === 'shrub' ? null : this.rim[shape === 'dead' ? 4 : variant]);
     }
     // 칸 너비만큼 기다리면 가까운 나무도 한꺼번에 모양이 바뀌어요.
     if ((x - this.x) ** 2 + (z - this.z) ** 2 < 4) return;
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), reach = Math.ceil(this.edge / CELL);
     const hasMovedCell = cx !== Math.floor(this.x / CELL) || cz !== Math.floor(this.z / CELL);
     this.x = x; this.z = z;
-    this.raise([...this.firs, ...this.pines, ...this.bare, this.brush], this.cellsNear(x, z), x, z, 0, this.radius, (tree, d, variant, isDead) => this.pick(tree, d, variant, isDead));
+    this.raise([...this.firs, ...this.pines, ...this.bare, this.brush], this.cellsNear(x, z), x, z, 0, this.radius, (stance, d) => this.pick(stance, d));
     if (hasMovedCell) this.forest.clear((i, j) => Math.abs(i - cx) <= reach + 2 && Math.abs(j - cz) <= reach + 2);
   }
 
   /** (x, z)에서 from~to(m)에 선 나무를 pick이 고른 모양으로 meshes에 다시 세워요. */
-  private raise(meshes: readonly THREE.InstancedMesh[], cells: Iterable<readonly Tree[]>, x: number, z: number, from: number, to: number, pick: (tree: Tree, d: number, variant: number, isDead: boolean) => THREE.InstancedMesh | null): void {
-    const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion(), euler = new THREE.Euler();
-    const at = new THREE.Vector3(), size = new THREE.Vector3(), tint = new THREE.Color();
+  private raise(meshes: readonly THREE.InstancedMesh[], cells: Iterable<readonly Tree[]>, x: number, z: number, from: number, to: number, pick: (stance: Stance, d: number) => THREE.InstancedMesh | null): void {
     for (const mesh of meshes) mesh.count = 0;
     for (const trees of cells) {
-      for (const tree of trees) {
-        const d = Math.hypot(tree.x - x, tree.z - z);
+      let stances = this.stances.get(trees);
+      if (!stances) this.stances.set(trees, stances = trees.map(buildStance));
+      for (const stance of stances) {
+        const { tree } = stance, d = Math.sqrt((tree.x - x) ** 2 + (tree.z - z) ** 2);
         if (d < from || d > to) continue;
-        const choice = hash(tree.x * 10, tree.z * 10, 71);
-        const variant = Math.floor(choice * 4), isDead = choice < .035 || isLeafless(tree, hash(tree.z * 3, tree.x * 3, 63));
-        const mesh = pick(tree, d, variant, isDead);
+        const mesh = pick(stance, d);
         if (!mesh) continue;
-        const { lean, scale } = tree;
-        const plump = hash(tree.z * 9, tree.x * 9, 23);
-        // 밑동은 충돌 자리에 두고, 같은 터의 어린나무들이 하늘을 함께 열어 줘요.
-        // 소나무도 충돌 쪽에서는 fir예요. 굽은 줄기를 전나무처럼 늘이면 가지가 기괴하게 꺾여 보여서 본래 크기로 둬요.
-        const isPine = isRedPine(tree, variant), fir = tree.species === 'fir' && !isPine;
-        const stand = fir ? noise2(tree.x / 14, tree.z / 14, 81) : 0;
-        const growth = hash(tree.x * 5, tree.z * 5, 39);
-        const height = fir ? Math.min((1.35 + .3 * plump) / scale, Math.max(.35 / scale, 0.62 + growth * growth * 1.02 + stand * .67)) : isPine ? 0.62 + growth * 0.68 : 0.84 + choice * 0.29;
-        // 키만 크고 좁으면 먼 언덕에서 굴뚝처럼 보여요. 키가 늘면 너비도 따라 넓어져요.
-        const width = fir && isDead ? .68 : fir ? Math.max(height * .72, 0.7 + plump * 0.61 + stand * 0.19) : isPine ? 0.68 + plump * 0.58 : 1;
-        const isTall = fir || isPine, tilt = lean * (isTall && Math.abs(lean) > .031 ? 2.26 : 1);
-        matrix.compose(at.set(tree.x, tree.y, tree.z), rotation.setFromEuler(euler.set(tilt, tree.turn, isTall ? 0 : lean, isTall ? 'YXZ' : 'XYZ')),
-          size.set(width, height, width).multiplyScalar(scale));
-        mesh.setMatrixAt(mesh.count, matrix);
-        tint.setRGB(0.66 + hash(tree.x * 7, tree.z * 7, 17) * 0.72, 0, 0);
-        if (d < 50 || tree.species === 'shrub') [tint.g, tint.b] = this.forest.grade(tree);
-        mesh.setColorAt(mesh.count++, tint);
+        const hasGrade = d < 50 || stance.shape === 'shrub', [east, south] = hasGrade ? this.forest.grade(tree) : LEVEL_GROUND;
+        mesh.setMatrixAt(mesh.count, stance.matrix);
+        mesh.instanceColor!.setXYZ(mesh.count++, stance.load, east, south);
       }
     }
     for (const mesh of meshes) {
-      if (!mesh.count) continue;
+      // 한 그루도 없는 묶음도 그리러 가면 재질부터 바꿔 끼워요. 느린 휴대폰에서는 그것만 모여도 몇 ms예요.
+      mesh.visible = mesh.count > 0;
+      if (!mesh.visible) continue;
       for (const buffer of [mesh.instanceMatrix, mesh.instanceColor!]) {
         buffer.clearUpdateRanges();
         buffer.addUpdateRange(0, mesh.count * buffer.itemSize);

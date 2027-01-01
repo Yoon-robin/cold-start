@@ -25,6 +25,8 @@ test('숲의 거리 단계가 바뀌어도 밑동과 기울기가 같고 기울�
     const roots = new Map([...trees.cellsNear(x, z)].flat().filter(t => Math.hypot(t.x - x, t.z - z) <= 165).map(t => [key(t.x, t.z), t]));
     for (const mesh of trees.group.children) {
       assert.ok(mesh instanceof InstancedMesh);
+      // 한 그루도 없는 묶음은 그리러 가지 않아요.
+      assert.equal(mesh.visible, mesh.count > 0);
       for (let i = 0; i < mesh.count; i++) {
         const m = new Matrix4();
         mesh.getMatrixAt(i, m);
@@ -51,6 +53,10 @@ test('받은 나무는 모양마다 키가 12 m쯤이고 밑동이 땅속까지 
     const { min, max } = g.boundingBox!, { count } = g.attributes.position;
     assert.ok(max.y > 11.5 && max.y < 12.6 && min.y < -0.4, `${name} ${min.y}~${max.y}`);
     assert.ok(Math.max(max.x, max.z, -min.x, -min.z) < 4.5 && g.index!.array.every((i) => i < count), name);
+    // 먼 나무의 판은 줄마다 너비가 다르게 늘어요. 가운데에도 점이 있어야 줄기가 지그재그로 꺾이지 않아요.
+    const at = g.attributes.position, heights = new Set<number>(), middles = new Set<number>();
+    for (let i = 0; i < count; i++) { heights.add(at.getY(i)); if (Math.hypot(at.getX(i), at.getZ(i)) < 0.01) middles.add(at.getY(i)); }
+    if (name.startsWith('far')) assert.deepEqual(middles, heights, name);
   }
   assert.throws(() => readShapes(new ArrayBuffer(8)));
   const road = new Road(1234), trees = new Trees(165);

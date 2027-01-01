@@ -1,17 +1,10 @@
 import type { Controls } from '../sim/car.ts';
 import { clamp } from '../sim/random.ts';
+import { ACTIONS, ARROWS, KEYS, type Keys, type Pedal } from './keys.ts';
 import type { Shake } from './rumble.ts';
 
 export type Action = 'pause' | 'restart' | 'view' | 'mute' | 'confirm' | 'back' | 'previous' | 'next' | 'less' | 'more' | 'hud' | 'full' | 'record' | 'wiper' | 'lens' | 'play' | 'nextSong' | 'previousSong';
-type Pedal = 'left' | 'right' | 'gas' | 'brake' | 'hand';
 
-const KEYS: Record<string, Pedal> = {
-  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', Space: 'hand',
-};
-const ACTIONS: Record<string, Action> = { Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'view', KeyM: 'mute', Enter: 'confirm', ArrowUp: 'previous', ArrowDown: 'next',
-  KeyH: 'hud', KeyF: 'full', KeyV: 'record', KeyE: 'wiper', KeyB: 'lens', KeyK: 'play', BracketRight: 'nextSong', BracketLeft: 'previousSong',
-};
 const PAD_ACTIONS: [number, Action][] = [[9, 'pause'], [3, 'view'], [2, 'restart'], [0, 'confirm'], [1, 'back'], [12, 'previous'], [13, 'next'], [14, 'less'], [15, 'more']];
 /** 왼쪽 스틱도 메뉴에서는 십자 단추처럼 써요: 단추 번호와 겹치지 않는 번호, 축, 미는 쪽, 동작 */
 const STICK_ACTIONS: [number, 0 | 1, 1 | -1, Action][] = [[100, 1, -1, 'previous'], [101, 1, 1, 'next'], [102, 0, -1, 'less'], [103, 0, 1, 'more']];
@@ -66,6 +59,12 @@ export class Input {
   onAction: (action: Action) => boolean = () => false;
   /** 화면을 끌어 둘러보는 각(rad). 놓으면 앞을 봐요. */
   readonly glance = { x: 0, y: 0 };
+  private pedals: Readonly<Record<string, Pedal>> = {};
+  private actions: Readonly<Record<string, Action>> = {};
+  /** 다음에 누르는 키를 기다리는 쪽 */
+  private catcher: ((code: string | null) => void) | null = null;
+  /** 방금 받아 간 키. 뗄 때 초점이 있는 단추가 눌리지 않게 해요. */
+  private caught = '';
   private readonly held = new Set<string>();
   /** 메뉴를 옮기는 데 쓴 ↑↓. 누른 채 출발해도 페달이 되지 않게, 뗄 때까지 기억해요. */
   private readonly spent = new Set<string>();
@@ -80,6 +79,7 @@ export class Input {
   private release = () => {};
 
   constructor(touch: HTMLElement, stage: HTMLElement) {
+    this.keys = KEYS;
     if (matchMedia('(pointer: coarse)').matches) guideFor('touch');
     addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') guideFor('touch'); });
     stage.addEventListener('pointerdown', (e) => stage.setPointerCapture(e.pointerId));
@@ -91,13 +91,19 @@ export class Input {
     stage.addEventListener('lostpointercapture', () => { this.glance.x = this.glance.y = 0; });
     addEventListener('keydown', (e) => {
       guideFor('keyboard');
+      if (this.catcher) {
+        e.preventDefault();
+        if (e.repeat) return;
+        this.caught = e.code;
+        return this.catchKey(null, e.code === 'Escape' ? null : e.code);
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const isControl = e.target instanceof HTMLInputElement;
       // 설정 칸에서도 ↑↓는 칸을 옮겨요. 브라우저에 맡기면 화질 같은 값이 말없이 바뀌어요. 값은 ←→로 바꿔요.
       const isMove = e.code === 'ArrowUp' || e.code === 'ArrowDown';
       // 이름을 적는 동안에는 글자가 게임의 키로 먹히지 않게 해요.
       if (isControl && !isMove && (e.target as HTMLInputElement).type === 'text') return;
-      if (KEYS[e.code]) {
+      if (this.pedals[e.code]) {
         if (isControl && !isMove) return;
         // 메뉴에서는 Space가 고른 단추를 눌러요. 숨은 단추에 남은 초점은 달리는 동안 눌리지 않아야 해요.
         if (e.code === 'Space' && e.target instanceof HTMLElement && e.target.matches('button, a, summary') && e.target.getClientRects().length) return;
@@ -105,14 +111,19 @@ export class Input {
         if (!this.spent.has(e.code)) this.held.add(e.code);
         e.preventDefault();
       }
-      const action = ACTIONS[e.code];
+      const action = this.actions[e.code];
       if (!action || (isControl && !isMove && action !== 'pause' && action !== 'mute') || e.repeat || (action === 'confirm' && e.target instanceof HTMLButtonElement)) return;
       // Esc로 창을 열자마자 브라우저가 같은 Esc로 닫지 않게 해요.
       if (!this.onAction(action)) return;
       e.preventDefault();
       if (isMove) { this.held.delete(e.code); this.spent.add(e.code); }
     });
-    addEventListener('keyup', (e) => this.held.delete(e.code));
+    addEventListener('keyup', (e) => {
+      this.held.delete(e.code);
+      if (e.code !== this.caught) return;
+      this.caught = '';
+      e.preventDefault();
+    });
     this.follow(touch);
     addEventListener('blur', () => this.release());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
@@ -172,8 +183,20 @@ export class Input {
     this.release = () => { this.held.clear(); press([]); };
   }
 
+  set keys(keys: Keys) {
+    this.pedals = { ...ARROWS, [keys.left]: 'left', [keys.right]: 'right', [keys.gas]: 'gas', [keys.brake]: 'brake', [keys.hand]: 'hand' };
+    this.actions = { ...ACTIONS, [keys.view]: 'view', [keys.restart]: 'restart' };
+  }
+
+  /** 다음에 누르는 키를 게임에 쓰지 않고 catcher에게 줘요. 기다리던 쪽이 있으면 code를 주고 끝내요. Esc로 그만두거나 딴 데로 가면 null이에요. */
+  catchKey(catcher: ((code: string | null) => void) | null, code: string | null = null): void {
+    const last = this.catcher;
+    this.catcher = catcher;
+    last?.(code);
+  }
+
   read(): Controls {
-    const is = (pedal: Pedal) => this.held.has(`touch-${pedal}`) || [...this.held].some((code) => KEYS[code] === pedal);
+    const is = (pedal: Pedal) => this.held.has(`touch-${pedal}`) || [...this.held].some((code) => this.pedals[code] === pedal);
     const steer = clamp(Number(is('right')) - Number(is('left')) + this.thumb, -1, 1);
     const controls: Required<Controls> = {
       steer, isKey: steer !== 0, throttle: Number(is('gas')), brake: Number(is('brake')), handbrake: Number(is('hand')),

@@ -40,3 +40,10 @@ test('셰이더의 smoothstep은 작은 값에서 큰 값으로 적는다', () =
   });
   assert.deepEqual(calls.filter(({ parts }) => parts.length === 3 && isBackward(parts)).map(({ name, parts }) => `${name}: ${parts.join(',')}`), []);
 });
+
+test('정점에서 넘겨받은 값은 0보다 크게 막고서 거듭제곱과 로그에 넣는다', () => {
+  // 삼각형의 모서리에서는 넘겨받은 값이 정점의 값을 조금 벗어나 음수도 돼요. 음수의 거듭제곱은 수가 아니고, 흐림과 번짐이 그 점을 까만 줄로 퍼뜨려요.
+  const calls = shaders.flatMap(([name, text]) => [...text.matchAll(/\b(?:pow|sqrt|inversesqrt|log2?)\(/g)].map((call) => ({ name, base: splitArguments(text, call.index + call[0].length)[0] ?? '' })));
+  assert.ok(calls.length > 20, `${calls.length}개만 읽었어요`);
+  assert.deepEqual(calls.filter(({ base }) => /^\s*v[A-Z]\w*(?:\.\w+)?\s*$/.test(base)).map(({ name, base }) => `${name}: ${base}`), []);
+});

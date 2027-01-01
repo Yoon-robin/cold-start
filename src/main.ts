@@ -17,6 +17,7 @@ import { compareBends, type Bend } from './sim/trace.ts';
 import { describeDamage, describeGap, describeFarthest, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, move, nameTarget } from './ui/hud.ts';
 import { Lobby } from './ui/lobby.ts';
 import { bindTaps, holdGas, Input, type Action } from './ui/input.ts';
+import { KEYS, nameKey, rebind, type Bind, type Keys } from './ui/keys.ts';
 import { buildLink, parseLink, parseRoomLink, type Link } from './ui/link.ts';
 import { describeRoad, drawMap } from './ui/map.ts';
 import { signPhoto, type Driver } from './ui/photo.ts';
@@ -50,7 +51,7 @@ const samples = new Samples();
 const recorder = new Recorder();
 const pauseBox = get<HTMLDialogElement>('pause');
 // 달리다가도 조작을 다시 볼 수 있게 메뉴의 안내를 멈춤 화면에도 둬요.
-for (const keys of document.querySelectorAll('#menu .keys')) pauseBox.querySelector('.more')!.before(keys.cloneNode(true));
+pauseBox.querySelector('.more')!.before(document.querySelector('#menu .forPad')!.cloneNode(true));
 const album = get<HTMLDialogElement>('album');
 const tabs = [...pauseBox.querySelectorAll<HTMLElement>('[role=tab]')];
 let audio: AudioContext | null = null;
@@ -178,10 +179,36 @@ function paintSliders(): void {
   for (const slider of form.querySelectorAll<HTMLInputElement>('[type=range]')) slider.style.setProperty('--at', String((slider.valueAsNumber - +slider.min) / (+slider.max - +slider.min)));
 }
 
+/** 화면에 적힌 키를 모두 지금 키로 바꿔요. */
+function showKeys(): void {
+  for (const kbd of document.querySelectorAll<HTMLElement>('[data-key]')) kbd.textContent = nameKey(settings.keys[kbd.dataset.key as Bind]);
+  get<HTMLButtonElement>('resetKeys').disabled = (Object.keys(KEYS) as Bind[]).every((bind) => settings.keys[bind] === KEYS[bind]);
+}
+
+function setKeys(keys: Keys): void {
+  settings.keys = keys;
+  saveSettings(settings);
+  applySettings();
+}
+
+/** 단추를 누르고 다음에 누른 키로 바꿔요. */
+function askKey(button: HTMLElement): void {
+  input.catchKey((code) => {
+    button.classList.remove('waiting');
+    const keys = code && rebind(settings.keys, button.dataset.bind as Bind, code);
+    if (keys) setKeys(keys); else showKeys();
+    if (code && !keys) toast('그 키로는 못 바꿔요');
+  });
+  button.classList.add('waiting');
+  button.querySelector('kbd')!.textContent = '새 키';
+}
+
 function applySettings(): void {
   for (const name of ['quality', 'view', 'assist', 'damage', 'light', 'sight', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
   for (const name of ['hasCalls', 'hasAutoGas', 'hasShake', 'hasLens'] as const) field(name).checked = settings[name];
   paintSliders();
+  showKeys();
+  input.keys = settings.keys;
   isStale = true;
   world.view = settings.view;
   world.sight = settings.sight;
@@ -572,6 +599,7 @@ function openPause(): void {
 
 function closePause(): void {
   if (pauseBox.open) sound?.cue(screen === 'paused' ? 'resume' : 'back');
+  input.catchKey(null);
   pauseBox.close();
   void audio?.resume();
   if (screen === 'paused') { show('driving'); resumedAt = performance.now(); }
@@ -590,7 +618,7 @@ function openTab(tab: HTMLElement): void {
 function turnTab(step: 1 | -1): boolean {
   const at = tabs.indexOf(document.activeElement as HTMLElement);
   if (at < 0) return false;
-  const tab = tabs[(at + step + tabs.length) % tabs.length];
+  const shown = tabs.filter((tab) => tab.getClientRects().length), tab = shown[(shown.indexOf(tabs[at]) + step + shown.length) % shown.length];
   sound?.cue('tab');
   openTab(tab);
   tab.focus({ focusVisible: true } as FocusOptions);
@@ -1114,6 +1142,11 @@ function bind(): void {
     for (const type of ['change', 'pointerup', 'pointercancel']) slider.addEventListener(type, () => look(false));
   }
   form.onsubmit = (e) => e.preventDefault();
+  for (const button of form.querySelectorAll<HTMLElement>('[data-bind]')) {
+    button.onclick = () => askKey(button);
+    button.onblur = () => { if (button.classList.contains('waiting')) input.catchKey(null); };
+  }
+  get('resetKeys').onclick = () => setKeys(KEYS);
   for (const tab of tabs) {
     tab.onclick = () => openTab(tab);
     tab.onkeydown = (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') turnTab(e.key === 'ArrowRight' ? 1 : -1); };

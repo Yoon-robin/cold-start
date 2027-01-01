@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { MODEL } from '../src/sim/car.ts';
+import { KEYS } from '../src/ui/keys.ts';
 import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, loadPast, saveReach, saveResult, saveSettings, saveSlide, type Settings } from '../src/ui/store.ts';
 
 const kept = new Map<string, string>();
@@ -40,10 +41,18 @@ test('저장소에 다시 자리가 나면 못 남긴 기록까지 저장하고,
 });
 
 test('바꾼 설정은 하나도 빠짐없이 다시 읽힌다', () => {
-  const changed: Settings = { quality: 'low', view: 'hood', light: 1.4, sight: 70, volume: 0.2, engine: 0.3, road: 0.4, music: 0.5, hasCalls: true, hasAutoGas: true, assist: 'high', damage: 'full', hasShake: false, hasLens: false };
+  const changed: Settings = { quality: 'low', view: 'hood', light: 1.4, sight: 70, volume: 0.2, engine: 0.3, road: 0.4, music: 0.5, hasCalls: true, hasAutoGas: true, assist: 'high', damage: 'full', hasShake: false, hasLens: false, keys: { ...KEYS, gas: 'KeyI', hand: 'ShiftLeft' } };
   assert.deepEqual(Object.keys(changed).sort(), Object.keys(loadSettings()).sort());
   saveSettings(changed);
   assert.deepEqual(loadSettings(), changed);
+});
+
+test('창을 열고 처음 바꾼 설정도 저장된다', () => {
+  // 화면은 읽은 것을 그 자리에서 고쳐 써요(main.ts의 settings).
+  const settings = loadSettings();
+  settings.view = 'hood';
+  saveSettings(settings);
+  assert.equal(loadSettings().view, 'hood');
 });
 
 test('기계 목소리는 스스로 켠 사람에게만 들린다. 예전에 저절로 켜진 채 저장된 것은 잇지 않는다', () => {

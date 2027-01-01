@@ -2,7 +2,7 @@
 
 **바로 하기: https://rally.yoonrobin.xyz**
 
-눈 내리는 밤, 강원도 고갯길을 달리는 브라우저 랠리 게임이에요. 길과 차는 코드로 만들고, 전나무와 소나무, 관중, 바위는 빌려 온 모델을, 엔진과 관중 소리는 진짜 녹음을 써요.
+눈 내리는 밤, 강원도 고갯길을 달리는 브라우저 랠리 게임이에요. 길과 차와 나무는 코드로 만들고, 나무의 잔가지와 껍질은 빌려 온 사진을, 관중과 바위는 빌려 온 모델을, 엔진과 관중 소리는 진짜 녹음을 써요.
 
 ## 실행
 
@@ -31,6 +31,8 @@ npm run party    # 같이 달리는 방의 서버(5186). 개발 서버의 게임
 | 와이퍼 / 렌즈 효과 | E / B | |
 | 메뉴에서 고르기 / 누르기 | ↑ ↓, 타일은 ← → / Enter | 십자 단추나 왼쪽 스틱 / A 또는 Start |
 | 설정 값 바꾸기 / 창 닫기 | ← → / Esc | 십자 단추나 왼쪽 스틱 ← → / B |
+
+가속, 브레이크, 핸들, 손 브레이크, 시점, 다시 시작의 키는 설정의 "키"에서 바꿔요. 이미 쓰는 키를 누르면 둘이 맞바뀌고, 방향키는 늘 핸들과 페달이에요.
 
 ### 달리기
 
@@ -119,7 +121,7 @@ npm run party    # 같이 달리는 방의 서버(5186). 개발 서버의 게임
 
 ## 빌려 쓴 것
 
-- 전나무와 소나무: 99.Miles의 [Low Poly Forest Tree Pack](https://sketchfab.com/3d-models/low-poly-forest-tree-pack-5ff5a51e74324845a4e4905f182dfb2b)과 INT의 [Spruce trees](https://sketchfab.com/3d-models/spruce-trees-43b4157fe30245a88e07141ad39bec27), 둘 다 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 모양을 줄이고 눈을 얹어 그림 한 장으로 다시 구웠어요.
+- 전나무와 소나무: 99.Miles의 [Low Poly Forest Tree Pack](https://sketchfab.com/3d-models/low-poly-forest-tree-pack-5ff5a51e74324845a4e4905f182dfb2b)과 INT의 [Spruce trees](https://sketchfab.com/3d-models/spruce-trees-43b4157fe30245a88e07141ad39bec27), 둘 다 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 잔가지 넷과 껍질 하나의 그림만 써요. 그 잔가지를 엮고 눈을 얹어 가지를 만들고, 나무의 모양은 코드로 새로 지어 그림 한 장으로 구웠어요.
 - 관중: Jungle Jim의 [Background people](https://sketchfab.com/3d-models/background-people-add-on-for-blender-90c6afc1f0374bed98ecf404d9ce228c), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 겨울옷을 입히고 자세를 새로 잡아 그림 한 장으로 다시 구웠어요.
 - 바위: Titaniumwhitefx의 [Alaskan Cliff Rock Chunk 7](https://sketchfab.com/3d-models/alaskan-cliff-rock-chunk-7-free-298ba84ba6894296acae7f4a6fcf69e5)과 [Alaskan Cliff Rock 18](https://sketchfab.com/3d-models/alaskan-cliff-rock-18-free-8cbfcde549384449831b2f82809c825f), 둘 다 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 바위 여섯으로 잘라 모양을 줄이고 그림 한 장으로 다시 구웠어요.
 - 엔진: [Interior Rally Racing Car.wav](https://freesound.org/s/193679/), efksound, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). 조각을 잘라 회전수에 맞춰 이어 붙였어요.

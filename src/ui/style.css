@@ -381,11 +381,16 @@ dialog .row { margin: .875rem 0 .25rem; } dialog .tools { margin: .25rem 0 0; }
 .tabs button:not(.go) { background: none; box-shadow: inset 0 -.0625rem #eef3f745; border-radius: 0; color: var(--dim); }
 .tabs button[aria-selected=true]:not(.go) { color: var(--snow); }
 /* 고른 탭의 밑줄은 옆 탭으로 미끄러져 가요. */
-.tabs { position: relative; } .tabs::after { content: ''; position: absolute; left: 0; bottom: 0; width: calc((100% - 1rem) / 3); height: .1875rem; background: var(--lamp); translate: calc(var(--tab, 0) * (100% + .5rem)); transition: translate .4s var(--ease); }
-/* 세 쪽을 한자리에 겹쳐 둬요. 탭을 바꿔도 창의 크기와 단추 자리가 그대로예요. */
+.tabs { position: relative; } .tabs::after { content: ''; position: absolute; left: 0; bottom: 0; width: calc((100% - 1.5rem) / 4); height: .1875rem; background: var(--lamp); translate: calc(var(--tab, 0) * (100% + .5rem)); transition: translate .4s var(--ease); }
+/* 키를 바꾸는 칸은 자판이 있을 때만 있어요. */
+.touch #tabKeys { display: none; } .touch .tabs::after { width: calc((100% - 1rem) / 3); }
+/* 쪽을 모두 한자리에 겹쳐 둬요. 탭을 바꿔도 창의 크기와 단추 자리가 그대로예요. */
 .pages { display: grid; } .pages section { grid-area: 1 / 1; min-width: 0; } .pages section { transition: opacity .35s .1s var(--ease), visibility .35s .1s; } .pages section:not(.open) { visibility: hidden; opacity: 0; transition-duration: .18s; transition-delay: 0s; }
 form > .pages > section > label, .pick, .music { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; min-height: 3.25rem; padding: .875rem 0; border-bottom: 1px solid #eef3f72b; font-weight: 600; }
 form label { cursor: pointer; }
+.binds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.75rem; }
+.binds button { display: flex; align-items: center; justify-content: space-between; min-height: 3.25rem; border-bottom: 1px solid #eef3f72b; font-weight: 600; text-align: start; } .binds kbd { margin: 0; transition: color .3s, box-shadow .3s; }
+.binds .waiting kbd { color: var(--lamp); box-shadow: inset 0 0 0 1px var(--lamp); } .binds button:disabled { color: var(--dim); }
 form small, #homeNote { display: block; font-weight: 500; font-size: .8125rem; color: var(--dim); margin-top: .125rem; }
 .music span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music button { flex: none; font-size: .9375rem; } .music { padding-block: .25rem; }
