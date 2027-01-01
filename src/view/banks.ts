@@ -4,6 +4,7 @@ import { crossSection, type Road, type Sample } from '../sim/road.ts';
 import { V, frame, sides, type Batch, type Frame } from './fixtures.ts';
 import type { Tape } from '../sim/stage.ts';
 import { ledges } from './ledge.ts';
+import { isRooted, type Rock } from './rocks.ts';
 import { brokenSnow, LENGTH } from './roadbed.ts';
 
 // 덩어리의 양 끝도 눈둑 단면을 따라야 급한 쪽에서 뜨거나 바퀴를 덮지 않아요.
@@ -122,8 +123,9 @@ function icicles(b: Batch, a: Vector3, c: Vector3, out: Vector3, rng: Rng) {
 
 /** 바위를 세로로 나누는 올려본 각(라디안). 아래는 땅속까지 곧게 내려요. */
 const ROWS = [-0.12, 0.24, 0.56, 0.88, 1.2] as const;
-/** 평면 여러 장으로 깎아 낸 바위. 판자를 얹은 것처럼 보이지 않게, 눈은 윗면 가장자리에서 얇고 가운데로 갈수록 두꺼워요. */
-function rock(b: Batch, f: Frame, w: number, d: number, h: number, grade: number, dip: number, side: number, rng: Rng, n: number, isIcy = false) {
+/** 모델을 받기 전에 세워 두는, 평면 여러 장으로 깎아 낸 바위. 판자를 얹은 것처럼 보이지 않게, 눈은 윗면 가장자리에서 얇고 가운데로 갈수록 두꺼워요. */
+export function carve(b: Batch, { w, d, h, grade, dip, side, isIcy, ...at }: Rock) {
+  const f = frame(at), rng = createRng(Math.round(at.x * 100) * 31 + Math.round(at.z * 100)), n = w < 0.77 ? 7 : 10;
   const base = b.size, rows = ROWS.length + 1, deep = 0.55 + rng() * 0.2, light = 0.74 + rng() * 0.5;
   const snow = Math.min(0.34, w * (0.13 + rng() * 0.22));
   const cuts: [number, number, number, number][] = [];
@@ -199,8 +201,9 @@ function hasRoom(road: Road, at: Vector3, psi: number, w: number, d: number) {
   return true;
 }
 
-/** crowds는 관중이 서는 자리예요. 바위와 풀 대신 밟아 다진 눈 계단을 둬요. */
-export function* banks(b: Batch, road: Road, from: number, crowds: readonly Tape[] = []) {
+/** crowds는 관중이 서는 자리예요. 바위와 풀 대신 밟아 다진 눈 계단을 둬요. rocks를 주면 바위는 깎지 않고 놓을 자리만 거기에 담아요. */
+export function* banks(b: Batch, road: Road, from: number, crowds: readonly Tape[] = [], rocks?: Rock[]) {
+  const put = (rock: Rock) => { if (!isRooted(rock, road)) return; rocks?.push(rock); if (!rocks || rock.isIcy) carve(b, rock); };
   b.clear();
   const rng = createRng(road.seed + from * 97), grass = createRng(road.seed + from * 71);
   const cut = createRng(road.seed + from * 173);
@@ -211,7 +214,7 @@ export function* banks(b: Batch, road: Road, from: number, crowds: readonly Tape
     if (m % 6 === 1) yield;
     const s = from + m + rng(), p = road.at(s);
     if (p.tunnel || road.at(s - 2).tunnel || road.at(s + 2).tunnel) continue;
-    const isTrodden = (side: number) => crowds.some((c) => c.side === side && s > c.from - 3 && s < c.to + 3);
+    const isTrodden = (side: number, at = s, reach = 3) => crowds.some((c) => c.side === side && at > c.from - reach && at < c.to + reach);
     plough(b, road, p, rng);
     if (grass() < 0.36) {
       const side = (Math.sign(p.slope) || 1) * (grass() < 0.74 ? 1 : -1);
@@ -233,7 +236,7 @@ export function* banks(b: Batch, road: Road, from: number, crowds: readonly Tape
         const lat = side * (7.37 + margin + w + cut() ** 2 * (ice ? 0.14 : j ? 0.79 : 2.1));
         const at = frame(p, lat)(0, 0), site = road.survey(at.x, at.z);
         if (site.tunnel || site.yard || !hasRoom(road, at, p.psi, w + margin, d + margin)) continue;
-        rock(b, frame(p, lat, site.y - p.y), w, d, w * (ice ? 0.58 : 0.04 + cut() * 0.54), cut() * 0.52 + 0.03, dip, side, cut, j ? 7 : 10, ice);
+        put({ s, x: at.x, y: site.y, z: at.z, psi: p.psi, side, w, d, h: w * (ice ? 0.58 : 0.04 + cut() * 0.54), grade: cut() * 0.52 + 0.03, dip, isIcy: ice });
       }
     }
     if (loose() < 0.15 && !road.inYard(s, Math.sign(p.slope) * 7)) slump(b, road, p, loose);
@@ -244,9 +247,9 @@ export function* banks(b: Batch, road: Road, from: number, crowds: readonly Tape
       const q = road.at(s + (rng() - 0.5) * 5.9), w = 0.48 + rng() * 0.97;
       const lat = side * (7.66 + w * 1.07 + rng() ** 2 * 2.7);
       const at = frame(q, lat)(0, 0), site = road.survey(at.x, at.z);
-      if (site.gap < Math.abs(lat) - 0.1 || site.tunnel || road.inYard(q.s, lat)) continue;
+      if (site.gap < Math.abs(lat) - 0.1 || site.tunnel || road.inYard(q.s, lat) || isTrodden(side, q.s, w * 2.2 + 1.2)) continue;
       const h = w * (0.51 + rng() * 0.83), d = w * (1.32 + rng() * 0.83);
-      if (hasRoom(road, at, q.psi, w, d)) rock(b, frame(q, lat, site.y - q.y - w * 0.3), w, d, h, rng() * 0.24, tilt, side, rng, 11);
+      if (hasRoom(road, at, q.psi, w, d)) put({ s: q.s, x: at.x, y: site.y - w * 0.3, z: at.z, psi: q.psi, side, w, d, h, grade: rng() * 0.24, dip: tilt, isIcy: false });
     }
   }
   yield;

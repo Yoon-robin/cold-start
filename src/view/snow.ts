@@ -18,6 +18,10 @@ const SOAK = THREE.ShaderChunk.lights_physical_pars_fragment.replace(SHINY, /* g
   ${SHINY}`);
 
 let rockTexture: THREE.Texture | undefined;
+/** 받은 바위의 결과, 그것을 쓸지. 모든 눈 재질이 같이 봐서, 결을 받으면 셰이더를 다시 만들지 않고도 비탈의 바위가 한꺼번에 바뀌어요. */
+const stone = { map: { value: new THREE.DataTexture(new Uint8Array(4).fill(128), 1, 1) as THREE.Texture }, has: { value: 0 } };
+stone.map.value.needsUpdate = true;
+export function layStone(map: THREE.Texture): void { stone.map.value = map; stone.has.value = 1; }
 let crustTexture: THREE.Texture | undefined;
 const crustMap = () => crustTexture ??= bakeSnow(512);
 let clumps: { value: THREE.Texture } | undefined;
@@ -81,6 +85,8 @@ function addSnow(material: THREE.MeshStandardMaterial, change: (shader: THREE.We
     shader.uniforms.uClumps = clumps!;
     shader.uniforms.uRock = { value: rockTexture ??= bakeRock(512) };
     shader.uniforms.uCrust = { value: crustMap() };
+    shader.uniforms.uStone = stone.map;
+    shader.uniforms.uHasStone = stone.has;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGround;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.)).xyz;');
@@ -92,11 +98,25 @@ function addSnow(material: THREE.MeshStandardMaterial, change: (shader: THREE.We
 
 /** 비탈과 길 끝에서 같은 좌표로 눈과 바위를 이어야 이음매가 안 보여요. */
 const CRUST = /* glsl */ `
-  uniform sampler2D uCrust, uRock;
-  // 두 메시가 겹치는 곳은 mask.x가 1이에요. y는 양수면 노출된 암반, -2면 얼음이에요.
+  uniform sampler2D uCrust, uRock, uStone; uniform float uHasStone;
+  // 두 메시가 겹치는 곳은 mask.x가 1이에요. y는 양수면 노출된 암반, -2면 얼음이에요. -9보다 작으면 사람이 밟아 다진 눈 계단이고, 두 수는 그 겉을 따라 잰 거리(m)예요.
   vec3 facet = vec3(0.);
+  // 사람들이 겹쳐 밟은 신발 자국 0..1. 저마다 길 쪽으로 비스듬히 놓여요.
+  float boots(vec2 at) {
+    float deep = 0.;
+    for (float i = 0.; i < 2.; i++) {
+      vec2 g = at/vec2(.31,.37)+i*vec2(.5,.43), cell = floor(g);
+      vec3 h = hash3(cell+i*57.);
+      float a = (h.x-.5)*1.9, c = cos(a), s = sin(a);
+      vec2 d = (g-cell-.5)*vec2(.31,.37); d = vec2(c*d.x-s*d.y,s*d.x+c*d.y)/vec2(.058,.14);
+      deep = max(deep,(1.-smoothstep(.55,1.15,length(d)))*step(.22,h.y)*(.5+.5*h.z));
+    }
+    return deep;
+  }
   vec3 crust(vec3 p, vec3 n, vec2 mask, out float relief, out float snowy, out float glaze) {
-    vec2 q = p.xz;
+    vec2 q = p.xz, lay = mask, layX = dFdx(lay), layY = dFdy(lay);
+    float trod = step(mask.y,-9.);
+    mask *= 1.-trod;
     vec4 drift = texture2D(uCrust, q * .011);
     vec4 swell = texture2D(uCrust, mat2(.8,.6,-.6,.8)*q*.043);
     vec2 bed = vec2(q.x-.86*q.y, p.y-.12*q.x+.21*q.y);
@@ -133,12 +153,36 @@ const CRUST = /* glsl */ `
     glaze = step(1.5,-mask.y);
     float lip = smoothstep(-.19,.0,edge)*(1.-smoothstep(.0,.11,edge))*smoothstep(.1,.53,mask.x);
     relief = (swell.r-.5)*.19 + (swell.g-.5)*.032 + (grit.r-.5)*.006 + mix(.0023*(grit.g-.5)*(1.-smoothstep(.025,.095,footprint)),.008*grit.g*detail,rock) - .014*lip;
+    // 밟고 허문 눈은 앞면이 주먹만 한 덩어리로 부서졌고, 디딘 자리는 신발 자국으로 눌렸어요.
+    float worn = 0.;
+    if (trod > 0.) {
+      float heap = mix(textureGrad(uClumps,lay*.37,layX*.37,layY*.37).a-.4,soft(lay*4.7)*.6-.3,.45), bit = textureGrad(uClumps,lay*1.3+.4,layX*1.3,layY*1.3).a-.4;
+      float broken = smoothstep(.36,.66,soft(lay*1.15)*.55+soft(lay*.43+7.)*.45), flat_ = smoothstep(.55,.85,up);
+      float boot = boots(lay+.05*vec2(soft(lay*7.),soft(lay*7.+31.)))*flat_*detail;
+      relief += (.03+.12*broken*(1.-.6*flat_))*heap+.05*bit*(.3+.7*broken)*detail-.045*boot;
+      worn = .34*boot+.24*flat_*(1.-broken)-.75*min(heap,.1)*broken-.4*min(bit,.1)*detail;
+    }
     facet = mat3(viewMatrix)*vec3(mix(.64,.75,across)*tilt.x,tilt.y,mix(.77,-.66,across)*tilt.x)*rock*(.29+.71*detail);
-    vec3 snow = vec3(.845,.89,.96)*(.97+.14*swell.r+.055*(grit.g-.5))*(1.-.28*lip);
+    vec3 snow = vec3(.845,.89,.96)*(.97+.14*swell.r+.055*(grit.g-.5))*(1.-.28*lip)*(1.-worn);
     float stain = across*smoothstep(.55,.82,run.r+.43*(run.g-.5)+.26*(drift.g-.5));
+    // 받은 바위의 결. 벽이 보는 쪽에서 입히고, 크기가 다른 두 겹을 섞어 되풀이를 감춰요.
+    vec3 pick = vec3(.5); vec2 wall = abs(n.x)>abs(n.z) ? vec2(p.z,-p.y) : vec2(p.x,-p.y);
+    vec2 wallX = abs(n.x)>abs(n.z) ? vec2(dFdx(p.z),-dFdx(p.y)) : vec2(dFdx(p.x),-dFdx(p.y)), wallY = abs(n.x)>abs(n.z) ? vec2(dFdy(p.z),-dFdy(p.y)) : vec2(dFdy(p.x),-dFdy(p.y));
+    if (uHasStone*rock>0.) {
+      // 켜가 비스듬히 눕게 돌려요.
+      mat2 lie = mat2(.36,.93,-.93,.36);
+      vec2 a = lie*wall, ax = lie*wallX, ay = lie*wallY, warp = swell.rg*.35;
+      vec3 near_ = textureGrad(uStone,a*.37+warp,ax*.37,ay*.37).rgb, wide_ = textureGrad(uStone,a.yx*.093+.3,ax.yx*.093,ay.yx*.093).rgb;
+      pick = vec3(near_.r*.66+wide_.r*.34, (near_.gb-.5)+.8*(wide_.bg-.5)*vec2(1.,1.));
+      vec2 lean = pick.gb*lie;
+      vec3 along = abs(n.x)>abs(n.z) ? vec3(0.,0.,1.) : vec3(1.,0.,0.);
+      facet = mix(facet,mat3(viewMatrix)*(along*lean.x+vec3(0.,1.,0.)*lean.y)*1.7*rock,uHasStone);
+      joint = mix(joint,1.,.75*uHasStone);
+    }
     vec3 granite = mix(vec3(.174,.167,.158),vec3(.085,.054,.033),stain);
     float tone = .28+1.2*slab.a+.7*(drift.g-.5)+.62*(chip.a-.5)*detail+.91*(grit.g-.5)+1.16*(fracture.a-.5)*fine+2.42*stoneGrain;
-    granite *= clamp(tone,.16,1.91)*(.03+.97*joint)*(.4+1.17*slab.g)*(1.-.55*lip);
+    tone = mix(tone,.06+2.*pick.r+.5*(drift.g-.5)+.4*(grit.g-.5),uHasStone);
+    granite *= clamp(tone,.16,1.91)*(.03+.97*joint)*(.4+1.17*mix(slab.g,.52,uHasStone))*(1.-.55*lip);
     // 눈은 바위에서 칼로 자른 듯 끝나지 않고, 얇은 가루눈으로 옅어져요.
     granite = mix(granite, vec3(.5,.545,.62), (.24+.6*smoothstep(.48,.62,grit.r*.5+grain.g*.5))*(1.-smoothstep(.0,.2,edge)));
     granite += vec3(.16,.145,.086)*smoothstep(.19,.37,stoneGrain+.22*(grit.g-.5))*fine;
@@ -161,6 +205,50 @@ export function createSlope(): THREE.MeshStandardMaterial {
       .replace('#include <normal_fragment_maps>', `
         normal = glow(perturbNormalArb(-vViewPosition, normalize(normal+facet), slopeOf(relief), 1.), snowy, vViewPosition);`);
   });
+}
+
+/** 받은 바위 모델(rocks.ts). 위를 보는 턱에는 눈이 두껍게 앉고, 가파른 면의 금과 켜에는 가루눈만 묻어요. */
+export function createBoulder(photo: THREE.Texture, shapes: THREE.DataTexture, row: number): THREE.MeshStandardMaterial {
+  const material = addSnow(new THREE.MeshPhysicalMaterial({ ...ROUGH, side: THREE.DoubleSide }), (shader) => {
+    Object.assign(shader.uniforms, { uPhoto: { value: photo }, uShapes: { value: shapes } });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform highp sampler2D uShapes; attribute float shape; varying vec2 vRock; flat varying mat3 vTurn;`)
+      .replace('#include <beginnormal_vertex>', `
+        int spot = int(position.y) * ${row} + int(position.x), line = int(shape) * 2;
+        vec3 objectNormal = texelFetch(uShapes, ivec2(spot, line + 1), 0).xyz;
+        vRock = (vec2(mod(shape, 3.), floor(shape / 3.)) + clamp(position.xy / ${(row - 1).toFixed(1)}, .002, .998)) / vec2(3., 5.);
+        vTurn = transpose(inverse(mat3(instanceMatrix)));`)
+      .replace('#include <defaultnormal_vertex>', 'vec3 upright = normalize(vTurn * objectNormal), transformedNormal = normalMatrix * upright;')
+      // 쌓인 눈의 두께만큼 윗면을 밀어 올려요.
+      .replace('#include <begin_vertex>', `vec3 transformed = texelFetch(uShapes, ivec2(spot, line), 0).xyz;
+        transformed.y += .12 * smoothstep(.3, .8, upright.y) / length(instanceMatrix[1].xyz);`)
+      .replace('modelMatrix * vec4(transformed, 1.)', 'modelMatrix * instanceMatrix * vec4(transformed, 1.)');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uPhoto; varying vec2 vRock; flat varying mat3 vTurn;')
+      .replace('#include <map_fragment>', `
+        vec3 stone = texture2D(uPhoto, vRock).rgb, cut = normalize(vTurn * (texture2D(uPhoto, vRock + vec2(0., .4)).rgb * 2. - 1.));
+        vec3 calm = normalize(vNormal) * mat3(viewMatrix);
+        vec2 q = vGround.xz;
+        vec4 swell = texture2D(uCrust, (q + vGround.y * vec2(.31, -.43)) * .19), grit = texture2D(uCrust, (q + vGround.y * vec2(.41, -.59)) * .83);
+        float detail = 1. - smoothstep(.02, .06, length(fwidth(vGround)));
+        float edge = mix(calm.y, cut.y, .5) - .56 + (swell.r - .5) * .7 + (grit.g - .5) * .3;
+        float width = .05 + .5 * min(.3, fwidth(edge));
+        float snowy = smoothstep(-width, width, edge), lip = smoothstep(-.02, .05, edge) * (1. - smoothstep(.05, .17, edge));
+        float dust = smoothstep(.05, .75, cut.y + (grit.r - .5) * .9 + (swell.g - .5) * .5) * .55;
+        stone = mix(pow(stone, vec3(2.2)) * (.78 + .5 * (swell.g - .5)), vec3(.5, .545, .62), dust * dust);
+        vec3 snow = vec3(.845, .89, .96) * (.97 + .14 * swell.r + .055 * (grit.g - .5)) * (1. - .22 * lip);
+        float relief = (swell.r - .5) * .1 + (grit.r - .5) * .02 * detail - .012 * lip;
+        diffuseColor.rgb *= mix(stone, snow, snowy);`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += bounce(normal, snowy, 0.);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = .76 + .18 * snowy;')
+      .replace('#include <normal_fragment_maps>', `
+        vec3 drifted = glow(perturbNormalArb(-vViewPosition, normalize(vNormal), slopeOf(relief), 1.), 1., vViewPosition);
+        normal = normalize(mix(glow(mat3(viewMatrix) * cut, .35, vViewPosition), drifted, snowy));`);
+  });
+  // 눈 재질은 모두 addSnow를 거쳐서, 이름을 주지 않으면 설정이 같은 다른 재질의 셰이더를 물려받아요.
+  material.customProgramCacheKey = () => 'boulder';
+  return material;
 }
 
 /** 언 호수. 바람이 쓸고 간 검은 얼음 사이에 눈이 얇게 깔렸고, 얼음에는 건너편 불빛이 길게 비쳐요. */

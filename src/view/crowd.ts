@@ -327,7 +327,7 @@ export class Crowd {
       const matrix = new T.Matrix4().makeRotationY(p?.facing ?? 0).scale(new T.Vector3(scale * (.94 + .015 * (v%9)), scale, scale));
       // 비탈에서는 눈 계단을 딛고, 눈밭에서는 다져지지 않은 눈에 발목까지 빠져요.
       const step = tape && stepAt(road, tape, q.s, q.lat), { psi } = road.at(q.s), shift = step ? step.lat - q.lat : 0;
-      matrix.setPosition(q.x + Math.cos(psi) * shift, step ? step.y - .04 : q.y - .16, q.z + Math.sin(psi) * shift);
+      matrix.setPosition(q.x + Math.cos(psi) * shift, step ? step.y : q.y - .16, q.z + Math.sin(psi) * shift);
       const color = new T.Color(role === 1 ? 0xff6006 : coats[v%coats.length]);
       // 같은 외투라도 바랜 정도가 달라요.
       if (!role) color.multiplyScalar(.7 + .6 * ((v * 7) % 32) / 32);

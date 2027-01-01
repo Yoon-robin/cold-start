@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Batch, batches, frame, type Parts } from './fixtures.ts';
-import { banks } from './banks.ts';
+import { banks, carve } from './banks.ts';
+import { Boulders, type Rock } from './rocks.ts';
 import { font, castWall, catchFence, lampWear, lining, mirrorGlass, patina, sheeting, STUCK, weathering, zinc } from './roadPaint.ts';
 import { interior, nameplate, portal, wallLight } from './tunnel.ts';
 import { verge } from './verge.ts';
@@ -138,6 +139,10 @@ export class Roadside {
   private mode!: Mode;
   /** 관중이 서는 자리. 바위를 두지 않아요. */
   private crowds: readonly Tape[] = [];
+  /** 받은 바위 모델. 받기 전에는 조각마다 코드로 깎은 바위(userData.carved)가 서 있어요. */
+  private boulders?: Boulders;
+  /** 바위를 마지막으로 골라 세운 곳. 조각이 바뀌면 다시 골라요. */
+  private sorted = Infinity;
   private readonly ahead: number;
   private readonly gate = new THREE.Group();
 
@@ -179,6 +184,7 @@ export class Roadside {
     if (isSame && this.job) while (!this.job.next().done);
     this.road = road;
     this.crowds = crowds;
+    this.sorted = Infinity;
     this.mode = mode;
     this.gate.visible = mode !== 'sprint';
     this.job = undefined;
@@ -216,7 +222,20 @@ export class Roadside {
       if (piece.userData.bank) piece.userData.bank.visible = Math.abs(START + (i + 0.5) * LENGTH - s) < 110 + LENGTH / 2;
       if (!piece.visible && !this.isHome(i)) this.remove(i);
     }
+    // 4 m마다 가까운 바위를 다시 골라요.
+    if (this.boulders && Math.abs(s - this.sorted) > 4) {
+      this.sorted = s;
+      this.boulders.place([...this.pieces.values()].flatMap(({ userData: { bank, rocks = [] } }) => (bank?.visible ? rocks as Rock[] : [])), s);
+    }
     return isFull;
+  }
+
+  /** 깎아 둔 바위를 받은 모델로 바꿔요. */
+  lay(boulders: Boulders): void {
+    this.boulders = boulders;
+    this.sorted = Infinity;
+    this.group.add(boulders.group);
+    for (const { userData } of this.pieces.values()) { userData.carved?.geometry.dispose(); userData.carved?.removeFromParent(); userData.carved = undefined; }
   }
 
   /** 출발 표지를 세워 둘지 */
@@ -238,19 +257,29 @@ export class Roadside {
   private *build(i: number): Generator<void> {
     const { road } = this, from = START + i * LENGTH;
     road.extend(from + LENGTH + 40);
-    const mesh = new THREE.Mesh(yield* layRoad(road, from), this.materials.road);
+    const mesh = new THREE.Mesh(yield* layRoad(road, from, this.crowds), this.materials.road);
     mesh.receiveShadow = true;
     const piece = new THREE.Group().add(mesh);
     this.group.add(piece);
     this.pieces.set(i, piece);
     yield;
-    const edge = yield* banks(this.bank, road, from, this.crowds);
+    const rocks: Rock[] = [], edge = yield* banks(this.bank, road, from, this.crowds, rocks);
     if (edge) {
       const bank = new THREE.Mesh(edge, this.materials.bank);
       bank.receiveShadow = true;
-      piece.userData.bank = bank;
+      Object.assign(piece.userData, { bank, rocks });
       piece.add(bank);
+      this.sorted = Infinity;
       yield;
+      if (!this.boulders && rocks.length) {
+        this.bank.clear();
+        for (const [k, rock] of rocks.entries()) { if (!rock.isIcy) carve(this.bank, rock); if (k % 24 === 23) yield; }
+        const carved = new THREE.Mesh(this.bank.geometry(), this.materials.bank);
+        carved.receiveShadow = true;
+        // 깎는 사이에 모델이 왔으면 세우지 않아요.
+        if (this.boulders) carved.geometry.dispose(); else { piece.userData.carved = carved; bank.add(carved); }
+        yield;
+      }
     }
     this.dress(piece, from);
     // 한 번 놓으면 움직이지 않으니 자리를 다시 셈하지 않게 해요.

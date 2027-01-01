@@ -5,7 +5,7 @@ export const V = THREE.Vector3;
 type Point = THREE.Vector3;
 export type Frame = (x: number, y: number, z?: number) => Point;
 
-export function frame(p: Sample, lat = 0, height = 0, psi = p.psi): Frame {
+export function frame(p: Pick<Sample, 'x' | 'y' | 'z' | 'psi'>, lat = 0, height = 0, psi = p.psi): Frame {
   const x0 = p.x + Math.cos(p.psi) * lat, z0 = p.z + Math.sin(p.psi) * lat;
   const c = Math.cos(psi), s = Math.sin(psi);
   return (x, y, z = 0) => new V(x0 + c * x - s * z, p.y + height + y, z0 + s * x + c * z);

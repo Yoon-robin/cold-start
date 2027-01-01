@@ -17,8 +17,8 @@ if (existsSync(built)) for (const [, path] of readFileSync(built, 'utf8').matchA
   const reply = await fetch(new URL(path, site), { cache: 'no-store' }), { byteLength } = await reply.arrayBuffer();
   check(`${path}를 내준다`, reply.ok && byteLength > 0, `${reply.status} ${reply.headers.get('content-type')}`);
 }
-// 게임이 따로 받는 파일. 못 받으면 계산한 엔진 소리와 잎 진 나무, 코드로 그린 관중으로 조용히 넘어가서 화면만 봐서는 몰라요.
-for (const [what, file, list] of [['녹음한 소리가', 'sounds.mp3', 'src/audio/takes.json'], ['나무 그림이', 'trees.webp', 'src/view/trees.json'], ['나무 모양이', 'trees.bin', 'src/view/trees.json'], ['관중 그림이', 'people.webp', 'src/view/people.json'], ['관중 모양이', 'people.bin', 'src/view/people.json']]) {
+// 게임이 따로 받는 파일. 못 받으면 계산한 엔진 소리와 잎 진 나무, 코드로 그린 관중과 바위로 조용히 넘어가서 화면만 봐서는 몰라요.
+for (const [what, file, list] of [['녹음한 소리가', 'sounds.mp3', 'src/audio/takes.json'], ['나무 그림이', 'trees.webp', 'src/view/trees.json'], ['나무 모양이', 'trees.bin', 'src/view/trees.json'], ['관중 그림이', 'people.webp', 'src/view/people.json'], ['관중 모양이', 'people.bin', 'src/view/people.json'], ['바위 그림이', 'rocks.webp', 'src/view/rocks.json'], ['바위 모양이', 'rocks.bin', 'src/view/rocks.json']]) {
   const { tag } = JSON.parse(readFileSync(list, 'utf8')), reply = await fetch(new URL(`${file}?v=${tag}`, site), { cache: 'no-store' });
   check(`${what} 내 것과 같다`, Buffer.from(await reply.arrayBuffer()).equals(readFileSync(`public/${file}`)), `${reply.status} ${reply.headers.get('content-type')}`);
 }

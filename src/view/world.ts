@@ -31,6 +31,7 @@ import { Stageworks } from './stageworks.ts';
 import { Summit, type Portrait } from './summit.ts';
 import { Surround } from './surround.ts';
 import { findLamps, Roadside, SODIUM } from './roadside.ts';
+import { Boulders, fetchRocks } from './rocks.ts';
 import { Ruts } from './ruts.ts';
 import { Sharpness } from './sharpness.ts';
 import { Shore } from './shore.ts';
@@ -227,7 +228,7 @@ export class World {
     // 자리 셈은 그리기 전에 한 번만 해요. 맡겨 두면 거울과 본 장면을 그릴 때마다 다시 해요.
     this.scene.matrixAutoUpdate = this.scene.matrixWorldAutoUpdate = false;
     ({ rearTarget: this.rearTarget, snowfall: this.snowfall, shore: this.shore, ruts: this.ruts, cabin: this.cabin, terrain: this.terrain, roadside: this.roadside, trees: this.trees } = made);
-    this.dressed = Promise.all([fetchEvergreens().then((got) => { if (got) this.trees.grow(got); }), fetchPeople().then((got) => { if (got) this.stage.seat(got); })]).then(() => {});
+    this.dressed = Promise.all([fetchEvergreens().then((got) => { if (got) this.trees.grow(got); }), fetchPeople().then((got) => { if (got) this.stage.seat(got); }), this.layRocks()]).then(() => {});
     this.body.add(this.cabin.group);
     this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, THROW.seat, Math.atan(BEAM_REACH.x), 0.25, 1.45);
     this.headlight.map = made.beam;
@@ -290,6 +291,18 @@ export class World {
     // 그림자를 그릴 때는 안개가 없어요.
     await ready(this.deer.buildSample(), null);
     await Promise.all(jobs);
+  }
+
+  /** 받은 바위를 길가에 놓아요. 셰이더를 다 만든 뒤에 바꿔야 달리는 도중에 멈칫하지 않아요. */
+  private async layRocks(): Promise<void> {
+    const model = await fetchRocks();
+    if (!model) return;
+    const boulders = new Boulders(model);
+    this.renderer.setRenderTarget(this.rearTarget);
+    const ready = this.renderer.compileAsync(boulders.group, this.camera, this.scene);
+    this.renderer.setRenderTarget(null);
+    await ready;
+    this.roadside.lay(boulders);
   }
 
   get view(): View { return this.seat; }

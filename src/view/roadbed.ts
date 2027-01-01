@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { noise1, noise2, smoothstep } from '../sim/random.ts';
 import { crossSection, type Road } from '../sim/road.ts';
+import type { Tape } from '../sim/stage.ts';
+import { trodden } from './ledge.ts';
 import { ROAD_SPAN } from './textures.ts';
 
 /** 한 번에 까는 길의 길이(m) */
@@ -29,7 +31,7 @@ function depth(road: Road, s: number): number {
 }
 
 /** 길바닥 한 조각. 한 프레임에 다 만들면 느린 휴대폰에서 멈칫해서, 몇 밀리초씩 끊어 가며 만들어요. */
-export function* layRoad(road: Road, from: number): Generator<void, THREE.BufferGeometry> {
+export function* layRoad(road: Road, from: number, crowds: readonly Tape[] = []): Generator<void, THREE.BufferGeometry> {
   // 산비탈 높이는 계산이 무겁고 완만해서 1 m마다만 재고 사이는 이어요. 가장자리는 비탈 밑으로 파묻어요.
   const ground = new Float32Array((LENGTH + 1) * COLS);
   for (let m = 0; m <= LENGTH; m++) {
@@ -49,6 +51,7 @@ export function* layRoad(road: Road, from: number): Generator<void, THREE.Buffer
     const m = Math.min(LENGTH - 1, Math.floor(r / FINE)), t = r / FINE - m, inside = depth(road, p.s);
     const wind = noise1(p.s / 13, 77) * 0.38;
     const left = noise1(p.s / 4.7, 174) * 0.62 + wind, right = noise1(p.s / 4.7, 173) * 0.62 + wind;
+    const trod = [-1, 1].map((side) => trodden(crowds, p.s, side));
     for (let i = 0; i < COLS; i++, v++) {
       const lat = ROW[i], a = Math.abs(lat), low = ground[m * COLS + i];
       // 제설차가 밀어 둔 눈덩이. 바퀴가 다니는 곳에는 없어요.
@@ -58,7 +61,7 @@ export function* layRoad(road: Road, from: number): Generator<void, THREE.Buffer
         const crest = Math.max(1 - a * 2, 1 - Math.abs(a - 1.55) * 1.55, 1 - Math.abs(a - 2.95) * 2);
         lump = Math.max(0, crest) * (1 - p.tunnel) * (1 - p.ice) * (0.018 + 0.01 * noise2(p.s * 1.3, lat * 2, 282));
       }
-      const yard = a > 6 ? road.inYard(p.s, lat) : 0;
+      const yard = a > 6 ? Math.max(road.inYard(p.s, lat), trod[lat > 0 ? 1 : 0]) : 0;
       const broken = a > 3.9 && a < 6.05 ? brokenSnow(p.s, lat) : 0;
       if (a > 3.9 && a < 6.05 && !p.tunnel) {
         const blade = 4.56 + noise1(p.s / 3, lat > 0 ? 75 : 74) * 0.13;
@@ -81,7 +84,7 @@ export function* layRoad(road: Road, from: number): Generator<void, THREE.Buffer
       position.set([x, y + lump, z], v * 3);
       uv.set([lat / ROAD_SPAN + 0.5, p.s / ROAD_SPAN], v * 2);
       // 높은 눈더미 뒤로 가려지는 암반 경계는 길을 따라 수 m씩 움직여요.
-      // 휴게소 마당은 눈을 고르게 치워 둬서 바위가 드러나지 않아요.
+      // 휴게소 마당은 눈을 고르게 치워 뒀고 관중 자리는 밟아 다져서, 바위가 드러나지 않아요.
       const cover = (a >= 6.05 ? (lat > 0 ? right : left) : broken) - 12 * yard;
       surface.set([a >= 4.62 ? cover : p.ice, inside, at.s], v * 3);
     }

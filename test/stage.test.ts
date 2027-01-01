@@ -12,7 +12,8 @@ import { Crowd } from '../src/view/crowd.ts';
 import { banks } from '../src/view/banks.ts';
 import { Batch } from '../src/view/fixtures.ts';
 import { stepAt } from '../src/view/ledge.ts';
-import { LENGTH } from '../src/view/roadbed.ts';
+import { layRoad, LENGTH } from '../src/view/roadbed.ts';
+import { ROAD_SPAN } from '../src/view/textures.ts';
 import { readPeople } from '../src/view/people.ts';
 import { spectator } from '../src/view/spectator.ts';
 import { placeAt } from './place.ts';
@@ -78,7 +79,7 @@ test('마흔 길에서 관중이 테이프 뒤에 서고 나무·집·정류장�
 });
 
 test('비탈의 관중은 층층이 나뉘어 눈 계단을 딛고, 바위에 묻히거나 길보다 낮은 데 숨지 않는다', () => {
-  const rows = [0, 0, 0, 0];
+  const rows = [0, 0, 0, 0], sunk: number[] = [];
   for (const code of [1234, 225, 50, 261231]) {
     const { road, forest } = new Course(code);
     road.extend(4800);
@@ -109,12 +110,39 @@ test('비탈의 관중은 층층이 나뉘어 눈 계단을 딛고, 바위에 �
           }
         }
       }
-      // 발밑과 눈이 한 뼘 넘게 벌어지면 떠 보이거나 묻혀 보여요.
-      for (const [k, gap] of found.entries()) assert.ok(Math.abs(gap) < .16, `${code} ${people[k].s.toFixed(0)} m: 발밑과 눈 계단이 ${gap.toFixed(2)} m 벌어져요`);
+      // 신발 바닥은 눈에 조금 잠겨요. 눈보다 높으면 떠 보이고, 깊으면 다리가 잘려 보여요. 떨어진 눈덩이가 발을 덮은 데만 더 깊어요.
+      sunk.push(...found);
+      for (const [k, gap] of found.entries()) assert.ok(gap > 0 && gap < .18, `${code} ${people[k].s.toFixed(0)} m: 신발이 눈에 ${gap.toFixed(2)} m 잠겨요`);
     }
   }
+  assert.ok(sunk.filter((gap) => gap > .05 && gap < .1).length > sunk.length * .9, '신발이 눈에 잠기는 깊이가 들쭉날쭉해요');
   const all = rows.reduce((a, b) => a + b);
   assert.ok(rows.every((n) => n > all * .1 && n < all * .5), `층마다 ${rows}`);
+});
+
+test('관중이 딛는 눈 계단을 밑의 비탈이 뚫고 올라오지 않는다', () => {
+  let seen = 0;
+  for (const code of [1234, 225, 50, 261231, 3377]) {
+    const { road, forest } = new Course(code);
+    road.extend(4800);
+    const { crowds, tapes } = buildStage(road, forest);
+    for (const [i, tape] of tapes.entries()) {
+      const people = crowds[i].people.flatMap((p) => { const step = stepAt(road, tape, p.s, p.lat); return step ? [{ ...step, s: p.s }] : []; });
+      for (let from = Math.floor(tape.from / LENGTH) * LENGTH; people.length && from < tape.to; from += LENGTH) {
+        const job = layRoad(road, from, tapes);
+        let step = job.next();
+        while (!step.done) step = job.next();
+        const { position, uv } = step.value.attributes;
+        for (let j = 0; j < uv.count; j++) for (const { s, lat, y } of people) {
+          if (Math.abs(uv.getY(j) * ROAD_SPAN - s) > .25 || Math.abs((uv.getX(j) - .5) * ROAD_SPAN - lat) > .25) continue;
+          seen++;
+          // y는 눈에 7 cm 잠긴 신발 바닥이에요.
+          assert.ok(position.getY(j) < y + .15, `${code} ${s.toFixed(0)} m, 옆으로 ${lat.toFixed(1)} m: 비탈이 발보다 ${(position.getY(j) - y).toFixed(2)} m 높아요`);
+        }
+      }
+    }
+  }
+  assert.ok(seen > 500, `견준 자리 ${seen}`);
 });
 
 test('관중은 정상까지에서만 보이고 여섯 묶음 안에 들어간다', () => {

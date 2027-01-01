@@ -1,6 +1,6 @@
 // 진짜 밤길 사진과 견주는 장면. 늘 같은 길, 자리, 빠르기, 우연으로 찍고 밝기를 적어요. 옛것과 새것의 자리와 빠르기가 같아야 견줄 수 있어요. 진짜 쪽 숫자와 묻는 법은 docs/REALISM.md에 있어요.
 //   node tools/real.mjs 이름 [묶음 road] [장면,…]      → shots/real/이름/장면.jpg. 한 묶음에 75초쯤. URL=…로 다른 버전도 찍어요
-//   묶음: road(버전끼리 견주는 자), woods(숲과 절개지), village(마을), mixed(나무와 창), crowd(관중 바로 앞), replay(밖에서 본 차)
+//   묶음: road(버전끼리 견주는 자), woods(숲과 절개지), village(마을), mixed(나무와 창), crowd(관중 바로 앞), rocks(절개지를 천천히 지날 때), replay(밖에서 본 차)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { sleep, visit } from './browser.mjs';
 
@@ -25,6 +25,10 @@ const SETS = {
   crowd: {
     start: { code: 261230, s: 6, speed: 0 }, lamp: { code: 1234, s: 6, speed: 0 }, dark: { code: 270101, s: 706, speed: 2 }, bend: { code: 3377, s: 298, speed: 2 },
     plain: { code: 261231, s: 6, speed: 0 }, tunnel: { code: 261231, s: 212, speed: 2 }, hood: { code: 1234, s: 572, speed: 2, view: 'hood' }, replay: { code: 261230, s: 690, speed: 14, at: .9 },
+  },
+  rocks: {
+    start: { code: 261230, s: 596, speed: 3 }, lamp: { code: 1234, s: 655, speed: 3 }, dark: { code: 261231, s: 84, speed: 3 }, bend: { code: 3377, s: 350, speed: 3 },
+    plain: { code: 261230, s: 800, speed: 3 }, tunnel: { code: 270101, s: 600, speed: 3 }, hood: { code: 3377, s: 340, speed: 3, view: 'hood' }, replay: { code: 3377, s: 345, speed: 14, at: 1.5 },
   },
   // 여덟 장 모두 다시 보기라 이름은 자리일 뿐이에요. at(초)은 테이프의 어디를 찍는지예요.
   replay: {

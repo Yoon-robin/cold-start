@@ -2,7 +2,7 @@
 
 **바로 하기: https://rally.yoonrobin.xyz**
 
-눈 내리는 밤, 강원도 고갯길을 달리는 브라우저 랠리 게임이에요. 길과 차는 코드로 만들고, 전나무와 소나무, 관중은 빌려 온 모델을, 엔진과 관중 소리는 진짜 녹음을 써요.
+눈 내리는 밤, 강원도 고갯길을 달리는 브라우저 랠리 게임이에요. 길과 차는 코드로 만들고, 전나무와 소나무, 관중, 바위는 빌려 온 모델을, 엔진과 관중 소리는 진짜 녹음을 써요.
 
 ## 실행
 
@@ -104,7 +104,7 @@ npm run party    # 같이 달리는 방의 서버(5186). 개발 서버의 게임
 - `src/view` — three.js 화면. 주행 상태를 읽기만 해요.
 - `src/net` — 같이 달리는 방: 주고받는 말(`protocol.ts`, 서버와 함께 써요), 연결(`party.ts`), 늦게 온 자리로 지금 자리를 셈하기(`follow.ts`).
 - `server` — 방을 맡고 게임 파일도 보여 주는 서버. Node만 있으면 되고 npm 꾸러미는 안 써요.
-- `public` — 여는 동안 보이는 사진, 링크 미리보기 그림, 홈 화면 아이콘(`tools/cover.mjs`), 녹음한 엔진과 관중 소리(`tools/takes.mjs`), 전나무와 소나무(`tools/trees.mjs`), 관중(`tools/people.mjs`).
+- `public` — 여는 동안 보이는 사진, 링크 미리보기 그림, 홈 화면 아이콘(`tools/cover.mjs`), 녹음한 엔진과 관중 소리(`tools/takes.mjs`), 전나무와 소나무(`tools/trees.mjs`), 관중(`tools/people.mjs`), 바위(`tools/rocks.mjs`).
 - `src/audio` — 녹음을 회전수에 맞춰 이어 붙이는 엔진(AudioWorklet), 효과음, 친구 차 소리, 내 음악, 코드라이버 음성(운영체제의 한국어 음성, 처음에는 꺼져 있어요).
 - `src/ui` — 메뉴, 주행 표시, 길 지도, 녹화, 입력, 기록과 설정(localStorage). 제목과 숫자의 글자체(`cold-start.ttf`)는 직접 그린 거예요. `tools/font.mjs`를 고치고 `node tools/font.mjs`로 다시 만들어요.
 
@@ -120,6 +120,7 @@ npm run party    # 같이 달리는 방의 서버(5186). 개발 서버의 게임
 
 - 전나무와 소나무: 99.Miles의 [Low Poly Forest Tree Pack](https://sketchfab.com/3d-models/low-poly-forest-tree-pack-5ff5a51e74324845a4e4905f182dfb2b)과 INT의 [Spruce trees](https://sketchfab.com/3d-models/spruce-trees-43b4157fe30245a88e07141ad39bec27), 둘 다 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 모양을 줄이고 눈을 얹어 그림 한 장으로 다시 구웠어요.
 - 관중: Jungle Jim의 [Background people](https://sketchfab.com/3d-models/background-people-add-on-for-blender-90c6afc1f0374bed98ecf404d9ce228c), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 겨울옷을 입히고 자세를 새로 잡아 그림 한 장으로 다시 구웠어요.
+- 바위: Titaniumwhitefx의 [Alaskan Cliff Rock Chunk 7](https://sketchfab.com/3d-models/alaskan-cliff-rock-chunk-7-free-298ba84ba6894296acae7f4a6fcf69e5)과 [Alaskan Cliff Rock 18](https://sketchfab.com/3d-models/alaskan-cliff-rock-18-free-8cbfcde549384449831b2f82809c825f), 둘 다 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 바위 여섯으로 잘라 모양을 줄이고 그림 한 장으로 다시 구웠어요.
 - 엔진: [Interior Rally Racing Car.wav](https://freesound.org/s/193679/), efksound, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). 조각을 잘라 회전수에 맞춰 이어 붙였어요.
 - 지나가는 차와 관중: 저작권을 내려놓은(CC0) freesound 녹음이에요.
 
