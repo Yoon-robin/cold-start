@@ -65,7 +65,7 @@ export function createMap(canvas: HTMLCanvasElement) {
     ctx.fillStyle = paint;
     ctx.fill();
   };
-  let ahead = 0;
+  let ahead = 0, marked = -1, side = 1, age = 0;
   return (drive: Drive, dt: number, field: Field | null, trace?: readonly number[], guide?: readonly number[]) => {
     const { road, car, spot: { s }, end } = drive, point = project(car);
     const corner = road.notes.find(n => n.kind === 'corner' && (n.s + n.end) / 2 >= s && n.s < end);
@@ -115,6 +115,8 @@ export function createMap(canvas: HTMLCanvasElement) {
       const p = road.at(s - drive.lead), xy = point(p);
       if (xy) {
         ctx.save();
+        // 멀리서는 옅게 스며 나와요.
+        ctx.globalAlpha = Math.min(1, (130 - drive.lead) / 35);
         ctx.translate(...xy);
         ctx.rotate(p.psi - car.psi);
         ctx.fillStyle = fog;
@@ -127,11 +129,17 @@ export function createMap(canvas: HTMLCanvasElement) {
       if (xy) {
         const [x, y] = xy;
         // 차가 옆으로 미끄러지면 꼭짓점이 화살표 옆까지 와요.
-        const label = x > 150 || (x > 50 && x < 100) ? x - 23 : x + 23;
+        const sideAt = (x: number) => (x > 150 || (x > 50 && x < 100) ? -1 : 1);
+        // 경계에 걸친 굽이의 숫자가 이쪽저쪽으로 건너뛰지 않게, 확실히 넘어갔을 때만 옮겨요.
+        if (marked !== corner.s || (sideAt(x - 10) !== side && sideAt(x + 10) !== side)) side = sideAt(x);
+        age = marked === corner.s ? age + dt : 0;
+        marked = corner.s;
         ctx.fillStyle = shade;
         ctx.lineWidth = 4;
-        ctx.strokeText(String(grade), label, y + 8);
-        ctx.fillText(String(grade), label, y + 8);
+        ctx.globalAlpha = Math.min(1, age / 0.3);
+        ctx.strokeText(String(grade), x + side * 23, y + 8);
+        ctx.fillText(String(grade), x + side * 23, y + 8);
+        ctx.globalAlpha = 1;
       }
     }
     if (end - s <= 260) {

@@ -3,6 +3,7 @@ import { CAR, type Car } from '../sim/car.ts';
 import { lookBeside } from '../sim/beside.ts';
 import type { Drive, Impact } from '../sim/drive.ts';
 import type { Fans } from '../sim/stage.ts';
+import { CUES, GAP, SPOTS, takesOf, type Cue } from './cues.ts';
 import engineSource from './engine-worklet.js?raw';
 import { findPlough, guessGear, hearNeighbour, type Neighbour } from './other.ts';
 import { CLOD, type Samples } from './samples.ts';
@@ -50,12 +51,14 @@ const RAIL_POST = 4;
 /** 듣는 자리. 운전석, 달리는 차의 바로 뒤, 세워 둔 차 옆, 길가. 길가에서는 차까지의 거리(m)와 다가오는 빠르기(m/s)에 따라 달라져요. */
 export type Ear = 'seat' | 'chase' | 'parked' | { far: number; closing: number };
 
-/** 문고리가 풀리는 "철컥"과, 문이 닫히며 바깥이 먹먹해지는 "텅" */
-const DOOR_OPEN: readonly Pop[] = [[2100, 2.5, 0.5, 0.03], [820, 2, 0.7, 0.05]], DOOR_SHUT: readonly Pop[] = [[78, 1.1, 5, 0.2], [210, 1.4, 2.6, 0.13], [1500, 2, 0.6, 0.035]];
-/** 계기판 스위치: 누를 때와 뗄 때 */
-const SWITCH: readonly (readonly Pop[])[] = [[[2300, 2.2, 0.6, 0.018], [620, 2, 0.8, 0.03]], [[3100, 2.6, 0.3, 0.014], [900, 2, 0.25, 0.02]]];
-/** 돌림판이 한 칸 넘어가는 소리 */
-const NOTCH: readonly Pop[] = [[2700, 3, 0.4, 0.012], [1150, 2.5, 0.3, 0.016]];
+/** 출발선의 시계는 길 오른쪽에 서 있어요. */
+const CLOCK = 0.18;
+/** 멈춘 동안 바깥 소리가 먹먹해지는 높이(Hz)와, 음악이 남는 몫 */
+const PAUSED = { cover: 600, music: 0.45 };
+/** 소리가 막 열리는 동안 누른 단추는 이 안(ms)에 열리면 그때 들려줘요. 더 늦으면 누른 것과 어긋나요. */
+const OWED = 300;
+/** 걸러 낸 잡음이 커지는 데 걸리는 시간(초). 바로 끝까지 커지면 그 모서리가 "틱" 하고 들려요. */
+const RISE = 0.0015;
 
 /** 깊은 눈에 바퀴가 푹 빠지는 소리 */
 const PLUNGE: readonly Pop[] = [[95, 1, 2.2, 0.3], [260, 0.8, 2.2, 0.26], [700, 0.7, 0.8, 0.18]];
@@ -126,6 +129,13 @@ export class Sound {
   /** 돌고 있는 시동 모터 */
   private starter: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private quiet = 1;
+  private readonly cues: AudioBuffer;
+  /** 소리마다 마지막으로 난 때(초)와 몇 번째 벌인지 */
+  private readonly rung = new Map<Cue, { at: number; take: number }>();
+  /** 나중에 나게 맡겨 둔 소리들 */
+  private readonly booked = new Set<AudioBufferSourceNode>();
+  /** 소리가 아직 안 열려서 못 낸 것 */
+  private owed: { cue: Cue; at: number } | null = null;
   /** 바퀴가 깊은 눈에 빠져 있는지와, 마지막으로 지난 길의 칸 */
   private isSunk = false;
   private cell = 0;
@@ -170,6 +180,13 @@ export class Sound {
     this.scrape = { left: this.layer(grit, 'bandpass', 1500, 0.8, 0.5, -DOOR, this.panel), right: this.layer(grit, 'bandpass', 1500, 0.8, 1.1, DOOR, this.panel) };
     this.howl = this.layer(this.noise, 'bandpass', 520, 5, 1);
     this.sleet = this.layer(this.noise, 'bandpass', 2600, 0.7, 2);
+    this.cues = samples.get('cues', ctx.sampleRate);
+    ctx.addEventListener('statechange', () => {
+      const { owed } = this;
+      if (ctx.state !== 'running' || !owed) return;
+      this.owed = null;
+      if (performance.now() - owed.at < OWED) this.cue(owed.cue);
+    });
     this.clods = samples.get('clods', ctx.sampleRate);
     this.glass = samples.get('glass', ctx.sampleRate);
     this.starterTone = samples.get('starter', ctx.sampleRate);
@@ -215,8 +232,12 @@ export class Sound {
     return node;
   }
 
-  /** 새로 출발할 때 지난 장면에서 울리던 소리를 끊어요. */
-  cut(): void { for (const { gain } of this.fading.splice(0)) gain.setTargetAtTime(0, this.ctx.currentTime, 0.02); }
+  /** 새로 출발할 때 지난 장면에서 울리던 소리와 맡겨 둔 소리를 끊어요. */
+  cut(): void {
+    for (const { gain } of this.fading.splice(0)) gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
+    for (const source of this.booked) source.stop();
+    this.booked.clear();
+  }
 
   /** 말소리가 나오는 동안 다른 소리를 살짝 낮춰요. */
   duck(isSpeaking: boolean): void { this.quiet = isSpeaking ? 0.62 : 1; }
@@ -247,7 +268,7 @@ export class Sound {
     set(this.body.frequency, isReal ? REAL.body : isInside ? 900 + p.tunnel * TUNNEL.engine : 3600, 0.03);
     set(this.shell.frequency, isInside ? SHELL + p.tunnel * TUNNEL.shell : isRunning ? BEHIND : OPEN, 0.03);
     set(this.mix.gain, this.quiet, 0.08);
-    set(this.music.gain, this.volume * this.levels.music * this.quiet, 0.08);
+    set(this.music.gain, this.volume * this.levels.music * this.quiet * (ear ? 1 : PAUSED.music), 0.1);
     // 부딪히는 소리와 코드라이버의 말이 묻히지 않게, 이어지는 소리는 한계보다 낮춰 둬요.
     set(this.engineGain.gain, (isReal ? REAL.size : 0.5) * this.levels.engine * near * (1 + p.tunnel * TUNNEL.power));
     set(this.road.gain, (isReal ? REAL.road : 0.56) * this.levels.road);
@@ -277,7 +298,11 @@ export class Sound {
     this.hearFans(ear ? fans : null, isRunning, now);
     this.hearOther(isRunning && !drive.isBuried ? neighbour ?? findPlough(drive) : null, p.tunnel);
     // 서 있어도 히터 바람이 낮게 깔려요. 눈에 덮이면 바람이 닿지 않아요.
-    if (!isRunning) return this.blow(now, roadside ? ROADSIDE_WIND : 1);
+    if (!isRunning) {
+      this.blow(now, roadside ? ROADSIDE_WIND : 1);
+      set(this.cover.frequency, ear ? OPEN : PAUSED.cover, 0.06);
+      return;
+    }
     set(this.wind.gain.gain, 0.12 + clamp(v / 42, 0, 1) ** 2 * 1.2 + (drive.isBuried ? 0 : drive.storm * 0.1 + drive.chase * 0.7), drive.isBuried ? 0.5 : 0.05);
     set(this.wind.filter.frequency, 180 + v * 9 + drive.chase * 160);
     const passing = lookBeside(drive), rush = clamp(v / 28, 0, 1.2) ** 3 * (drive.isBuried ? 0 : 1);
@@ -299,7 +324,7 @@ export class Sound {
     set(this.howl.gain.gain, gust * 2, 0.15);
     set(this.howl.filter.frequency, 470 + gust * 260 + sway * 110, 0.2);
     set(this.sleet.gain.gain, gust * 2.8 * (0.8 + 0.2 * noise1(now * 7, 13)));
-    set(this.cover.frequency, drive.isBuried ? 210 : OPEN, drive.isBuried ? 0.16 : 0.02);
+    set(this.cover.frequency, drive.isBuried ? 210 : OPEN, drive.isBuried ? 0.16 : 0.07);
   }
 
   /** 길의 턱과 눈밭이 차체를 때려요. 턱은 앞바퀴가 먼저, 뒷바퀴가 조금 뒤에 넘어서 "두둑" 하고 두 번 울려요. */
@@ -374,28 +399,30 @@ export class Sound {
     set(this.howl.gain.gain, Math.max(0, breath - 0.55) * 0.35 * size, 0.4);
     set(this.howl.filter.frequency, 430 + breath * 190, 0.4);
     for (const quiet of [this.beside.left, this.beside.right, this.scrape.left, this.scrape.right, this.sleet]) set(quiet.gain.gain, 0, 0.05);
-    set(this.cover.frequency, OPEN, 0.02);
   }
 
   /** wait초 뒤에 문을 열고 타서 닫아요. shut은 여는 때부터 닫힐 때까지의 시간(초)이에요. */
   board(shut: number, wait = 0): void {
-    const now = this.ctx.currentTime + wait;
-    // 중계 화면을 건너뛰거나 메뉴로 나가면 미리 맡겨 둔 문소리도 cut이 끊어요.
-    this.pop(now + 0.02, this.volume, DOOR_OPEN, -0.4, this.leave(this.buttons));
-    // 타다가 멈추면 문 닫히는 소리도 같이 조용해져요.
-    this.pop(now + shut, 1, DOOR_SHUT, -0.3, this.leave(this.master));
+    // 타다가 멈추면 문소리도 같이 조용해져요.
+    this.cue('doorOpen', { after: wait + 0.02, pan: -0.4, into: this.master });
+    this.cue('doorShut', { after: wait + shut, pan: -0.3, into: this.master });
   }
 
-  /** 단추를 눌렀을 때 */
-  click(): void {
-    const now = this.ctx.currentTime;
-    SWITCH.forEach((pops, i) => this.pop(now + i * 0.07, 1, pops, 0, this.buttons));
-  }
-
-  /** 고를 것이 한 칸 넘어가거나, 결과의 계단이 하나씩 채워질 때. after초 뒤에 나요. */
-  notch(after = 0, power = 1): void {
+  /** 조작과 기록을 알리는 짧은 소리. after초 뒤에 나고, 맡겨 둔 것은 cut이 끊어요. */
+  cue(name: Cue, { after = 0, power = 1, pan = 'isOutside' in CUES[name] ? CLOCK : 0, into = this.buttons }: { after?: number; power?: number; pan?: number; into?: AudioNode } = {}): void {
+    const { ctx } = this, { from, length } = SPOTS[name], last = this.rung.get(name), at = ctx.currentTime + after;
     // 게임패드만으로는 소리가 안 열려요. 멈춘 시계에 맡기면 열리는 순간 한꺼번에 나요.
-    if (this.ctx.state === 'running') this.pop(this.ctx.currentTime + after, power, NOTCH, 0, this.buttons);
+    if (ctx.state !== 'running') { this.owed = after ? null : { cue: name, at: performance.now() }; return; }
+    const { rest = 0 } = CUES[name] as { rest?: number };
+    if (last && Math.abs(at - last.at) < rest) return;
+    const take = ((last?.take ?? -1) + 1) % takesOf(name);
+    this.rung.set(name, { at, take });
+    const source = new AudioBufferSourceNode(ctx, { buffer: this.cues });
+    source.connect(new GainNode(ctx, { gain: power })).connect(this.aside(pan, into));
+    source.start(at, from + take * (length + GAP), length);
+    if (!after) return;
+    this.booked.add(source);
+    source.onended = () => this.booked.delete(source);
   }
 
   /** 눈덩이 하나가 발밑을 때려요. 큰 것은 드물어요. */
@@ -446,7 +473,9 @@ export class Sound {
   private crumple(now: number, into: AudioNode, power: number): void {
     const { ctx } = this;
     const fold = new AudioBufferSourceNode(ctx, { buffer: this.noise, playbackRate: 0.5 });
-    const g = new GainNode(ctx, { gain: 0 });
+    // 0에서는 지수로 커지지 못해서, 첫 값까지 기다렸다가 한 번에 뛰어요.
+    const g = new GainNode(ctx, { gain: 0.001 });
+    g.gain.setValueAtTime(0.001, now);
     for (const [at, size] of [[0.03, 1.1], [0.11, 0.35], [0.16, 0.7], [0.3, 0.16], [0.7, 0.001]]) g.gain.exponentialRampToValueAtTime(size * power, now + at);
     fold.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 520, Q: 0.6 })).connect(g).connect(into);
     fold.start(now, 0.4, 0.8);
@@ -519,8 +548,9 @@ export class Sound {
     const { ctx } = this, out = this.aside(pan, into);
     for (const [frequency, Q, size, length] of pops) {
       const burst = new AudioBufferSourceNode(ctx, { buffer: this.noise });
-      const envelope = new GainNode(ctx, { gain: 0.001 });
-      envelope.gain.setValueAtTime(Math.max(0.001, power * size), at);
+      const envelope = new GainNode(ctx, { gain: 0 });
+      envelope.gain.setValueAtTime(0, at);
+      envelope.gain.linearRampToValueAtTime(Math.max(0.001, power * size), at + RISE);
       envelope.gain.exponentialRampToValueAtTime(0.001, at + length);
       burst.connect(new BiquadFilterNode(ctx, { type: 'bandpass', frequency: frequency * (0.92 + Math.random() * 0.16), Q })).connect(envelope).connect(out);
       burst.start(at, Math.random() * 2, length);

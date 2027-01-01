@@ -407,6 +407,7 @@ export class World {
 
   /** 출발선의 중계 화면을 보여 주는 중인지 */
   get isOpening(): boolean { return this.stand?.isOpening ?? false; }
+  get openingLeft(): number { return this.stand?.openingLeft ?? 0; }
   skipOpening(): void { this.stand?.skip(); this.post.isCut = true; }
 
   /** 화면에 보이는 자리에서 들리는 관중 */

@@ -65,6 +65,8 @@ export class Stand {
   /** 차에 타요. hasOpening이면 출발선의 중계 화면부터 보여 줘요. */
   board(hasOpening = false): void { if (hasOpening) this.opening = 0; else this.boarding ??= 0; }
   get isOpening(): boolean { return this.opening !== null; }
+  /** 중계 화면이 끝날 때까지 남은 시간(초) */
+  get openingLeft(): number { return this.opening === null ? 0 : CUTS_LONG - this.opening; }
   /** 지금 몇 번째 컷인지. 바뀌는 장에서는 번짐을 끊어요. */
   get cut(): number { let t = this.opening ?? 0; return CUTS.findIndex(({ long }) => (t -= long) < 0); }
   /** 중계 화면을 건너뛰고 바로 타요. */

@@ -5,7 +5,7 @@ import { BEAT, fromRow, toRow, type Member } from '../net/protocol.ts';
 import { gridSpot, type Drive } from '../sim/drive.ts';
 import { toHundredths } from '../sim/goal.ts';
 import type { Crew, Friend } from '../view/friends.ts';
-import { formatTime, type Race as Standing } from './hud.ts';
+import { EASE, formatTime, type Race as Standing } from './hud.ts';
 import { buildRoomLink } from './link.ts';
 import type { Driver } from './photo.ts';
 
@@ -219,10 +219,9 @@ export class Lobby {
     get('partyTitle').textContent = !hasRun ? '친구와 달리기' : mine?.time != null && !view.isRacing ? `${order.indexOf(mine) + 1}위` : view.isRacing ? '주행 중' : '경기 종료';
     get('partyRoad').textContent = String(view.code);
     const isAlone = view.members.length === 1;
-    const go = get('go'), invite = get('invite');
-    go.classList.toggle('go', !isAlone);
-    invite.classList.toggle('go', isAlone);
-    const primary = isAlone ? invite : go;
+    // 방장만 출발시킬 수 있어서, 들어온 사람에게는 초대가 가장 큰 단추예요.
+    const go = get('go'), invite = get('invite'), primary = isAlone || !isHost ? invite : go;
+    for (const button of [go, invite]) button.classList.toggle('go', button === primary);
     if (primary.previousElementSibling) primary.parentElement!.prepend(primary);
     const list = get('members'), before = new Map<string, number>();
     if (hasRun && !get('party').hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -232,10 +231,10 @@ export class Lobby {
     list.replaceChildren(...rows);
     for (const row of rows) {
       const top = before.get(row.id);
-      if (top !== undefined && top !== row.offsetTop) row.animate([{ translate: `0 ${top - row.offsetTop}px` }, {}], { duration: 240, easing: 'ease-out' });
+      if (top !== undefined && top !== row.offsetTop) row.animate([{ translate: `0 ${top - row.offsetTop}px` }, {}], { duration: 420, easing: EASE });
     }
     const host = view.members.find((member) => member.id === view.host)!;
-    get('partyWhy').textContent = party!.isAway ? '연결이 끊겨 다시 연결하는 중이에요' : view.isRacing ? '모두 도착하면 다시 출발할 수 있어요' : !isHost ? `방장 ${host.name} 님을 기다리는 중` : isAlone ? '아직 혼자예요' : '모두 모이면 출발해 주세요';
+    get('partyWhy').textContent = party!.isAway ? '연결이 끊겨 다시 연결하는 중이에요' : view.isRacing ? `완주 ${view.members.filter((member) => member.time !== null).length}/${view.members.filter((member) => member.isIn).length}명, 모두 도착하면 다시 출발할 수 있어요` : !isHost ? `방장 ${host.name} 님을 기다리는 중` : isAlone ? '아직 혼자예요' : '모두 모이면 출발해 주세요';
     go.textContent = hasRun ? '한 판 더' : '출발';
     go.hidden = get('otherRoad').hidden = !isHost;
     get('partyPhoto').hidden = !this.lineup.drivers.length || !this.hooks.hasSummit();

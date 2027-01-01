@@ -1,4 +1,5 @@
 import { createRng, lerp } from '../sim/random.ts';
+import { renderCues } from './cues.ts';
 
 const buildBuffer = (seconds: number, rate: number, numberOfChannels = 1) => new AudioBuffer({ length: rate * seconds, numberOfChannels, sampleRate: rate });
 
@@ -104,7 +105,14 @@ function buildStarter(rate: number): AudioBuffer {
   return buffer;
 }
 
-const BUILD = { noise: buildNoise, grit: buildGrit, clods: buildClods, echo: buildEcho, glass: buildGlass, starter: buildStarter };
+function buildCues(rate: number): AudioBuffer {
+  const all = renderCues(rate), buffer = new AudioBuffer({ length: all.length, sampleRate: rate });
+  buffer.getChannelData(0).set(all);
+  return buffer;
+}
+
+// 메뉴에서 바로 쓰는 단추 소리부터 만들어요.
+const BUILD = { cues: buildCues, noise: buildNoise, grit: buildGrit, clods: buildClods, echo: buildEcho, glass: buildGlass, starter: buildStarter };
 type Name = keyof typeof BUILD;
 /** 대부분의 기기가 쓰는 표본 빠르기. 다르면 그때 다시 만들어요. */
 const USUAL_RATE = 48000;
