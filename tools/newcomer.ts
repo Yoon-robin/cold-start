@@ -11,7 +11,7 @@ for (const [name, brakes, late] of kinds) for (const [wait, hold] of [[.25, .15]
       const { car, spot, speed, road } = d, a = road.at(spot.s + 7 + speed * .8), aim = wrap(Math.atan2(a.x - car.x, car.z - a.z) - car.psi);
       const want = Math.abs(aim) < .07 ? 0 : Math.sign(aim); since += 1 / 60; if (want !== steer && since > hold) { steer = want; since = 0; }
       const [note] = findNext(road, spot.s, 1), hot = note && isTooFast(note, note.s - spot.s, speed); red = hot ? red + 1 / 60 : 0; const b = brakes >= 0 && red > late;
-      q.push({ steer, throttle: b ? 0 : 1, brake: b && brakes > 0 ? 1 : 0 }); d.step(q.length > wait * 60 ? q.shift() : { steer: 0, throttle: 1, brake: 0 }, 1 / 60);
+      q.push({ steer, isKey: true, throttle: b ? 0 : 1, brake: b && brakes > 0 ? 1 : 0 }); d.step(q.length > wait * 60 ? q.shift() : { steer: 0, throttle: 1, brake: 0 }, 1 / 60);
     }
    if (d.time >= 60 || d.outcome?.kind === 'finish') firstMin++; if (d.outcome?.kind === 'finish') done++; else causes[(d.outcome as any)?.cause ?? '시간'] = (causes[(d.outcome as any)?.cause ?? '시간'] ?? 0) + 1; dist.push(d.distance);
   }
