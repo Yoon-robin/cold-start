@@ -255,28 +255,31 @@ export function windscreen(parent: THREE.Group, light: THREE.Color, lamps: THREE
       }
       void main() {
         vec2 past = wiped(vPane), uv = vec2(vPane.x / 1.6 + .5, (vPane.y - uOffset) / uSpan);
+        // 눈은 먼 길을 보고 있어서 코앞의 유리에 묻은 것은 초점이 나가요. 방울은 군데군데 모이고 크기가 저마다 달라요. 고르게 뿌리면 눈발이 아니라 물방울무늬 천처럼 보여요.
+        float fresh = min(past.x, 3.) / 3., huddle = soft(vPane * 5.3 + 3.); huddle *= huddle;
         float drops = 0.;
         for (float k = 0.; k < 2.; k++) {
-          vec2 g = vPane * (k == 0. ? 46. : 88.);
+          vec2 g = mat2(.8, .6, -.6, .8) * vPane * (k == 0. ? 21. : 44.) + k * 19.;
           vec3 h = hash(floor(g) + k * 57.);
-          vec2 d = fract(g) - .25 - h.xy * .5;
-          drops += step(h.z, uWet * past.x * .05) * (1. - smoothstep(.03, .22, length(d * vec2(1., .8 + h.x * .5)))) * (.35 + h.y * .5);
+          float size = .06 + .3 * h.z * h.z * h.z, r = length(fract(g) - .5 - (h.xy - .5) * .45);
+          drops += step(1. - (.06 + .5 * uWet) * huddle * fresh, hash(floor(g) + k * 77.).x) * (1. - smoothstep(size * .3, size, r)) * (.2 + .8 * h.x * h.x);
         }
         vec3 film = texture2D(uFilm, uv).rgb;
         // 겹마다 돌려 놓아야 칸을 따라 각진 얼룩이 안 생겨요.
         mat2 turn = mat2(.8, .6, -.6, .8);
-        float blot = soft(vPane * 29.) * .3 + soft(turn * vPane * 71.) * .4 + soft(turn * turn * vPane * 190.) * .3;
-        // 날이 닿지 않는 데에는 잔 물방울과 녹다 만 눈알갱이가 다닥다닥 붙어 있어요.
+        float blot = soft(vPane * 8.) * .3 + soft(turn * vPane * 29.) * .3 + soft(turn * turn * vPane * 83.) * .4;
+        // 날이 닿지 않는 데에는 녹다 만 눈알갱이가 붙어요. 바람이 몬 데에는 다닥다닥하고 그 옆은 거의 비고, 굵은 것은 어쩌다 하나예요. 고르게 깔면 점무늬 천 같고, 다 지우면 유리가 없는 것 같아요(188차례에 둘 다 재 봤어요).
+        float swarm = soft(turn * vPane * 4.3 + 11.) * .62 + soft(vPane * 13. + 5.) * .38; swarm = mix(.34, 1., smoothstep(.26, .74, swarm));
         float specks = 0.;
         for (float k = 0.; k < 3.; k++) {
-          vec2 g = turn * vPane * (k == 0. ? 62. : k == 1. ? 118. : 205.) + k * 19.;
+          vec2 g = turn * vPane * (k == 0. ? 52. : k == 1. ? 104. : 200.) + k * 19.;
           vec3 h = hash(floor(g) + k * 31.);
-          float size = .1 + .3 * h.z * h.z;
-          specks += (1. - smoothstep(size * .55, size, length(fract(g) - .5 - (h.xy - .5) * .5))) * step(.45, hash(floor(g) + k * 77.).x) * (.4 + .6 * h.x);
+          float size = .09 + .34 * h.z * h.z * h.z, r = length((fract(g) - .5 - (h.xy - .5) * .5) * vec2(1., .7 + .5 * h.y));
+          specks += (1. - smoothstep(size * .4, size, r)) * step(1. - (k == 0. ? .6 : .74) * swarm, hash(floor(g) + k * 77.).x) * (.25 + .75 * h.x);
         }
         // 날이 밀어 놓은 젖은 눈이 닦인 자리의 테두리를 따라 두둑하게 남아요.
-        float off = past.y + (blot - .5) * .008, ridge = smoothstep(.0, .004, off) * (1. - smoothstep(.006, .024, off));
-        float slush = smoothstep(.0, .01, off) * (.13 + .17 * smoothstep(.3, .75, blot) + .42 * min(specks, 1.)) + ridge * (.15 + .5 * blot);
+        float off = past.y + (blot - .5) * .014, ridge = smoothstep(.0, .006, off) * (1. - smoothstep(.008, .034, off));
+        float slush = smoothstep(.0, .014, off) * (.07 + .2 * smoothstep(.35, .8, blot) * (.4 + swarm) + .7 * min(specks, 1.)) + ridge * (.06 + .5 * blot * blot);
         float water = film.r * .5 + film.g * .1 + .03 + .02 * min(past.x, 3.);
         float edge = min(.8 - .2 * uv.y - abs(vPane.x), min(uv.y, 1. - uv.y) * uSpan);
         float frost = 1. - smoothstep(.01, .1, edge + (blot - .5) * .09);
@@ -316,20 +319,22 @@ export function sideGlass(parent: THREE.Group, light: THREE.Color) {
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor,
     uniforms: { uWet: { value: 0.45 }, uCrawl: { value: 0 }, uLight: { value: light } },
     vertexShader: `
-      varying vec2 vPane;
+      varying vec2 vPane; varying float vFront;
       void main() {
         vPane = vec2(position.z + step(0., position.x) * 9., position.y);
+        vFront = position.z - mix(-.977, -.273, (position.y - .87) / .58);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: /* glsl */ `
       uniform float uWet, uCrawl;
       uniform vec3 uLight;
-      varying vec2 vPane;
+      varying vec2 vPane; varying float vFront;
       vec3 hash(vec2 p) {
         vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
         q += dot(q, q.yxz + 33.33);
         return fract((q.xxy + q.yzz) * q.zyx);
       }
+      float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(hash(i).x, hash(i + vec2(1., 0.)).x, f.x), mix(hash(i + vec2(0., 1.)).x, hash(i + 1.).x, f.x), f.y); }
       // 칸마다 물방울 하나. x는 덮은 정도, yz는 방울 안의 자리(-1..1)예요.
       vec3 bead(vec2 p, float share, float stretch) {
         vec2 cell = floor(p); vec3 h = hash(cell);
@@ -339,11 +344,13 @@ export function sideGlass(parent: THREE.Group, light: THREE.Color) {
         return vec3(step(.01, size) * (1. - smoothstep(size - soften, size + soften, r)), d / max(size, .01));
       }
       void main() {
-        vec3 drop = bead(vPane * 130., uWet * .45, 1.);
-        vec3 big = bead(vPane * 62. + 7., uWet * .5, 1.); if (big.x > drop.x) drop = big;
+        // 방울은 바람이 몬 데에 모여요. 고르게 흩으면 유리에 구슬을 붙인 것처럼 보여요. 앞쪽 끝은 기둥에 가려 바람이 안 닿으니 비워요.
+        float huddle = soft(vPane * vec2(4.1, 6.3)) * .7 + soft(vPane * 17.) * .3; huddle = (.45 + 1.1 * smoothstep(.25, .8, huddle)) * smoothstep(.0, .12, vFront);
+        vec3 drop = bead(vPane * 130., uWet * .45 * huddle, 1.);
+        vec3 big = bead(vPane * 62. + 7., uWet * .5 * huddle, 1.); if (big.x > drop.x) drop = big;
         // 바람에 밀려 가는 방울. 줄마다 빠르기가 달라요.
         float row = floor(vPane.y * 60.);
-        vec3 run = bead(vec2(vPane.x * 24. - uCrawl * (.4 + hash(vec2(row, 5.)).x), vPane.y * 60.), uWet * .3, .6); if (run.x > drop.x) drop = run;
+        vec3 run = bead(vec2(vPane.x * 24. - uCrawl * (.4 + hash(vec2(row, 5.)).x), vPane.y * 60.), uWet * .3 * huddle, .6); if (run.x > drop.x) drop = run;
         // 방울은 풍경을 뒤집어 비춰요. 위쪽에 환한 눈밭이 초승달처럼 모이고, 나머지는 뒤가 살짝 어둡게 비쳐요.
         // 더 밝히면 까만 숲 앞에서 구슬을 붙인 것처럼 떠요.
         vec3 color = (uLight * 1.8 + vec3(.009, .011, .014)) * smoothstep(-.1, .75, drop.z) * drop.x;

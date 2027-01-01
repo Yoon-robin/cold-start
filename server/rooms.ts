@@ -11,7 +11,8 @@ const LAG = 2;
 
 type Row = Extract<FromGame, { kind: 'at' }>['row'];
 type Say = (message: FromServer) => void;
-interface Seat { readonly id: number; readonly key: string; readonly name: string; say: Say | null; awayAt: number; isIn: boolean; time: number | null; row: Row | null }
+/** hasLeft면 스스로 나간 사람이에요. 그 판을 완주했으면 기록을 견주게 다음 판까지만 남겨 둬요. */
+interface Seat { readonly id: number; readonly key: string; readonly name: string; say: Say | null; awayAt: number; hasLeft: boolean; isIn: boolean; time: number | null; row: Row | null }
 interface Room { readonly id: string; code: number; host: number; seats: Seat[]; startAt: number | null; firstAt: number; races: number }
 
 /** 연결 하나가 앉은 자리. 아직 안 앉았으면 비어 있어요. */
@@ -23,15 +24,15 @@ export class Rooms {
   get size(): number { return this.rooms.size; }
 
   hear(guest: Guest, message: FromGame, now: number): void {
-    if (message.kind === 'open' || message.kind === 'join' || message.kind === 'back') return this.enter(guest, message);
+    if (message.kind === 'open' || message.kind === 'join' || message.kind === 'back') return this.enter(guest, message, now);
     if (!guest.place) return;
     const { room, seat } = guest.place, isHost = room.host === seat.id;
-    if (message.kind === 'leave') this.leave(guest);
+    if (message.kind === 'leave') this.leave(guest, now);
     else if (message.kind === 'road' && isHost && room.startAt === null) {
       room.code = message.code;
       // 지난 판의 시간은 다른 길의 것이라 지워요.
       for (const each of room.seats) { each.isIn = false; each.time = null; }
-      this.tell(room);
+      this.remove(room, room.seats.filter((each) => each.hasLeft));
     } else if (message.kind === 'go' && isHost && room.startAt === null) this.go(room, now);
     else if (message.kind === 'at' && seat.isIn && room.startAt !== null) seat.row = message.row;
     else if (message.kind === 'end' && seat.isIn && seat.time === null && room.startAt !== null) {
@@ -75,9 +76,9 @@ export class Rooms {
     }
   }
 
-  private enter(guest: Guest, message: Extract<FromGame, { kind: 'open' | 'join' | 'back' }>): void {
+  private enter(guest: Guest, message: Extract<FromGame, { kind: 'open' | 'join' | 'back' }>, now: number): void {
     if (message.version !== VERSION) return guest.say({ kind: 'no', why: 'old' });
-    this.leave(guest);
+    this.leave(guest, now);
     if (message.kind === 'open') {
       if (this.rooms.size >= MOST_ROOMS) {
         // 아무도 이어져 있지 않은 방부터 비켜요. 방만 만들고 나가기를 되풀이해도 서버가 막히지 않아요.
@@ -100,7 +101,7 @@ export class Rooms {
       }
       return this.sit(guest, room, message.name);
     }
-    const seat = room.seats.find((each) => each.key === message.key);
+    const seat = room.seats.find((each) => each.key === message.key && !each.hasLeft);
     if (!seat) return guest.say({ kind: 'no', why: 'gone' });
     seat.say = guest.say;
     guest.place = { room, seat };
@@ -112,24 +113,26 @@ export class Rooms {
     const taken = new Set(room.seats.map((each) => each.id));
     let id = 0;
     while (taken.has(id)) id++;
-    const seat: Seat = { id, key: randomBytes(16).toString('base64url'), name, say: guest.say, awayAt: 0, isIn: false, time: null, row: null };
+    const seat: Seat = { id, key: randomBytes(16).toString('base64url'), name, say: guest.say, awayAt: 0, hasLeft: false, isIn: false, time: null, row: null };
     room.seats.push(seat);
     guest.place = { room, seat };
     guest.say({ kind: 'seat', you: id, key: seat.key });
     this.tell(room);
   }
 
-  private leave(guest: Guest): void {
+  private leave(guest: Guest, now: number): void {
     if (!guest.place) return;
     const { room, seat } = guest.place;
     guest.place = null;
-    this.remove(room, [seat]);
+    if (seat.time === null) return this.remove(room, [seat]);
+    Object.assign(seat, { say: null, awayAt: now, hasLeft: true });
+    this.remove(room, []);
   }
 
   private remove(room: Room, gone: readonly Seat[]): void {
     room.seats = room.seats.filter((seat) => !gone.includes(seat));
-    if (!room.seats.length) { this.rooms.delete(room.id); return; }
-    if (!room.seats.some((seat) => seat.id === room.host)) room.host = (room.seats.find((seat) => seat.say) ?? room.seats[0]).id;
+    if (room.seats.every((seat) => seat.hasLeft)) { this.rooms.delete(room.id); return; }
+    if (!room.seats.some((seat) => seat.id === room.host && !seat.hasLeft)) room.host = (room.seats.find((seat) => seat.say) ?? room.seats.find((seat) => !seat.hasLeft)!).id;
     this.settle(room);
     this.tell(room);
   }
@@ -140,6 +143,7 @@ export class Rooms {
   }
 
   private go(room: Room, now: number): void {
+    room.seats = room.seats.filter((seat) => !seat.hasLeft);
     // 연결이 끊긴 사람을 넣으면 아무도 없는 차를 끝까지 기다려요.
     const here = room.seats.filter((seat) => seat.say);
     for (const seat of room.seats) { seat.isIn = here.includes(seat); seat.time = null; seat.row = null; }

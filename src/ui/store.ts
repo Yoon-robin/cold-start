@@ -61,11 +61,14 @@ function save(key: string, value: Record<string, unknown>): void {
   if (write(key, value)) unsaved.delete(key); else unsaved.set(key, value);
 }
 
+/** 이 창이 마지막으로 읽거나 저장한 설정 */
+let seen: Partial<Settings> = {};
+
 export function loadSettings(): Settings {
   const s = load(SETTINGS);
   const number = (key: string, from: number, to: number, other: number) => { const v = s[key]; return typeof v === 'number' && v >= from && v <= to ? v : other; };
   const bool = (key: string, other: boolean) => (typeof s[key] === 'boolean' ? (s[key] as boolean) : other);
-  return {
+  return seen = {
     quality: s.quality === 'low' || s.quality === 'high' ? s.quality : isTouch() ? 'low' : 'high',
     volume: number('volume', 0, 1, 0.8), engine: number('engine', 0, 1, 1), road: number('road', 0, 1, 1), music: number('music', 0, 1, 0.7),
     light: number('light', 0.8, 1.8, 1), sight: number('sight', 46, 76, 58),
@@ -80,7 +83,12 @@ export function loadSettings(): Settings {
   };
 }
 
-export function saveSettings(settings: Settings): void { save(SETTINGS, { ...settings }); }
+/** 이 창에서 바꾼 것만 저장소의 것에 얹어요. 다른 탭에서 바꾼 설정을 덮지 않아요. */
+export function saveSettings(settings: Settings): void {
+  const changed = Object.entries(settings).filter(([name, value]) => seen[name as keyof Settings] !== value);
+  seen = { ...settings };
+  save(SETTINGS, { ...load(SETTINGS), ...Object.fromEntries(changed) });
+}
 
 /** 저장된 글이 망가졌어도 화면과 셈이 견딜 수 있는 가장 큰 값(m, 초) */
 const MOST = 1e6;
@@ -88,7 +96,7 @@ function parseScore(value: unknown): Score {
   if (!isObject(value)) return { sprint: null, endless: 0, reach: 0, slide: 0 };
   const { sprint, endless, reach, slide } = value;
   const distance = (v: unknown) => (typeof v === 'number' && v > 0 && v < MOST ? v : 0);
-  const isValid = Array.isArray(sprint) && sprint.length === SPRINT / SPLIT && sprint.every((t) => distance(t) > 0);
+  const isValid = Array.isArray(sprint) && sprint.length === SPRINT / SPLIT && sprint.every((t, i) => distance(t) > (i ? sprint[i - 1] : 0));
   return { sprint: isValid ? (sprint as number[]) : null, endless: distance(endless), reach: distance(reach), slide: distance(slide) };
 }
 

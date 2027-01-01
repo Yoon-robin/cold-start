@@ -135,7 +135,8 @@ function rock(b: Batch, f: Frame, w: number, d: number, h: number, grade: number
   for (let j = 0, a = rng() * 6.28; j < 6; j++, a += 0.8 + rng() * 0.5) cut(Math.cos(a), rng() * 0.44 - 0.08, Math.sin(a), 0.66 + rng() * 0.3);
   for (let j = 0; j < 4; j++) {
     const a = rng() * 6.28;
-    cut(Math.cos(a), 0.45 + rng() * 0.75, Math.sin(a), (0.62 + rng() * 0.24) * Math.min(1.1, h / w + deep));
+    // 눕혀 깎으면 윗면이 사라져 눈 덮인 천막처럼 뾰족해져요. 가파르게 깎아 모서리만 덜어 내요.
+    cut(Math.cos(a), 0.2 + rng() * 0.46, Math.sin(a), (0.74 + rng() * 0.26) * Math.min(1.1, h / w + deep));
   }
   /** 가운데에서 이 방향으로 나가다 처음 만나는 면 위의 점 */
   function point(a: number, tall: number, flat: number): Vector3 {

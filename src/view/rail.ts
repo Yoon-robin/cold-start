@@ -36,7 +36,11 @@ function reflector(parts: Parts, f: Frame, side: Side, radius: number, soft = fa
 function post(parts: Parts, p: Sample, side: Side) {
   const h = height(p, side), lat = latAt(p, side, p.railFrom), f = frame(p, lat, h);
   const m = parts.metal;
-  m.rod(f(side * 0.265, -1.25), f(side * 0.265, 0.127), 0.072, 0x909699, 8);
+  // 판을 물린 자리는 고정하고 밑동 쪽으로 기울여요.
+  const tilt = (hash(p.s, 5, 7) - .5) * .19, rake = (hash(p.s, 3, 8) - .5) * .21;
+  const top = .11 + hash(p.s, 5, 11) * .071;
+  const axis = (y: number) => f(side * .265 + y * tilt, y, y * rake);
+  m.rod(axis(-1.25), axis(top), .064 + hash(p.s, 2, 9) * .015, hash(p.s, 6, 5) < .22 ? 0x75675a : 0x909699, 8);
   m.box(f, iron, side * 0.15, 0, 0, 0.154, 0.217, 0.116);
   m.box(f, steel, side * 0.127, 0.098, 0, 0.126, 0.016, 0.15);
   for (const dz of [-0.086, 0.04]) for (const y of [-0.082, 0.082]) {
@@ -49,8 +53,8 @@ function post(parts: Parts, p: Sample, side: Side) {
       m.triangle(i, i + 1 + j, i + 1 + (j + 1) % 6);
     }
   }
-  mound(parts.snow, f, side * 0.27, 0.128, 0, 0.115, 0.071, 0.13, frost, 6);
-  const pile = 0.04 + hash(p.s, 1, 4) * 0.135;
+  mound(parts.snow, f, side * .265 + top * tilt, top, top * rake, .098, .023 + hash(p.s, 8, 1) * .078, .11, frost, 6);
+  const pile = .025 + hash(p.s, 1, 4) ** 2 * .27;
   const length = 0.57 + hash(p.s, 2, 1) * 0.52;
   const snow = parts.snow, first = snow.size;
   for (let j = 0; j < 10; j++) {
@@ -130,15 +134,17 @@ export function rails(parts: Parts, road: Road, from: number, to: number) {
     const wear = hash(s, 4, 8), tint = wear < 0.12 ? 0.5 : wear > 0.9 ? 1.3 : 0.68 + 0.4 * wear, shift = hash(s, 5, 4) * 0.03;
     const isBent = railAt(begin, railFrom).lean !== 0;
     const count = end - begin, n = profile.length;
+    const rim: { t: number; point: ReturnType<Frame> }[] = [];
     for (let j = 0; j <= count + 1; j++) {
       if (j === 1 && !isBent && Math.abs(p.k) < 0.025) continue;
       if (j === 3 && count === 4 && !isBent && Math.abs(p.k) < 0.018) continue;
       const t = j === 0 ? -0.109 : j - 1;
       const q = road.at(begin + t), f = frame(q, latAt(q, side, railFrom), height(q, side) + shift);
       const dent = crush(q.s);
+      const overlap = j === 0 ? -0.009 : 0.005 * t / count;
+      rim.push({ t, point: f(side * (.081 + overlap + dent * .37), .157) });
       for (let k = 0; k < n; k++) {
         const [x, y] = profile[k], i = zinc.size;
-        const overlap = j === 0 ? -0.009 : 0.005 * t / count;
         zinc.vertex(f(side * (x + overlap + dent * (1 - 4 * y)), y), 0xffffff, (t + 0.11) / 4.12, (y + 0.16) / 0.32, tint);
         if (j && k) zinc.join(i - n - 1, i - 1, i, i - n);
       }
@@ -153,20 +159,34 @@ export function rails(parts: Parts, road: Road, from: number, to: number) {
       zinc.vertex(edge(side * (face + 0.006), y), 0x57514d, 0, 0.5);
       if (i !== edgeStart) zinc.join(i - 2, i - 1, i + 1, i);
     }
-    // 눈이 끊기는 곳은 마지막 단면을 철판 안으로 접어 열린 면이 보이지 않게 해요.
-    let covered = false;
-    const steps = Math.ceil(count * 2.25);
-    for (let j = 0; j <= steps; j++) {
-      const q = road.at(begin + j * count / steps), f = frame(q, latAt(q, side, railFrom), height(q, side));
-      // 덩어리째 떨어져 나간 데와 소복한 데가 섞여요. 고르면 난간 위에 흰 띠를 두른 것 같아요.
-      const depth = 0.03 + 0.05 * noise1(q.s * 0.19, 17) + 0.07 * noise1(q.s * 0.67, 16) + 0.05 * noise1(q.s * 2.9, 15);
-      const h = Math.max(0, depth), wide = 0.009 + h * 0.63;
-      for (const [x, y, l] of cap) {
-        const i = snow.size;
-        snow.vertex(f(side * (0.079 + x * wide), 0.156 + h * y), frost, 0, 0, l);
-        if (j && (covered || h > 0) && x > -1) snow.join(i - 6, i - 1, i, i - 5);
+    // 굽이에서 눈이 뜨지 않도록 길의 곡선 대신 실제 철판 윗변을 따라가요.
+    const runs = count >= 3 && hash(s, 2, 68) < .6 ? 2 : 1;
+    let segment = 1;
+    for (let r = 0; r < runs; r++) {
+      const room = count / runs, length = .3 + hash(s, r, 41) * Math.min(2.7, room - .46);
+      const start = r * room + .08 + hash(s, r, 42) * (room - length - .16);
+      const depth = .025 + .065 * hash(s, r, 43), lean = hash(s, r, 44) - .5;
+      const steps = 4 + Math.floor(length * 1.4);
+      for (let j = 0; j <= steps; j++) {
+        const endPiece = j === 0 || j === steps;
+        const inset = Math.min(.11, length * .14);
+        const t = start + (endPiece ? (j ? length : 0) : inset + (length - 2 * inset) * (j - 1) / (steps - 2));
+        while (rim[segment].t < t) segment++;
+        const a = rim[segment - 1], b = rim[segment];
+        const center = a.point.clone().lerp(b.point, (t - a.t) / (b.t - a.t));
+        const across = b.point.clone().sub(a.point).setY(0).normalize().multiplyScalar(side);
+        const h = endPiece ? 0 : .02 + (depth - .02) * (.43 + .57 * hash(s + r, j, 45));
+        for (const [x, y, l] of cap) {
+          const i = snow.size, dx = h * (x * .81 + lean * y);
+          const point = center.clone();
+          const chip = (hash(s + r, j, 51 + x * 12) - .5) * h;
+          point.x -= across.z * dx + across.x * chip;
+          point.z += across.x * dx - across.z * chip;
+          point.y += h * (y - lean * x * .43) + (x === .05 ? 0 : chip * .34);
+          snow.vertex(point, frost, 0, 0, l);
+          if (j && x > -1) snow.join(i - 6, i - 1, i, i - 5);
+        }
       }
-      covered = h > 0;
     }
   }
 

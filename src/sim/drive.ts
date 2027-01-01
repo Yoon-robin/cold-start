@@ -258,7 +258,7 @@ export class Drive {
     this.impacts.length = 0;
     if (this.outcome) return this.wind(this.outcome, elapsed);
     if (this.wait > 0) input = this.ready(input, elapsed);
-    else if (!this.started && (input.throttle > 0.05 || input.brake > 0.05)) this.started = true;
+    else if (!this.started && (input.throttle >= 0.05 || input.brake >= 0.05)) this.started = true;
     this.revs += (this.pedal - this.revs) * (1 - Math.exp(-elapsed * (this.pedal > this.revs ? REV.up : REV.down)));
     this.warm(elapsed);
     this.road.extend(this.spot.s + 480, this.car.z - 300);

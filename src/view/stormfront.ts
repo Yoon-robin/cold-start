@@ -49,7 +49,7 @@ export class Stormfront {
           vec2 q = twist * p * 2.1 + 4., curl = vec2(cloud(q), cloud(q + 31.)) - .5;
           float n = cloud(p + curl * .9) * .48 + cloud(twist * q + curl * 1.6) * .3 + cloud(p * 9.3 - uNow * .4 + curl * 2.) * .22;
           float top = 15. + vLayer * 6. + (n - .5) * 26.;
-          float body = smoothstep(top, top - 15., vPane.y) * smoothstep(${(WIDE / 2).toFixed(1)}, ${(WIDE / 2 - 30).toFixed(1)}, abs(vPane.x));
+          float body = (1. - smoothstep(top - 15., top, vPane.y)) * (1. - smoothstep(${(WIDE / 2 - 30).toFixed(1)}, ${(WIDE / 2).toFixed(1)}, abs(vPane.x)));
           // 터널 벽과 만나는 곳이 칼로 자른 듯 보이지 않게 해요.
           body *= mix(1., (1. - smoothstep(2., 5.6, abs(vPane.x))), uTunnel);
           float a = body * clamp(.2 + vLayer * .17 + (n - .5) * 1.5, 0., .96) * uShow * smoothstep(1.5, 9., length(vCar));

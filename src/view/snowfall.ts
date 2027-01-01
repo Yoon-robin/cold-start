@@ -12,7 +12,7 @@ const FOCUS = 9, BLUR = 0.02;
 /** 눈송이가 보이는 가장 작은 반지름(화면 높이의 절반을 1로). 화소보다 작은 눈은 깜박여서, 키운 만큼 옅게 그려요. */
 const SMALLEST = 0.0016;
 /** 등 바로 앞의 낮은 눈. 진짜 밤길 사진에서는 길바닥이 아니라 이 눈이 굵고 노랗게 타요(docs/REALISM.md). 몇 송이만 지나가면 안 보여서 낮은 상자에 따로 몰아요. */
-const BEAM = new THREE.Vector3(11, 1.7, 12), BEAM_SHARE = 0.11;
+const BEAM = new THREE.Vector3(11, 1.7, 12), BEAM_SHARE = 0.2;
 export const LAMPS = 3;
 
 export interface SnowLight { [name: string]: THREE.IUniform; uCar: { value: THREE.Matrix4 }; uLamps: { value: THREE.Vector3[] }; uTints: { value: THREE.Color[] }; uHaze: { value: number[] }; uShade: { value: number[] } }
@@ -66,6 +66,8 @@ export class Snowfall {
     uFlow: { value: new THREE.Vector3() },
     uDoor: { value: new THREE.Vector3(0, 0, 1) },
     uClose: { value: 1.4 },
+    /** 맑은 밤에는 등 앞의 눈도 드물어요. 몇 송이만 환하게 지나가면 차선 조각처럼 보여서 같이 어둡게 해요. */
+    uFew: { value: 1 },
   };
   private readonly geometry: THREE.InstancedBufferGeometry;
   private readonly most: number;
@@ -81,7 +83,7 @@ export class Snowfall {
       transparent: true, depthWrite: false, ...SHINE, side: THREE.DoubleSide, uniforms: this.uniforms,
       vertexShader: /* glsl */ `
         attribute vec4 seed;
-        uniform vec3 uEye, uFront, uBeamAt, uBox, uDrift, uFlow; uniform vec3 uDoor; uniform float uTime, uClose;
+        uniform vec3 uEye, uFront, uBeamAt, uBox, uDrift, uFlow; uniform vec3 uDoor; uniform float uTime, uClose, uFew;
         varying vec2 vShape; varying float vLong; varying vec3 vLight;
         ${SNOW_LIGHT}
         // 등 두 개의 하향등. 등에 가까운 눈이 훨씬 밝고, 등보다 높은 눈은 거의 빛을 못 받아요.
@@ -95,6 +97,7 @@ export class Snowfall {
           return sum;
         }
         ${NEAREST}
+        float pow2(float x) { return x * x; }
         bool isIndoor(vec3 car) { return abs(car.x) < 1.05 && car.y < 1.6 && car.z > -2.08 && car.z < 2.18; }
         void main() {
           float share = fract(seed.w * 37.), few = mix(${NEAR_SHARE}, ${STORM_SHARE}, uStorm);
@@ -112,7 +115,8 @@ export class Snowfall {
           vec4 a = viewMatrix * vec4(p, 1.), b = viewMatrix * vec4(tail, 1.);
           float grain = isNear ? fract(seed.w * 91.) : seed.w;
           grain *= grain;
-          float size = isNear ? .0024 + grain * grain * (isLow ? .016 : .009) + uStorm * .002 : .004 + grain * (.008 + uStorm * .006);
+          // 눈송이는 거의 다 2~3 mm이고 어쩌다 한 송이만 굵어요. 굵은 것이 많으면 길에 차선 조각이 흩어진 것처럼 보여요.
+          float size = isNear ? .0018 + grain * grain * (isLow ? .007 : .008) + uStorm * (isLow ? .0006 : .002) : .004 + grain * (.008 + uStorm * .006);
           float depth = max(.1, -a.z), width = max(size, depth * ${SMALLEST} / projectionMatrix[1][1]) + ${BLUR} * max(0., 1. - depth / ${FOCUS.toFixed(1)});
           vec2 dir = (b.xy / max(.1, -b.z)) - (a.xy / max(.1, -a.z));
           dir = length(dir) > 1e-5 ? normalize(dir) : vec2(0., 1.);
@@ -124,8 +128,11 @@ export class Snowfall {
           vLong = streak / width;
           // 덩이진 눈 몇 송이만 하얗게 타고 나머지는 어스름해야 흩뿌린 색종이처럼 안 보여요.
           float lump = fract(seed.w * 53.) * fract(seed.x * 71.);
-          vLight = snowLight(p, car) + (isLow ? vec3(1., .78, .5) : vec3(1., .9, .76)) * lowBeam(car) * uBeam * mix(isLow ? 900. : 230., 80., uStorm);
+          vLight = snowLight(p, car) + (isLow ? vec3(1., .78, .5) : vec3(1., .9, .76)) * lowBeam(car) * uBeam * mix(isLow ? 900. : 230., isLow ? 30. : 80., uStorm) * uFew;
           vLight *= (isLow ? .12 + 2.4 * lump * lump : .3 + 1.6 * lump) + uStorm * .4;
+          // 바람이 뭉치를 지어 몰고 와서 눈발은 짙은 데와 빈 데가 번갈아 지나가요.
+          vec3 gust = (p - uDrift * .9) * vec3(.43, .7, .31);
+          vLight *= .9 + 2.6 * pow2(.5 + .5 * sin(gust.x + 1.7 * sin(gust.z + gust.y)) * sin(gust.z * 1.3 + 2.1 * sin(gust.x * .6)));
           // 길가 카메라에서는 또렷한 차 앞에 멈춘 듯한 흰 점으로 찍혀서, 등 앞의 눈을 어둡게 해요.
           if (uFlow == vec3(0.)) vLight *= .3;
           // 등 바로 앞의 눈이 등불처럼 하얗게 타지 않게 눌러요.
@@ -135,7 +142,8 @@ export class Snowfall {
           float near = nearest(p - uEye, tail - uEye);
           vec3 rim = abs(p - middle) / box;
           float edge = (1. - smoothstep(.4, .5, max(rim.x, max(rim.y, rim.z))));
-          vLight *= smoothstep(uClose * .35, uClose, near) * (isNear ? edge : smoothstep(uBox.z * .5, uBox.z * .3, near)) * (1. - smoothstep(0., 1.5, dot(p.xz, uDoor.xy) - uDoor.z));
+          // 등 앞의 굵은 눈은 보닛 카메라의 코앞에서 널따란 노란 쐐기가 되니 더 멀리서부터 옅어져요.
+          vLight *= smoothstep(uClose * (isLow ? .8 : .35), uClose * (isLow ? 4. : 1.), near) * (isNear ? edge : (1. - smoothstep(uBox.z * .3, uBox.z * .5, near))) * (1. - smoothstep(0., 1.5, dot(p.xz, uDoor.xy) - uDoor.z));
           if (inside) gl_Position = vec4(2., 2., 2., 1.);
         }`,
       fragmentShader: /* glsl */ `
@@ -176,6 +184,7 @@ export class Snowfall {
     });
     u.uDoor.value.copy(door);
     u.uStorm.value = storm;
+    u.uFew.value = Math.min(1, flakes * 1.1 + storm * 0.5);
     this.geometry.instanceCount = Math.floor(this.most * (0.55 * flakes + storm * (1 - 0.55 * flakes)));
   }
 }

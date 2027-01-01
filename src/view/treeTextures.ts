@@ -273,7 +273,7 @@ function mipmaps(data: Pixels) {
 export function paintForest(): THREE.DataTexture {
   const data = new Uint8ClampedArray(SIZE * SIZE * 4);
   const rng = createRng(6412), crust = snowCrust();
-  profile.forEach((tile, i) => bough(data, tile, createRng(631 + i), crust, false, [0.98, 0.78, 0.39][i]));
+  profile.forEach((tile, i) => bough(data, tile, createRng(631 + i), crust, false, [0.98, 0.64, 0.16][i]));
   bough(data, fan, createRng(438), crust, true, 0.8);
   needlePad(data, tuft, createRng(2217), crust);
   twigs.forEach(tile => shoots(data, tile, rng, false));

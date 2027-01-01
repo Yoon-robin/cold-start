@@ -14,8 +14,8 @@ const GRIPS = [0.2, 0.28, 0.36, 0.45, 0.55];
 /** 처음 온 사람 앞에서 길을 보여 주는 차가 달리는 목표. 더 빠른 목표를 고르면 앞차는 안 밟는데 표지만 빨개져서 서로 다른 말을 해요. */
 export const GUIDE = 1;
 const GAP = 4, PULL = 2.6, TOP = 34, COUNT = SPRINT / GAP;
-/** 받은 시간에 맞추려고 찾아보는 grip의 범위. 이보다 빠르거나 느린 시간은 이 길에서 나올 수 없어요. */
-const SLOWEST = 0.005, FASTEST = 4;
+/** 받은 시간에 맞추려고 찾아보는 grip의 범위. 느린 쪽은 한 시간 넘게 걸린 기록까지 맞춰요. */
+const SLOWEST = 0.00015, FASTEST = 4;
 
 /** 굽이마다 버틸 수 있는 속도로 돌고(빙판은 곧은 길에만 있어요), 그 사이에서는 PULL(m/s²)로 밟고 줄이며 정상까지 가는 차. 길의 모양만 보니 어느 길에서나 어려움이 같아요. */
 function findSpeeds(bends: readonly number[], grip: number): number[] {

@@ -58,6 +58,14 @@ test('켜고 끄기뿐이던 때 저장한 운전 보조를 그대로 잇는다'
   }
 });
 
+test('두 탭에서 서로 다른 설정을 바꿔도 둘 다 남는다', async () => {
+  const other = await import(`../src/ui/store.ts?${'tab'}`) as typeof import('../src/ui/store.ts');
+  const mine = loadSettings(), theirs = other.loadSettings();
+  saveSettings({ ...mine, volume: 0.3 });
+  other.saveSettings({ ...theirs, view: 'hood' });
+  assert.deepEqual([loadSettings().volume, loadSettings().view], [0.3, 'hood']);
+});
+
 test('설정에 이상한 값이 있으면 그것만 기본값으로 읽는다', () => {
   kept.set('cold-start.settings', JSON.stringify({ volume: 9, engine: 0.3, road: -1, sight: '넓게', light: 0, view: 'roof', assist: 'most', hasCalls: true }));
   const { volume, engine, road, sight, light, view, assist, hasCalls } = loadSettings();
@@ -109,6 +117,9 @@ test('망가진 기록은 버리고, 나머지 기록은 그대로 읽는다', (
   assert.deepEqual([sprint, endless, reach, slide], [null, 0, 0, 0]);
   assert.deepEqual([loadBest(2).endless, loadBest(2).reach, loadBest(2).slide], [4200, 900, 51]);
   assert.equal(isNewcomer(), false);
+  // 구간을 거꾸로 지난 기록은 있을 수 없어요.
+  kept.set('cold-start.records', '{"1":{"sprint":[30,60,90,80,150,180]}}');
+  assert.equal(loadBest(1).sprint, null);
   // 버린 기록 때문에 처음 온 사람의 안내까지 사라지지 않아요.
   kept.set('cold-start.records', '{"1":{"endless":1e12}}');
   assert.equal(isNewcomer(), true);

@@ -59,6 +59,8 @@ const OVERLAP = `(() => { const bar = document.querySelector('#result .row'), is
   const boxOf = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom: isStuck && e.closest('#result') && !bar.contains(e) ? Math.min(bottom, lid) : bottom }; };
   const seen = [...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button, .note, #toast, #delta, #lead, #hint, #kmh, #gear, #rev, #resultMore :is(dt, dd), #result :is(h2, p, svg), #menu h1')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ opacityProperty: true }) && !(e.matches('svg') && e.closest('button, .note')); });
   return seen.flatMap((a, i) => seen.slice(i + 1).filter((b) => { const p = boxOf(a), q = boxOf(b); return !a.contains(b) && !b.contains(a) && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 8 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 8; }).map((b) => [a, b].map((e) => e.id || e.className || e.textContent.trim().slice(0, 8)).join('+'))).join(', '); })()`;
+/** 결과 창을 넘겨야 보이는 으뜸 단추 */
+const CUT = `[...document.querySelectorAll('#result:not([hidden]) .go')].filter((e) => e.checkVisibility() && !document.querySelector('dialog[open]') && e.getBoundingClientRect().bottom > innerHeight - 4).map((e) => e.id + ' 단추가 아래로 잘림').join()`;
 /** 카메라 섬 자리에 들어간 글과 단추. 기운 글자와 판의 모서리 몇 점은 봐줘요. */
 const BLOCKED = ({ left, right }) => `[...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button, #hud *, #menu *, #result *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ opacityProperty: true }) && (e.matches('button, #rev') || (!e.childElementCount && e.textContent.trim())) && (r.left < ${left - 10} || r.right > innerWidth - ${right - 10}); }).map((e) => e.id || e.className || e.textContent.trim().slice(0, 12)).join()`;
 
@@ -130,7 +132,7 @@ const jobs = {
         await sleep(wait);
         const hidden = INSETS[size] && await run(BLOCKED(INSETS[size]));
         if (hidden) blocked.push(`${label}: ${hidden}`);
-        const overlap = await run(OVERLAP);
+        const overlap = [await run(OVERLAP), await run(CUT)].filter(Boolean).join(', ');
         if (overlap) crowded.push(`${label}: ${overlap}`);
         pictures.push({ data: await capture(), name: label });
       };
@@ -155,6 +157,14 @@ const jobs = {
       // 사진이 늦으면 차가 앞 굽이를 이미 지났어요. 지난 굽이는 다시 안 세니 아직 안 지난 것을 골라요.
       const bend = await run(`rally.drive.road.notes.find((n, i) => i >= rally.drive.ahead && n.kind === 'corner' && n.s > 700).s`);
       await until(`rally.drive.entry?.corner.s === ${bend}`, { first: `rally.place(${bend} - 12, 14)` }); await run(crash); await until(shown); await take('사고 결과', 600);
+      // 줄 수가 달린 모양에 따라 달라서, 가장 긴 글로 채워 놓고 재요. 눕힌 휴대폰에서 "이어서 달리기"가 반쯤 잘린 채로 있던 것을 우연히 봤어요.
+      if (size === 'wide') {
+        const over = await run(`(() => { const box = document.getElementById('result'), row = [...box.querySelectorAll('#resultMore div')].find((e) => e.textContent.startsWith('이전 기록'));
+          if (row) { row.querySelector('dt').textContent = '이전 기록 1.26\u00a0km'; row.querySelector('dd').textContent = '1.01\u00a0km 더 멀리'; }
+          box.querySelector('figcaption').innerHTML = '<p class="lost"><small>시간을 가장 잃은 곳</small>긴 좌 5 코너 +12.92초</p><p class="won"><small>시간을 가장 번 곳</small>긴 우 5 코너 −16.67초</p>';
+          return box.scrollHeight - box.clientHeight; })()`);
+        if (over > 0) crowded.push(`사고 결과: 가장 길 때 ${over}px 넘쳐요`);
+      }
       await press('#practise'); await until('rally.drive.practice'); await run(`rally.place(rally.drive.practice.end + 12, 14); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('연습을 마치면', 600);
       await press('#carryOn'); await until(`rally.drive.rescues === 2 && !rally.drive.practice`); await take('이어 달리기', 700); await tap(300);
       // 완주와 눈보라는 바로 앞까지 옮겨 놓고 봐요.

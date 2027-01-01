@@ -4,9 +4,51 @@ import * as THREE from 'three';
 import { CAR } from '../src/sim/car.ts';
 import { addMark, findMark, findPull, findSteer, TRACE_STEP } from '../src/sim/trace.ts';
 import { Road } from '../src/sim/road.ts';
-import { buildShell, buildOwnShell, buildDriver, buildHeadlamps, buildPlates, buildShade, buildWheel, buildTails, dent, poseWheel, repaint, MY_NUMBER } from '../src/view/rally.ts';
+import { buildShell, buildOwnShell, buildDriver, buildHeadlamps, buildPlates, buildShade, buildWheel, buildTails, dent, poseWheel, repaint, MY_NUMBER, SLOTS, HALF_TRACK } from '../src/view/rally.ts';
 
 const shell = buildShell();
+
+test('휠 살 열다섯 개 사이로 안쪽의 디스크와 캘리퍼가 보인다', () => {
+  const wheel = new THREE.Mesh(buildWheel());
+  const depth = (angle: number) => {
+    const from = new THREE.Vector3(1, .12 * Math.cos(angle), .12 * Math.sin(angle));
+    return new THREE.Raycaster(from, new THREE.Vector3(-1, 0, 0)).intersectObject(wheel)[0].point.x;
+  };
+  assert.equal(SLOTS, 15);
+  const gaps = [];
+  for (let i = 0; i < SLOTS; i++) {
+    const spoke = depth(2 * Math.PI * i / SLOTS), gap = depth(2 * Math.PI * (i + .5) / SLOTS);
+    assert.ok(spoke - gap > .035);
+    gaps.push(gap);
+  }
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) > .02);
+});
+
+test('보조등 네 개의 광축은 모두 다르고 정면에서 2~5도 벗어난다', () => {
+  const lamps = new THREE.Mesh(buildHeadlamps()), forward = new THREE.Vector3(0, 0, -1);
+  const axes = [-.285, -.095, .095, .285].map(x => {
+    const hit = new THREE.Raycaster(new THREE.Vector3(x, .78, -3), forward.clone().negate()).intersectObject(lamps)[0];
+    const axis = hit.face!.normal;
+    const angle = THREE.MathUtils.radToDeg(axis.angleTo(forward));
+    assert.ok(angle >= 2 && angle <= 5, String(angle));
+    return axis.x.toFixed(3);
+  });
+  assert.equal(new Set(axes).size, 4);
+});
+
+test('네 바퀴 바로 밑은 문턱보다 어둡다', () => {
+  const shade = new THREE.Mesh(buildShade());
+  const darkness = (x: number, z: number) => {
+    const ray = new THREE.Raycaster(new THREE.Vector3(x, 1, z), new THREE.Vector3(0, -1, 0));
+    const { face, barycoord } = ray.intersectObject(shade)[0], c = shade.geometry.attributes.color;
+    return barycoord!.dot(new THREE.Vector3(c.getW(face!.a), c.getW(face!.b), c.getW(face!.c)));
+  };
+  for (const x of [-HALF_TRACK, HALF_TRACK]) {
+    const sill = darkness(x, 0);
+    assert.ok(sill > .82);
+    for (const z of [-CAR.front, CAR.rear]) assert.ok(darkness(x, z) > sill + .06);
+  }
+});
 
 /** from에서 dir로 쏜 선이 side 면에 처음 닿는 거리(m). 안 닿으면 Infinity */
 function reach(side: THREE.Side, from: THREE.Vector3, dir: THREE.Vector3): number {

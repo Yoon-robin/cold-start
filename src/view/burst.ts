@@ -153,7 +153,7 @@ export class Burst {
         void main() {
           float r = length(vec2(vAt.x, max(0., abs(vAt.y) * (vLong + 1.) - vLong))), a = vTint.a;
           // 불티는 머리가 가장 밝고 꼬리로 갈수록 가늘고 어두워요.
-          if (vKind > 1.5) { float head = vAt.y * .5 + .5; gl_FragColor = vec4(vTint.rgb * head * head * smoothstep(.2 + .8 * head, 0., r), 0.); return; }
+          if (vKind > 1.5) { float head = vAt.y * .5 + .5; gl_FragColor = vec4(vTint.rgb * head * head * (1. - smoothstep(0., .2 + .8 * head, r)), 0.); return; }
           // 가장자리를 무늬로 오려 내면 솜뭉치가 돼요. 가운데에서 바깥으로 고르게 옅어지고, 그 안에서 짙기만 달라요.
           if (vKind < .5) { float thin = max(0., 1. - r * r); a *= thin * thin * smoothstep(.12, .8, cloud(vAt * vec2(1.7, 3.1) + 7.) * .6 + cloud(vAt * vec2(4., 8.)) * .4) * 1.5 * smoothstep(0., 1., vLift) * smoothstep(.84, 1.15, max(abs(vCar.x), max(-vCar.z * .7, vCar.y - .5))); }
           else a *= vLong > 0. ? (1. - smoothstep(0., 1., r)) : (1. - smoothstep(.35, 1., r + (cloud(vAt * 2.) - .5) * .8));

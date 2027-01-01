@@ -133,7 +133,9 @@ function paintWeek(): void {
     button.tabIndex = isChosen || (!hasDay && day.name === '오늘') ? 0 : -1;
     button.append(day.name, bar);
     button.onclick = () => {
-      if (day.code !== code) setCode(day.code);
+      // 메뉴를 켜 둔 채 자정을 넘기면 "오늘"은 새 날의 길이에요.
+      const chosen = day.name === '오늘' ? dayCode(new Date()) : day.code;
+      if (chosen !== code) setCode(chosen);
       // 길을 골랐으면 다음은 출발이에요. 바로 Enter를 눌러도 돼요.
       document.querySelector<HTMLElement>('.way')!.focus();
     };
@@ -221,6 +223,14 @@ function keepDistance(): void {
   saveSlide(course.code, drive.longestSlide);
   if (drive.mode === 'endless') saveResult(course.code, 'endless', [], drive.distance);
   else if (drive.mode === 'sprint') saveReach(course.code, drive.distance);
+  warnUnsaved();
+}
+
+let hasWarnedUnsaved = false;
+function warnUnsaved(): void {
+  if (!hasUnsavedRecords() || hasWarnedUnsaved) return;
+  hasWarnedUnsaved = true;
+  toast('저장 공간이 없어요. 창을 닫으면 기록이 사라져요');
 }
 
 /** 겹쳐 둔 지난 장면을 걷는 움직임 */
@@ -334,7 +344,7 @@ function carryOn(): void {
 function showDrive(isBoarding = false): void {
   sound?.cut();
   tape = new Tape();
-  const { mode } = drive, isGuide = mode === 'sprint' && isNewcomer();
+  const { mode } = drive, isGuide = mode === 'sprint' && isNewcomer() && target?.name !== '친구';
   const company = mode === 'sprint' ? { trace: isGuide ? goals[GUIDE].trace : target?.trace ?? [], isGuide } : { farthest: mode === 'endless' ? best.endless : 0 };
   if (!isBoarding) return world.show(drive, company);
   const hasOpening = drive.wait > 0;
@@ -550,7 +560,7 @@ function turnTab(step: 1 | -1): boolean {
 async function startRecording(): Promise<void> {
   if (!Recorder.type) return toast('이 브라우저에서는 녹화할 수 없어요');
   await startAudio();
-  recorder.start(sound!.tap());
+  recorder.start(sound!.tap(), () => void stopRecording());
   paintRecording();
 }
 
@@ -745,19 +755,15 @@ function finishPractice(corner: Corner): void {
   const longest = Math.round(drive.longestSlide);
   paintMore([['권장 속도', `${paceOf(corner)} km/h`], ...(longest > 10 ? [['가장 긴 드리프트', `${longest}\u00a0m`] as [string, string]] : [])]);
   for (const id of ['resultWhy', 'board', 'bends', 'send', 'photo']) get(id).hidden = true;
-  paintButtons('처음부터 달리기', '한 번 더 연습');
+  paintButtons('처음부터', '다시 연습');
   showResult();
 }
 
-let hasWarnedUnsaved = false;
 function finish(): void {
   const { outcome } = drive;
   if (!outcome) return;
   if (drive.practice) return finishPractice(drive.practice);
-  if (hasUnsavedRecords() && !hasWarnedUnsaved) {
-    hasWarnedUnsaved = true;
-    toast('저장 공간이 없어요. 창을 닫으면 기록이 사라져요');
-  }
+  warnUnsaved();
   const isFinish = outcome.kind === 'finish', { isRanked } = drive;
   const before = best;
   const record = before.sprint?.at(-1) ?? Infinity;

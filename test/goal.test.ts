@@ -115,7 +115,7 @@ test('함께 달리는 차는 자취의 점을 지날 때 빠르기가 뚝 바�
 test('친구 기록의 차는 받은 시간에 딱 맞춰 정상에 닿고, 나올 수 없는 시간은 무시한다', () => {
   for (const seed of SEEDS) {
     const { road } = new Course(seed);
-    for (const time of [152.3, 174.7, 209.05, 380]) {
+    for (const time of [152.3, 174.7, 209.05, 380, 1500, 3600]) {
       const match = buildMatch(road, time)!;
       assert.equal(match.time, time);
       assert.equal(match.splits.length, SPRINT / SPLIT);

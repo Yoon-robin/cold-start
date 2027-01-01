@@ -1,5 +1,5 @@
-# 옛 그림 여덟, 새 그림 여덟, 진짜 사진 넷을 섞어 "사진 같은 순서"를 네 번 물어요. 까닭과 읽는 법은 docs/REALISM.md에 있어요.
-#   python tools/rank.py 묶음 옛것 새것      tools/real.mjs로 찍은 이름 둘. 3분쯤이고 브라우저를 안 써요
+# 옛 그림 여덟, 새 그림 여덟, 진짜 사진 넷을 섞어 "사진 같은 순서"를 열여섯 번 물어요. 까닭과 읽는 법은 docs/REALISM.md에 있어요.
+#   python tools/rank.py 묶음 옛것 새것      tools/real.mjs로 찍은 이름 둘. 여덟씩 나눠 묻고 브라우저를 안 써요
 #   python tools/rank.py read 묶음 …        이미 물은 묶음을 (여럿이면 합쳐) 다시 읽기
 # 진짜 사진은 reference/real/의 jpg(git 밖, 출처는 REALISM.md). 물은 그림과 답은 shots/rank/묶음/에 남아요. Pillow와 codex가 필요해요.
 import json, os, random, re, shutil, subprocess, sys
@@ -8,7 +8,8 @@ from glob import glob
 from PIL import Image
 
 SCENES = ('start', 'lamp', 'dark', 'bend', 'plain', 'tunnel', 'hood', 'replay')
-ROUNDS = 4
+# 네 번(32쌍)으로는 거의 같은 그림도 25번과 16번을 오갔어요(188차례).
+ROUNDS, AT_ONCE = 16, 8
 BRIEF = '''첨부한 그림 {n}장(r01~r{n}, 붙인 순서대로)은 눈 내린 밤길을 담았어요. 어떤 것은 진짜 카메라로 찍은 사진이고 어떤 것은 컴퓨터 그림이에요. 몇 장이 진짜인지는 말하지 않아요.
 파일을 읽거나 명령을 돌리지 말고 붙은 그림만 보고 답해요.
 첫 줄: 진짜 사진일 것 같은 순서로 {n}장을 모두 한 줄에, 가장 사진 같은 것부터 쉼표로 (예: r07, r03, …). 동점 없이, 한 장도 빼지 않아요.
@@ -25,7 +26,8 @@ def ask(name, old, new):
         out = folder(name, turn); os.makedirs(out, exist_ok=True)
         items = [(side, scene, f'shots/real/{version}/{scene}.jpg') for side, version in (('옛것', old), ('새것', new)) for scene in SCENES]
         items += [('진짜', str(i), path) for i, path in enumerate(real, 1)]
-        random.Random(turn * 41).shuffle(items)
+        # 이름까지 넣어야 다시 물을 때 순서가 달라져요. 늘 같은 순서면 자리 때문에 생긴 치우침이 합쳐도 안 지워져요.
+        random.Random(f'{name}/{turn}').shuffle(items)
         key = {}
         for i, (side, scene, path) in enumerate(items, 1):
             picture = Image.open(path).convert('RGB'); picture.thumbnail((800, 600)); picture.save(f'{out}/r{i:02d}.jpg', quality=88)
@@ -37,13 +39,15 @@ def ask(name, old, new):
         with open(f'{out}/codex.log', 'w', encoding='utf-8') as log:
             process = subprocess.Popen([*command, '-o', 'last.md', '-'], cwd=out, stdin=subprocess.PIPE, stdout=log, stderr=log)
         process.stdin.write(BRIEF.format(n=len(items)).encode()); process.stdin.close(); running.append(process)
-    for process in running: process.wait(timeout=1200)
+        if len(running) == AT_ONCE or turn == ROUNDS:
+            for process in running: process.wait(timeout=1200)
+            running = []
 
 
 def read(names):
     places, flaws, ahead, passed, pairs = defaultdict(lambda: defaultdict(list)), defaultdict(list), 0, 0, 0
     for name in names:
-        for turn in range(1, ROUNDS + 1):
+        for turn in range(1, len(glob(f'shots/rank/{name}/*.json')) + 1):
             with open(f'{folder(name, turn)}.json', encoding='utf-8') as f: key = json.load(f)
             with open(f'{folder(name, turn)}/last.md', encoding='utf-8') as f: text = f.read()
             order = next(found for line in text.splitlines() if len(found := re.findall(r'r\d\d', line)) >= len(key))

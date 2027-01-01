@@ -31,7 +31,7 @@ const COMMON = /* glsl */ `
     vec3 h = hash3(floor(g) + k);
     float size = max(.28, length(fwidth(g)) * .7);
     float spark = pow(.5 + .5 * sin(dot(eye, h * 90. - 45.) + h.x * 6.28), 24.);
-    return h.y*h.y*h.y*2.4*step(limit,h.z)*smoothstep(size,size*.4,length(fract(g)-.5))*spark*fade;
+    return h.y*h.y*h.y*2.4*step(limit,h.z)*(1.-smoothstep(size*.4,size,length(fract(g)-.5)))*spark*fade;
   }
   float glint(vec2 at, vec3 eye, float far) {
     return crystal(at*120.,eye,0.,.975,(1. - smoothstep(1.5, 9.,far))) + crystal(at*46.,eye,71.,.991,(1. - smoothstep(1.5, 26.,far)));
@@ -275,17 +275,19 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           float drift = smoothstep(.53,.77,wind.r+.38*(wind.g-.5)+.11*(chunk.a-.4))*(.34+.66*detail);
           float dirt = .24*grit.r+.19*streak.r+detail*(dot(grit.gb,vec2(.14,.06))+dot(streak.gb,vec2(.11,.07))+.17*(chunk.a-.4)+.12*(crumb.a-.4));
           float wear = flow.z*.54+tire.x*.46;
+          // 자국은 어디서나 이어지지 않아요. 바퀴마다 몇 미터씩 새 눈에 덮이고, 몇십 미터에 한 번은 통째로 묻혀요. 끊기지 않으면 길을 자로 그은 것 같아요.
+          float bury = smoothstep(.42,.66,soft(vec2(along*.045,lane*9.+40.))*.5+soft(vec2(along*.31,wheel*5.+lane*11.))*(.2+.16*detail)+wind.r*.22);
           // 하룻밤에 지나간 여러 대는 저마다 조금씩 다른 데를 밟아요. 옅은 줄이 겹쳐서 길을 따라 뻗은 결이 돼요.
           float trail = min(.2,wide.x+wide.y*.05), passed = 0.;
           if (indoor < 1.) for (float i = 0.; i < 4.; i++) {
             vec3 went = traffic(along*(.021+.006*i)+i*7.3,lane*(5.+i*3.)+i);
-            passed += (1.-smoothstep(.03,.12+.1*went.z+trail,abs(abs(lat-lane*1.56-(went.x-.5)*1.7)-.72)+dirt*.16))*(.25+.75*went.y);
+            passed += (1.-smoothstep(.03,.12+.1*went.z+trail,abs(abs(lat-lane*1.56-(went.x-.5)*1.7)-.72)+dirt*.3))*went.y*(.3+went.y);
           }
           passed *= smoothstep(0.,.3,abs(lat));
           // 바퀴가 끌고 간 가는 결은 차를 따라 옆으로 흐르고 바퀴가 지난 데에만 또렷해요. 길을 다 덮으면 부챗살처럼 한 점으로 모여 보여요.
           float swept = lat+(soft(vec2(along*.021,60.))-.5)*1.5+(soft(vec2(along*.09,80.))-.5)*.4;
-          float comb = texture2D(map,vec2(swept*.41,along*.0093)).g+texture2D(map,vec2(swept*1.13+.3,along*.021)).b*.6-1.152;
-          comb *= (.25+1.5*min(1.,passed))*(.4+1.2*soft(vec2(swept*.7,along*.09)));
+          float comb = texture2D(map,vec2(swept*.41,along*.019)).g+texture2D(map,vec2(swept*1.13+.3,along*.043)).b*.6-1.152;
+          comb *= (.16+1.3*min(1.,passed))*(.4+1.2*soft(vec2(swept*.7,along*.09)));
           float trod = 1.-smoothstep(2.2,3.3,abs(lat)+dirt*.8);
           float bound = (1.-smoothstep(.51,.71,abs(off)))*smoothstep(0.,.18,abs(lat));
           float rim = abs(off)-.135-.23*tire.y-.16*wear+dirt*.81+drift*.22;
@@ -297,13 +299,13 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           float fade = smoothstep(0.,.17,abs(lat))*detail;
           press = track(trace,along,vec2(fwidth(trace),wide.y))*open*fade;
           press.z *= sign(lat-slip);
-          float cut = (1.-smoothstep(.074,.136+blur,abs(trace)+dirt*.24))*(.39+.57*pass.z)*fade;
+          float cut = (1.-smoothstep(.074,.136+blur,abs(trace)+dirt*.24))*(.16+.8*pass.z)*(1.-bury*.8)*fade;
           vec3 brake = traffic(along*.074,51.);
           float crossRut = abs(lat-(brake.x-.5)*1.71);
           cut = max(cut,detail*smoothstep(.52,.87,brake.z)*(1.-smoothstep(.07,.15+blur,crossRut+grit.r*.11))*.83);
-          float pack = max(rut,cut)*(1.-drift*.75);
+          float pack = max(rut*(1.-bury*.75),cut)*(1.-drift*.75);
           // 아스팔트는 많이 닳은 데의 가운데만 드러나고, 끝이 결을 따라 갉아먹힌 듯 끊겨요.
-          bare = (1.-smoothstep(-blur,blur*1.6,rim+.55-.64*wear+dirt*.5-comb*.7+drift*.41))*rut*open*.8;
+          bare = (1.-smoothstep(-blur,blur*1.6,rim+.55-.64*wear+dirt*.5-comb*.7+drift*.41))*rut*open*.8*(1.-bury);
           vec3 snow = vec3(.79,.84,.91)*(.95+dirt*.42+.19*(wind.g-.5)*detail);
           snow *= 1.-trod*(1.-drift*.8)*clamp(.08+.17*passed-comb*.75,0.,.5);
           // 차선마다 고른 밝기가 가운데에서 맞닿으면, 길을 건너는 자국이 반으로 잘려 보여요.

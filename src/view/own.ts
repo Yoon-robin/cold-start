@@ -45,6 +45,13 @@ const REFLECTION = /* glsl */ `
     outgoingLight *= (.49 + .51 * melt) * (.65 + .47 * grainy + .23 * clump) * mix(.3, 1., smoothstep(.16, .6, vBody.y));
   }
   if (vGloss > 0.) {
+    vec3 upAxis = viewMatrix[1].xyz;
+    bool paint = abs(vGloss-1.) < .001;
+    if (paint) {
+      // 프레스 판의 얕은 울렁임은 긴 반사에만 보여요.
+      vec2 wave = sin(vec2(8.,13.)*vBody.z + vec2(14.,6.)*vBody.y + vBody.x*5.);
+      normal = normalize(normal + .009*(wave.x*upAxis + wave.y*viewMatrix[2].xyz));
+    }
     vec3 ray = reflect(-geometryViewDir, normal);
     vec3 r = ray * mat3(viewMatrix);
     float edge = 1. - saturate(dot(normal, geometryViewDir));
@@ -55,6 +62,14 @@ const REFLECTION = /* glsl */ `
     vec3 night = min(textureLod(surround, r, isPane ? blur - .6 : blur + .6).rgb, 1.);
     // 칠 속의 은가루는 넓게 흩어진 둘레 빛을 칠의 색으로 되돌려요.
     if (!isPane) outgoingLight += mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .4, .3))), .45) * min(textureLod(surround, normalize(r + normal * mat3(viewMatrix)), blur + 3.5).rgb, 1.) * 1.6 * smoothstep(.5, .95, vGloss);
+    if (paint) {
+      float sky = smoothstep(-.16,.76,dot(normal,upAxis));
+      outgoingLight *= .58+.48*sky;
+      // 길가 눈더미가 옆판에 길게 비쳐요. 비스듬히 볼수록 칠보다 반사가 앞서요.
+      float bank = 1.-smoothstep(.025,.23,abs(r.y+.13));
+      night += air*vec3(.32,.39,.51)*bank*(1.-sky);
+      fresnel += .17*edge*edge;
+    }
     vec3 glint = vec3(0.), lamps = vec3(0.);
     #if NUM_POINT_LIGHTS > 0
       for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
@@ -135,7 +150,7 @@ const REFLECTION = /* glsl */ `
       float drip = texture2D(grain, vec2(uv.x * .37 + uv.y * .009, uv.y * .027 + apart)).r;
       // 뒤로 갈수록 말려 든 눈안개가 높이까지 말라붙어요. 꽁무니는 뒷유리 아래까지 뿌예요.
       float tail_ = smoothstep(.62, 2.01, uv.x);
-      float salt = smoothstep(.0, .3, .27 + wake * .25 + tail_ * .22 - uv.y + dust * .2 + speck * .133 + drip * .038);
+      float salt = smoothstep(.0, .3, .27 + wake * .31 + tail_ * .22 - uv.y + dust * .2 + speck * .133 + drip * .038);
       float film = (.38 + .34 * tail_ + .5 * wake) * (1. - smoothstep(.42 + .2 * tail_, .92 + .3 * tail_, uv.y)) * (.3 + .7 * smoothstep(.2, .85, dust + .3 * (speck - .5)) + .2 * drip);
       float crust = min(1., max(salt * (.34 + .36 * speck + .4 * dust), film * (.7 + .3 * speck)));
       // 차 밑에서 올라오는 어둠. 맨 아래는 눈에 가려 하늘도 등불도 못 받아요. 때까지 어두워져야 차가 눈에서 떨어져 보이지 않아요.
@@ -145,7 +160,7 @@ const REFLECTION = /* glsl */ `
       if (vBody.y < .3) crust = max(crust, up * smoothstep(.3, .6, dust + .3 * speck));
       outgoingLight *= (1. - .62 * crust) * low;
       outgoingLight += (air * vec3(.036, .038, .041) + lamps * .16) * crust * low;
-      coat *= 1. - .9 * max(salt, film);
+      coat *= low * (1. - .96 * min(1., max(crust, max(salt, film))));
     }
     outgoingLight += coat * (1. - .85 * vSpokes) * fresnel * (night + glint);
   }
@@ -163,8 +178,17 @@ const REFLECTION = /* glsl */ `
   }
   if (abs(vBody.x) < .12 && abs(vBody.z) < .32 && vBody.y < .32) {
     // 바퀴는 굴러도 바퀴집이 드리우는 그늘은 위에 남아요. 휠에는 길에서 튄 때가 앉아 있어요.
-    outgoingLight *= mix(.55, 1., smoothstep(.19, .206, length(vBody.yz))) * (.26 + .74 * smoothstep(-.31, -.19, vAxleHeight)) * (1. - .83 * smoothstep(.08, .29, vAxleHeight));
+    outgoingLight *= mix(.94, 1., smoothstep(.19, .206, length(vBody.yz))) * (.26 + .74 * smoothstep(-.31, -.19, vAxleHeight)) * (1. - .83 * smoothstep(.08, .29, vAxleHeight));
     float radius = length(vBody.yz), dried = texture2D(grain, vBody.yz * 1.7).r;
+    if (radius < .205) {
+      outgoingLight += air * diffuseColor.rgb * .12;
+      // 살은 바깥으로 갈수록 성겨서, 번진 접시도 가운데가 밝고 테 가까이가 어두워요. 살 뒤의 디스크가 고리로 비쳐요.
+      float cover = min(1., .05 / max(radius, .03)), behind = .5 * smoothstep(.078, .088, radius) * (1. - smoothstep(.138, .15, radius)) + .12;
+      float streak = 1. + .1 * cos(atan(vBody.y, vBody.z) * 15.) * smoothstep(.06, .1, radius);
+      // 테의 턱은 살이 없어 번져도 또렷한 고리로 남아요. 이 고리와 안쪽 어둠이 없으면 회색 원판으로 보여요.
+      float lip = smoothstep(.168, .176, radius) * (1. - smoothstep(.186, .194, radius));
+      outgoingLight *= mix(1., mix(behind, 1.25, cover) * streak + 1.3 * lip, vSpokes);
+    }
     if (radius > .205) {
       float sidewall = smoothstep(.205, .224, radius) * (1. - smoothstep(.26, .288, radius));
       outgoingLight += vec3(.003, .0035, .004) * sidewall * (1. + .18 * cos(radius * 508.));
@@ -174,12 +198,22 @@ const REFLECTION = /* glsl */ `
   }
 `;
 
-/** 빨리 구르는 휠은 셔터가 열린 동안 살이 여러 번 지나가요. 살의 색과 그늘과 깊이가 한 바퀴로 번져서 매끈한 접시처럼 보여요. */
+/** 빨리 구르는 휠은 셔터가 열린 동안 살이 여러 번 지나가요. 살과 그 사이의 어둠이 한 바퀴로 번져 매끈한 접시가 되고, 돌지 않는 캘리퍼만 옅게 비쳐요. */
 const SMEAR = /* glsl */ `
-  float hub = length(position.yz), smear = position.x > .053 && position.x < .12 && hub > .023 && hub < .195 ? spin : 0.;
+  float hub = length(position.yz);
+  bool wheel = abs(position.x)<.12 && hub<.32;
+  // 바퀴가 돌아도 캘리퍼와 접지면은 굴대에서 본 위쪽에 맞춰 남아요.
+  vec2 up = vec2(modelMatrix[1].y,modelMatrix[2].y);
+  bool brake = wheel && abs(gloss-.17)<.001;
+  mat2 fixedHub = mat2(up, -up.y, up.x);
+  float height = dot(up,position.yz);
+  // 살 뒤의 바닥도 앞으로 끌어와 틈을 메워요. 틈이 남으면 달려도 살이 멈춘 듯 또렷해요.
+  bool floorOf = wheel && position.x<0. && hub<.181 && abs(gloss-.48)<.001;
+  float smear = wheel && !brake && hub<.194 && (floorOf || position.x>.07 && hub>.023) ? spin : 0.;
   vSpokes = smear;
   #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
-    vColor.rgb = mix(vColor.rgb, vec3(.125, .134, .148), vSpokes);
+    vColor.rgb = brake ? mix(vColor.rgb, vec3(.085, .078, .078), spin*.9) : mix(vColor.rgb, vec3(.112, .119, .13), vSpokes);
+    if (wheel && abs(gloss-.08)<.001) vColor.rgb *= .09+.91*(1.-smoothstep(-.18,-.09,height));
   #endif`;
 
 /** 카메라가 차를 따라 돌 때 차까지 흐려지지 않게, 차 안처럼 투명도를 0으로 남겨요(post.ts). */
@@ -190,12 +224,26 @@ function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'glass'
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = varying + 'attribute float gloss; uniform float spin;\n' + shader.vertexShader
         .replace('#include <color_vertex>', '#include <color_vertex>\n' + SMEAR)
-        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n objectNormal = normalize(mix(objectNormal, vec3(1., position.yz * 1.6), smear));')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.x = mix(position.x, .098 - .006 * smoothstep(.06, .19, hub), smear * .85);')
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n objectNormal = normalize(mix(objectNormal, vec3(1., position.yz * 1.6), smear)); if(brake) objectNormal.yz=fixedHub*objectNormal.yz;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          transformed.x = mix(position.x, .098 - .006 * smoothstep(.06, .19, hub), smear * (floorOf ? .99 : 1.));
+          if (brake) { transformed.yz = fixedHub * position.yz; transformed.x = mix(position.x, .094 + position.x * .06, spin); }
+          else if (wheel) {
+            transformed.yz += up * max(0., -${CAR.wheelRadius - SUNK + .004} - height);
+            // 테두리에 낀 눈은 번진 접시 뒤로 숨겨요.
+            if (abs(gloss-.08)<.001) transformed.x -= .03 * spin;
+            transformed.x += .006 * sign(position.x) * (1. - smoothstep(-.29, -.235, height));
+          }`)
         .replace('#include <project_vertex>',
-          '#include <project_vertex>\n vPanel = uv; vBody = position; vAxleHeight = (mat3(modelMatrix) * position).y; vGloss = gloss;');
+          '#include <project_vertex>\n vPanel = uv; vBody = position; vAxleHeight = (mat3(modelMatrix) * transformed).y; vGloss = mix(gloss, .46, vSpokes);');
       shader.fragmentShader = varying + 'uniform sampler2D grain; uniform samplerCube surround; uniform float blur; uniform vec3 tail; uniform vec3 air;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
     }
+    if (kind === 'lamp') shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+      if(position.z<0.) {
+        float facing=max(0.,dot(normalize(normalMatrix*normal),normalize(-(modelViewMatrix*vec4(position,1.)).xyz)));
+        // 렌즈 가장자리로 새는 빛은 광축에서 멀어져도 가늘게 남아요.
+        vColor.rgb*=.07+.35*step(1.,vColor.r)+1.7*facing*facing;
+      }`);
     const shadow = kind === 'shade' ? 'if (gl_FragColor.a < .01) discard; gl_FragColor.rgb = vec3(gl_FragColor.a);' : '';
     if (kind !== 'glass') shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>',
       `#include <dithering_fragment>\n${shadow} gl_FragColor.a = 0.;`);

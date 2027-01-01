@@ -17,6 +17,7 @@ export class Shore {
   private readonly sprites: THREE.Sprite[];
   private readonly tints: THREE.Color[] = [];
   private land: Land | null = null;
+  private road: Road | null = null;
 
   constructor() {
     const map = paintGlow();
@@ -26,6 +27,8 @@ export class Shore {
 
   /** dim은 눈보라가 덮은 만큼 1에서 0으로 */
   update(road: Road, s: number, dim: number): void {
+    // 다른 길로 옮기면 지난 길의 불빛을 걷어요.
+    if (road !== this.road) { this.road = road; this.land = null; }
     const land = [road.at(s).land, road.at(s + 260).land].find((land) => land.kind === 'lake');
     if (land && land !== this.land) this.place(road, land);
     const near = this.land ? Math.max(0, this.land.from - s, s - this.land.to) : Infinity, seen = Math.min(1, Math.max(0, (SEEN - near) / 120)) * dim;

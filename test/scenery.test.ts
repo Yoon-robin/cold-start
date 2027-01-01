@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { InstancedMesh, Matrix4, Vector3 } from 'three';
+import { Forest } from '../src/sim/forest.ts';
+import { Road } from '../src/sim/road.ts';
+import { Trees } from '../src/view/trees.ts';
+import { rails } from '../src/view/rail.ts';
+import { batches } from '../src/view/fixtures.ts';
+
+test('숲의 거리 단계가 바뀌어도 밑동과 기울기가 같고 기울기는 6도 이내다', () => {
+  const road = new Road(1234), trees = new Trees(165);
+  road.extend(1800);
+  trees.reset(new Forest(road));
+  const key = (x: number, z: number) => [Math.fround(x), Math.fround(z)].join(',');
+  const seen = new Map<string, number[]>();
+  let leaning = 0;
+  for (const s of [660, 700, 740]) {
+    const { x, z } = road.at(s);
+    trees.update(x, z);
+    const roots = new Map([...trees.cellsNear(x, z)].flat().filter(t => Math.hypot(t.x - x, t.z - z) <= 165).map(t => [key(t.x, t.z), t]));
+    for (const mesh of trees.group.children) {
+      assert.ok(mesh instanceof InstancedMesh);
+      for (let i = 0; i < mesh.count; i++) {
+        const m = new Matrix4();
+        mesh.getMatrixAt(i, m);
+        const p = new Vector3().setFromMatrixPosition(m), id = key(p.x, p.z);
+        const tree = roots.get(id);
+        assert.ok(tree);
+        assert.equal(p.y, Math.fround(tree.y));
+        roots.delete(id);
+        if (seen.has(id)) assert.deepEqual(m.elements, seen.get(id));
+        seen.set(id, m.elements);
+        const angle = new Vector3().setFromMatrixColumn(m, 1).angleTo(new Vector3(0, 1, 0)) * 180 / Math.PI;
+        assert.ok(angle <= 6);
+        if (angle > 5.3) leaning++;
+      }
+    }
+    assert.equal(roots.size, 0);
+  }
+  assert.ok(leaning > 0);
+});
+
+test('직선 난간의 눈은 30 cm에서 3 m 사이로 끊기고 철판이 드러난다', () => {
+  const road = new Road(1234), parts = batches();
+  road.extend(200);
+  const p = road.at(80);
+  road.at = s => ({ ...p, s, x: 0, y: 0, z: -s, psi: 0, bank: 0, k: 0, tunnel: 0, ease: 0, rail: 1, railFrom: -100 });
+  rails(parts, road, 0, 64);
+  const g = parts.snow.geometry(), pos = g.attributes.position, index = g.index!;
+  // 붙어 있는 삼각형을 한 덩이로 모아 기둥 위의 눈과 둔덕을 구분해요.
+  const links = Array.from({ length: pos.count }, () => new Set<number>());
+  for (let i = 0; i < index.count; i += 3) {
+    const ids = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    for (const a of ids) for (const b of ids) links[a].add(b);
+  }
+  const runs: [number, number][] = [], seen = new Set<number>();
+  for (let i = 0; i < pos.count; i++) {
+    if (seen.has(i) || !links[i].size) continue;
+    const group = new Set([i]);
+    for (const j of group) {
+      seen.add(j);
+      for (const k of links[j]) group.add(k);
+    }
+    const ids = [...group];
+    const x = ids.reduce((sum, j) => sum + pos.getX(j), 0) / ids.length;
+    if (x > 4.92 || pos.getY(i) < .67 || pos.getY(i) > 1.04) continue;
+    const along = ids.map(j => -pos.getZ(j));
+    runs.push([Math.min(...along), Math.max(...along)]);
+  }
+  assert.ok(runs.length >= 16);
+  let end = -Infinity;
+  for (const [a, b] of runs.sort(([a], [b]) => a - b)) {
+    assert.ok(a > end && b - a >= .299 && b - a <= 3.001, String(b - a));
+    end = b;
+  }
+});

@@ -13,7 +13,7 @@ export class Sky {
     const material = new THREE.MeshStandardMaterial({ color: 0, roughness: 1, side: THREE.BackSide, depthWrite: false });
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWay;').replace('#include <project_vertex>', '#include <project_vertex>\nvWay = position;');
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWay;').replace('#include <project_vertex>', '#include <project_vertex>\nvWay = position;\n// 거울과 반사에 쓰는 카메라는 하늘보다 가까이까지만 봐서, 하늘을 맨 뒤에 붙여요.\ngl_Position.z = gl_Position.w * .999999;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', /* glsl */ `#include <common>
           varying vec3 vWay; uniform float uClear, uNow, uBare, uDawn; uniform vec3 uMoon;
@@ -39,7 +39,7 @@ export class Sky {
           float star = chance(cell.xy + cell.z * 17.3);
           night += vec3(.8, .9, 1.) * step(.992, star) * exp(-dot(spot, spot) * 38.) * (.02 + .5 * pow(fract(star * 731.), 7.)) * open * smoothstep(.04, .3, rise);
           // 해 뜨기 전: 머리 위는 짙은 파랑, 해가 뜰 쪽의 산 위만 옅은 살구빛이에요.
-          float east = exp(-pow(turn + .5, 2.) * 1.1);
+          float east = exp(-(turn + .5) * (turn + .5) * 1.1);
           vec3 blue = mix(mix(vec3(.190, .225, .290), vec3(.480, .300, .215), east), vec3(.045, .080, .175), smoothstep(-.02, .62, rise));
           night = mix(night, blue * (1. - .42 * thick * smoothstep(.02, .3, rise)), uDawn);
           // 마을이 있는 쪽 구름은 아래에서 누렇게 물들어요.

@@ -47,6 +47,8 @@ export class Other {
   private spin = 0;
   private roll = 0;
   private nod = 0;
+  /** 길이 옆으로 기운 만큼 차도 기운 각 */
+  private lean = 0;
   private steer = 0;
   /** 바퀴가 구른 각 */
   private wheel = 0;
@@ -102,10 +104,12 @@ export class Other {
     this.spin += (HEAVE ** 2 * (aim - this.psi) - 2 * HEAVE * this.spin) * dt;
     const psi = this.psi += this.spin * dt;
     const x = p.x + Math.cos(p.psi) * lat, z = p.z + Math.sin(p.psi) * lat;
-    const height = (ahead: number) => road.height(x + Math.sin(psi) * ahead, z - Math.cos(psi) * ahead, { s: s + ahead, lat, index: 0 });
-    const front = height(CAR.front), rear = height(-CAR.rear);
+    const height = (ahead: number, right: number) => road.height(x + Math.sin(psi) * ahead + Math.cos(psi) * right, z - Math.cos(psi) * ahead + Math.sin(psi) * right, { s: s + ahead, lat: lat + right, index: 0 });
+    const fl = height(CAR.front, -HALF_TRACK), fr = height(CAR.front, HALF_TRACK), rl = height(-CAR.rear, -HALF_TRACK), rr = height(-CAR.rear, HALF_TRACK), front = (fl + fr) / 2, rear = (rl + rr) / 2;
+    const lean = Math.atan2(fr + rr - fl - rl, 4 * HALF_TRACK);
+    this.lean = wasShown ? this.lean + (lean - this.lean) * Math.min(1, dt * 12) : lean;
     this.group.position.set(x, (front + rear) / 2, z);
-    this.group.rotation.set(Math.atan2(front - rear, CAR.front + CAR.rear), -psi, 0);
+    this.group.rotation.set(Math.atan2(front - rear, CAR.front + CAR.rear), -psi, this.lean);
     this.group.updateMatrixWorld();
     this.haze.material.color.copy(BEAM).multiplyScalar(0.16 * lit * (1 - p.tunnel));
     const settle = Math.min(1, dt * 5);

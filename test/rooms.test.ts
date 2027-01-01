@@ -108,6 +108,27 @@ test('달리다 끊긴 사람은 20초만 기다리고, 꽉 찬 방에서는 끊
   assert.equal(late.last('no'), undefined);
 });
 
+test('먼저 완주한 사람이 나가도 그 판의 기록은 남고, 다음 판부터 빠진다', () => {
+  const rooms = new Rooms(), { host, room } = open(rooms), friend = join(rooms, room), third = join(rooms, room, '셋');
+  host.say({ kind: 'go' });
+  host.say({ kind: 'end', time: 150 }, START_AT + 150_000);
+  host.say({ kind: 'leave' }, START_AT + 152_000);
+  const seen = () => friend.last('room')!;
+  // 방장은 바로 넘어가고, 1등의 시간은 그대로예요.
+  assert.deepEqual([seen().host, seen().isRacing, seen().members.map((m) => [m.id, m.time, m.isAway])], [1, true, [[0, 150, true], [1, null, false], [2, null, false]]]);
+  friend.say({ kind: 'end', time: 160 }, START_AT + 160_000);
+  third.say({ kind: 'end', time: 170 }, START_AT + 170_000);
+  assert.deepEqual([seen().isRacing, seen().members[0].time], [false, 150]);
+  friend.say({ kind: 'go' }, START_AT + 180_000);
+  assert.deepEqual(seen().members.map((m) => m.id), [1, 2]);
+  // 완주하지 않고 나간 사람은 바로 빠지고, 마지막 사람까지 나가면 방도 사라져요.
+  third.say({ kind: 'leave' }, START_AT + 190_000);
+  assert.deepEqual(seen().members.map((m) => m.id), [1]);
+  friend.say({ kind: 'end', time: 200 }, START_AT + 400_000);
+  friend.say({ kind: 'leave' }, START_AT + 401_000);
+  assert.equal(rooms.size, 0);
+});
+
 test('방이 다 차면 아무도 없는 방부터 비켜서 새 방을 만든다', () => {
   const rooms = new Rooms(), first = open(rooms);
   for (let i = 1; i < 1000; i++) open(rooms);

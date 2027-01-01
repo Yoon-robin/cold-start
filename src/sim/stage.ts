@@ -60,7 +60,7 @@ export function buildStage(road: Road, forest: Forest): Stage {
   const { crowds, tapes, boards, marshals } = stage;
   const stops = [0, 1, 2].map(n => stopAt(road, forest, n));
   const houses = [...new Set(road.samples.filter(p => p.s <= SPRINT + 60).map(p => p.land))].flatMap(l => housesOf(road, l));
-  const near = (a: Site, b: Site) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2 < .62 ** 2;
+  const near = (a: Site, b: Site) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2 < .54 ** 2;
 
   const signs: { s: number; side: number }[] = [];
   for (const n of road.notes) if (n.kind === 'corner' && n.s < SPRINT + 50) {
@@ -131,8 +131,8 @@ export function buildStage(road: Road, forest: Forest): Stage {
       const people: Person[] = [], isOpen = base !== BEHIND.rail;
       // 줄을 맞추면 복제한 인형 같아요. 아는 사람끼리 두세 무리로 뭉치고 사이는 비어요.
       const knots = [-6.6 + rng() * 2.4, -.8 + rng() * 2.2, 5 + rng() * 2.4];
-      for (let i = 0; i < 120 && people.length < target; i++) {
-        const at = s + clamp(knots[i % 3] + (rng() + rng() + rng() - 1.5) * 4.4, -10.4, 10.4);
+      for (let i = 0; i < 200 && people.length < target; i++) {
+        const at = s + clamp(knots[i % 3] + (rng() + rng() + rng() - 1.5) * 3, -10.4, 10.4);
         const q = site(at, side * (base + (isOpen ? rng() ** 1.4 * 2.7 : rng() * .16)));
         if (!q || people.some(a => near(a, q))) continue;
         const r = rng();
