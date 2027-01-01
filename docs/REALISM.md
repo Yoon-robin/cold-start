@@ -2,18 +2,18 @@
 
 보이는 것은 우리의 지난 버전이 아니라 **진짜 밤길 사진**과 견줘요. 여기에는 지금 꼽히는 흠, 재는 법, 진짜 사진에서 잰 값을 둬요. 규칙은 [LOOP.md](LOOP.md), 지난 점수는 [HISTORY.md](HISTORY.md)에 있어요.
 
-## 지금 (198차례)
+## 지금 (199차례)
 
 아직 사진에 못 미쳐요. 진짜 사진 넷과 섞어 "사진 같은 순서"로 줄 세우면 진짜가 늘 앞의 네 자리(평균 2.5등)를 차지하고, 한 장이라도 앞선 우리 그림은 없어요. 가장 낮은 것은 차가 크게 보이는 장면이에요(`mixed`의 replay 19등).
 
-숲(`woods`)은 상록수를 빌려 온 모델로 바꾼 190차례에 지난 버전보다 나아졌어요(128번 가운데 86번 앞섬). 운전석은 188차례에 나아졌고(86번), 늘 보는 길은 그때 그대로였어요. 밖에서 본 차(`replay`)는 193차례에 옆판을 둥글리고 바퀴를 눈에 묻어 크게 나아졌어요(113번). 194차례에 눈가루와 보조등을 고치니 그 둘은 덜 꼽히지만(46 → 19번), 가드레일이 대신 꼽혀 등수는 거의 그대로예요(73번). 195차례에 난간 기둥과 눈을 저마다 다르게 했지만 여덟 장면에 둘만 크게 보여서 등수는 그대로였고(63번), 198차례에 달 그림자와 틈 그늘을 넣고 뒤범퍼를 올리니 다시 나아졌어요(92번). 숲은 같은 차례에 새벽빛과 먼 산을 바꿔 나아짐의 문턱까지 왔어요(256번 가운데 158번). 관중은 191차례에 사람 모델로 바꾸고 192차례에 눈 계단을 무너뜨려서, 관중 바로 앞(`crowd`)이 나아졌어요(105번). 절개지(`rocks`)도 바위를 모델로 바꿔 나아졌어요(97번). 찌그러진 차(189)는 아직 안 물었어요. 진짜 사진 넷이 모두 보통 차라, 랠리차와 종류가 달라서 밀리는 몫도 섞여 있어요. 겨울 랠리 사진을 받으면 갈아요.
+숲(`woods`)은 상록수를 빌려 온 모델로 바꾼 190차례에 지난 버전보다 나아졌어요(128번 가운데 86번 앞섬). 운전석은 188차례에 나아졌고(86번), 늘 보는 길은 그때 그대로였어요. 밖에서 본 차(`replay`)는 193차례에 옆판을 둥글리고 바퀴를 눈에 묻어 크게 나아졌어요(113번). 194차례에 눈가루와 보조등을 고치니 그 둘은 덜 꼽히지만(46 → 19번), 가드레일이 대신 꼽혀 등수는 거의 그대로예요(73번). 195차례에 난간 기둥과 눈을 저마다 다르게 했지만 여덟 장면에 둘만 크게 보여서 등수는 그대로였고(63번), 198차례에 달 그림자와 틈 그늘을 넣고 뒤범퍼를 올리니 다시 나아졌어요(92번). 숲은 같은 차례에 새벽빛과 먼 산을 바꿔 나아짐의 문턱까지 왔어요(256번 가운데 158번). 199차례에 가로등 둘레의 눈송이와 나무의 생김새를 고치니 그 둘은 절반 아래로 덜 꼽히지만 등수는 그대로예요(74번). 관중은 191차례에 사람 모델로 바꾸고 192차례에 눈 계단을 무너뜨려서, 관중 바로 앞(`crowd`)이 나아졌어요(105번). 절개지(`rocks`)도 바위를 모델로 바꿔 나아졌어요(97번). 찌그러진 차(189)는 아직 안 물었어요. 진짜 사진 넷이 모두 보통 차라, 랠리차와 종류가 달라서 밀리는 몫도 섞여 있어요. 겨울 랠리 사진을 받으면 갈아요.
 
 꼽힌 흠을 많이 꼽힌 차례로 적어요. 위에서부터 고치고, 다시 재면 표를 통째로 바꿔요. "어디서"는 `tools/real.mjs`에 적힌 묶음(`road`, `woods`, `mixed`, `crowd`, `rocks`, `replay`, `moon`)과 장면 이름(bend, hood, lamp 들)이에요. 2번은 받아 둔 모델로 바꿔요([할 일](IMPROVEMENT_LOG.md)).
 
 | # | 무엇 | 어디서 | 진짜는 |
 |---|---|---|---|
-| 1 | 나무의 모양이 서로 닮고 위아래로 길쭉해요. 모델로 바꾼 뒤에도 가장 많이 꼽혀요 | `woods`의 bend, hood, start | 키와 굵기가 들쭉날쭉하고 부러지거나 기운 것이 섞여 있어요 |
-| 2 | 가로등의 번짐이 둥글고 등마다 똑같아요 | `woods`의 start, lamp, bend | 눈이 몰린 데서 덩이져 흩어지고 등마다 밝기가 달라요 |
+| 1 | 나무가 납작한 종이나 모형 같고, 가까운 나무의 가지가 빗살처럼 뭉개져요. 서로 닮았다는 말은 199차례에 절반으로 줄었지만 나무는 여전히 가장 많이 꼽혀요 | `woods`의 bend, hood, start | 가지마다 눈덩이의 두께가 다르고, 사이로 줄기와 어두운 속이 보여요 |
+| 2 | 가로등 둘레와 유리 앞의 눈발이 고르고 많아요 | `woods`의 lamp, plain, start | 눈송이의 크기가 제각각이고 몰린 데와 빈 데가 뚜렷해요 |
 | 3 | 관중의 발이 눈 위에 떠 보이고, 자세가 뻣뻣하고 간격이 고르게 늘어서 보여요 | `crowd`의 start, plain, bend, dark | 발은 눈에 잠기고 발밑이 어두워요. 몇은 서로 보며 이야기해요 |
 | 4 | 바위에 얹힌 눈의 두께가 고르고, 바위와 눈의 경계가 딱딱해요 | `rocks`의 start, bend, `replay`의 bend | 눈은 턱에 두껍게, 가파른 데는 얇게 얹히고 바위 밑으로 스며들어요 |
 | 5 | 차체가 각지고 표면이 매끈한 플라스틱 같아요 | `replay`의 tunnel, hood | 판마다 비침이 어긋나고 눈과 때가 얼룩져요 |
@@ -70,6 +70,7 @@
 | 눈보라 속 앞유리 셋: [뉴펀들랜드](https://commons.wikimedia.org/wiki/File:Driving_in_a_Newfoundland_blizzard_-_Flickr_-_pinemikey.jpg), [눈보라를 뚫고](https://commons.wikimedia.org/wiki/File:Driving_Through_A_Blizzard_(16252585287).jpg), [콜로라도와 와이오밍](https://commons.wikimedia.org/wiki/File:Driving_Blizzard_-_Colorado-Wyoming_Border_-_Flickr_-_gregor_y.jpg) | 눈송이와 앞유리의 방울은 크기가 제각각이고 고르게 퍼지지 않고 몰려 있어요 |
 | 눈길 넷: [댈러스](https://commons.wikimedia.org/wiki/File:Dallas_snow_2021.jpg), [켈랑퀼래](https://commons.wikimedia.org/wiki/File:Road_at_Kelankyl%C3%A4_20050309.jpg), [핀란드 21번 국도](https://commons.wikimedia.org/wiki/File:Finnish_national_road_21,_Ala-Kilpisj%C3%A4rvi.JPG)(두 장) | 길을 가로질러 잰 밝기의 오르내림은 다져진 길이 2~4%, 자국이 드러난 길이 8~11%예요. 우리는 5~15%예요 |
 | 스웨덴 랠리 2020 넷: [에번스](https://commons.wikimedia.org/wiki/File:EvansRallySweden2020(2).jpg), [라피](https://commons.wikimedia.org/wiki/File:LappiRallySweden2020(3).jpg), [로반페라](https://commons.wikimedia.org/wiki/File:KalleRallySweden2020(2).jpg), [베이뷔의 i20](https://commons.wikimedia.org/wiki/File:VeibyRallySweden2020(1).jpg) | 미끄러질 때 바퀴 뒤의 눈은 거의 안 비치게 희고 차 키의 두 배까지 솟아요. 위 끝은 깃털처럼 갈라지고 속에도 밝고 그늘진 데가 있어요. 곧게 달릴 때는 범퍼 높이까지 짙고 그 위로 옅은 김이 떠요. 앞바퀴의 눈은 문턱을 따라 낮게 말려 나와요 |
+| 눈 오는 밤의 가로등 넷(뉴저지): [나트륨등, 굵은 눈](https://commons.wikimedia.org/wiki/File:2025-12-14_05_13_01_A_sodium_vapor_street_light_during_a_heavy_snowfall_at_night_along_Pioneer_Boulevard_in_Westampton_Township,_Burlington_County,_New_Jersey.jpg), [나트륨등, 보통 눈](https://commons.wikimedia.org/wiki/File:2024-02-17_03_56_22_A_sodium-vapor_street_light_during_a_moderate_snowfall_at_night_along_Aquetong_Lane_in_the_Mountainview_section_of_Ewing_Township,_Mercer_County,_New_Jersey.jpg), 유도등, LED등 | 심지 둘레만 밝고, 그 밖은 빛 받은 눈송이 낱낱이에요. 별 모양 줄기는 없어요. 등에서 2 m 떨어진 데의 가운데 밝기는 84~126, 밝은 1%는 160~247, 낱알(표준편차)은 14~41이에요. 우리는 63과 8.6이에요(199차례) |
 | [밤의 계기판](https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search=car+dashboard+night) | 눈금만 빛나고 둘레는 까매요 |
 
 눈보라(콜로라도)와 밤의 계기판은 사진 주소를 적어 두지 않아서 찾는 화면으로 이어져요.

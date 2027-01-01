@@ -42,3 +42,10 @@ test('화면에 적은 소리 이름이 모두 있는 소리다', () => {
   assert.ok(named.length > 15);
   for (const name of named) assert.ok(name === '' || name in CUES, name);
 });
+
+test('키보드로 밟는 것은 휴대폰에도 단추가 있다', () => {
+  const input = readFileSync(new URL('../src/ui/input.ts', import.meta.url), 'utf8'), page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const pedals = /type Pedal = ([^;]+);/.exec(input)![1].split('|').map((name) => name.trim().slice(1, -1));
+  assert.ok(pedals.length >= 5);
+  for (const pedal of pedals) assert.ok(page.includes(`data-pedal="${pedal}"`), pedal);
+});

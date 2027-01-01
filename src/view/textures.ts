@@ -243,7 +243,7 @@ export function paintGlow(isSmeared = false): THREE.DataTexture {
       const c = x / r, s = y / r, grain = 0.5 * softNoise(c * 3, s * 3, 5) + 0.7 * softNoise(c * 9, s * 9, 6) + 0.6 * softNoise(c * 26, s * 26, 7);
       light *= 1 + 0.5 * grain * smoothstep(0.03, 0.3, r);
       const along = x * 0.2 + y * 0.98, off = (x * 0.98 - y * 0.2) / (0.012 + 0.05 * r);
-      light += 0.05 * Math.exp(-off * off) * Math.max(0, 1 - r / (along > 0 ? 0.92 : 0.6)) ** 2;
+      light += 0.018 * Math.exp(-off * off) * Math.max(0, 1 - r / (along > 0 ? 0.92 : 0.6)) ** 2;
     }
     // 세기를 색과 투명도에 반씩 나눠 담아요. 한쪽에만 담으면 옅은 꼬리가 여덟 비트의 계단으로 끊겨 둥근 고리가 보여요.
     const half = Math.sqrt(Math.min(1, light));

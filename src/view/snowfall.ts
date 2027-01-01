@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { airGlow, BARE_REACH } from './haze.ts';
+import { Swarm } from './swarm.ts';
 
 const BOX = new THREE.Vector3(44, 18, 60);
 /** 전조등 바로 앞의 눈은 따로 촘촘히 채워요. 넓은 상자에 고르게 뿌리면 빛줄기 안에는 몇 송이밖에 없어요. 눈보라에서는 길이 보이도록 이 몫과 밝기를 줄여요. */
@@ -73,6 +74,7 @@ export class Snowfall {
   };
   private readonly geometry: THREE.InstancedBufferGeometry;
   private readonly most: number;
+  private readonly swarm: Swarm;
   private readonly placed = new THREE.Matrix4();
 
   constructor(count: number) {
@@ -160,6 +162,8 @@ export class Snowfall {
     this.mesh = new THREE.Mesh(g, material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
+    this.swarm = new Swarm(this.light, this.uniforms.uFlow, count > 10000 ? 5 : 2);
+    this.mesh.add(this.swarm.mesh);
   }
 
   /** 이보다(m) 가까운 눈은 옅어져요. 멀리 당겨 찍는 렌즈에서는 코앞의 눈이 종잇조각처럼 커져요. */
@@ -187,6 +191,7 @@ export class Snowfall {
     u.uDoor.value.copy(door);
     u.uStorm.value = storm;
     u.uFew.value = Math.min(1, flakes * 1.1 + storm * 0.5);
+    this.swarm.update(dt, wind, lamps, Math.min(1, flakes + storm));
     this.geometry.instanceCount = Math.floor(this.most * (0.55 * flakes + storm * (1 - 0.55 * flakes)));
   }
 }

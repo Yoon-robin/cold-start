@@ -42,7 +42,7 @@ export const LAMP_HAZE = /* glsl */ `
     // 안개를 여러 번 거친 빛은 등의 색이 더 짙어요. 눈밭에 떨어진 빛까지 그만큼 짙으면 모래처럼 보여요.
     vec3 deep = lamp * lamp / max(max(lamp.r, max(lamp.g, lamp.b)), 1e-4);
     // 멀리서 새로 켜지는 등은 눈에 띄지 않게 서서히 밝아져요.
-    return deep * seen * mix(.045, .4, core) * cone * (1. - smoothstep(30., 58., gap)) * smoothstep(3., 20., gap) * step(0., along);
+    return deep * seen * mix(.04, .3, core) * cone * (1. - smoothstep(30., 58., gap)) * smoothstep(3., 20., gap) * step(0., along);
   }`;
 /** 해 뜰 쪽의 공기에 더해지는 빛. three는 셰이더마다 값을 베껴 두지만 맨 배열은 그대로 나눠 써서, 여기 한 번 적으면 모든 재질에 닿아요. */
 export const sunward = new Float32Array(3);

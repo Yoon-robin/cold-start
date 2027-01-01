@@ -187,9 +187,18 @@ const BEND = /* glsl */ `
   transformed.xz *= 1. + crown * (.22 * sin(position.y * .83 + own.x * 3.) + .27 * sin(around + own.y + position.y * .31) + .24 * sin(position.y * 2.3 + own.y * 5. + 1.9 * sin(around * 2. + own.x)));
   // 나무마다 원뿔에 가깝기도 기둥에 가깝기도 하고, 그늘에서 자란 것은 아래 가지가 말라 떨어졌어요.
   // 높이 자란 것은 가지가 듬성듬성 빠지고 꼭대기가 뭉툭해져요. 작은 나무를 그대로 키우면 칼처럼 뾰족해 보여요.
-  float shaded = fract(own.x * 1.31 + own.y * 2.17), slim = sin(own.x * 5. + own.y * 3.), old = smoothstep(.95, 1.6, length(instanceMatrix[1].xyz));
+  float shaded = fract(own.x * 1.31 + own.y * 2.17), slim = .22 + .78 * sin(own.x * 5. + own.y * 3.), old = smoothstep(.95, 1.6, length(instanceMatrix[1].xyz));
   if (leaf > .75) transformed.xz *= 1. + old * (.17 * sin(position.y * 1.37 + own.x * 9. + 1.6 * sin(around + own.y)) + .5 * smoothstep(7., 12., position.y) * fract(own.y * 1.9));
   if (leaf > .75) transformed.xz *= (1. + .5 * slim * (position.y / 12. - .42)) * mix(1., .3, step(.9, position.y) * (1. - smoothstep(0., 1.4, position.y - 5. * shaded * shaded)));
+  // 눈을 많이 인 나무는 가지가 아래로 처지고, 털어 낸 나무는 위로 들려요. 가지 층의 사이도 나무마다 달라요. 줄기(뿌리에서 가까운 데)는 그대로예요.
+  float stem = max(0., length(position.xz) - .25);
+  transformed.y += smoothstep(.6, 3., position.y) * (stem * mix(-.62, .3, fract(own.x * 2.7 + own.y * 1.3)) * (leaf > .25 && color.b > 7.5 ? 1. : 0.) + .34 * sin(position.y * .62 + own.y * 3.) + .2 * sin(position.y * 1.5 + own.x * 5.));
+  // 열둘에 하나는 눈 무게에 꼭대기가 부러졌어요. 부러진 데는 비스듬하고, 그 아래 가지는 좁게 남아요. 위는 줄기 안으로 접어 넣어요.
+  float snap = fract(own.x * 3.7 + own.y * 5.1) < .08 && color.b > 7.5 ? 6.5 + 3. * fract(own.y * 4.3) + .7 * sin(around + own.x) + .25 * sin(around * 3. + own.y * 2.) : 99.;
+  transformed.xz *= 1. - .62 * smoothstep(snap - 3.2, snap, position.y);
+  if (position.y > snap) { transformed.y = snap + .5 * fract(position.x * 7.); transformed.xz *= .2; }
+  // 꼭대기까지 곧게 좁아지면 깎은 연필 같아요. 윗가지 몇 층은 나무마다 다르게 벌어져요.
+  if (leaf > .25 && color.b > 7.5) transformed.xz *= 1. + smoothstep(6.5, 10., position.y) * max(0., .16 + .3 * sin(position.y * 2.9 + own.x * 4. + .8 * sin(around + own.y * 2.)));
   transformed.xz += (.0032 * position.y * position.y + .03 * pow(max(0., position.y - 9.), 2.) * sin(own.y * 7.)) * vec2(sin(own.x), cos(own.y));`;
 
 /** 그림자에 그리는 나무. 밑동에 깐 눈 접시는 빼요. */

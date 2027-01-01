@@ -57,6 +57,14 @@ test('등이 바닥에 떨구는 빛은 색이 보일 만큼 짙지만, 흰 눈�
   assert.equal(seen.size, 2);
 });
 
+test('가로등은 새것과 오래 켠 것이 섞여 밝기가 저마다 다르다', () => {
+  const road = new Road(1234);
+  road.extend(3200);
+  const bright = new Set<string>();
+  for (let s = 0; s < 3000; s += 7) for (const { yaw, color } of findLamps(road, s, 4, [])) if (yaw !== undefined) bright.add(Math.max(color.r, color.g, color.b).toFixed(2));
+  assert.ok(bright.size >= 4 && Math.max(...[...bright].map(Number)) > Math.min(...[...bright].map(Number)) * 1.4, [...bright].join(' '));
+});
+
 test('가로등은 길을 따라 거의 이어지고, 끊겨서 전조등만 남는 곳도 조금 있다', () => {
   let dark = 0, count = 0;
   const longest: number[] = [];

@@ -25,14 +25,18 @@ import { paint, paintGlow } from './textures.ts';
 
 /** 터널등 */
 export const SODIUM = new THREE.Color(1, 0.6, 0.22);
-/** 가로등 불빛. 낡은 나트륨등은 진한 주황이고, 고장 나 바꿔 단 LED등은 푸르게 희어요. */
-const STREET = { sodium: new THREE.Color(1.27, 0.87, 0.48), led: new THREE.Color(0.79, 0.92, 1.05) };
+/** 가로등 불빛. 낡은 나트륨등은 진한 주황이고, 고장 나 바꿔 단 LED등은 푸르게 희어요. 오래 켠 등(worn)은 더 어둡고, 나트륨은 더 붉어요. */
+const STREET = { sodium: new THREE.Color(1.27, 0.87, 0.48), wornSodium: new THREE.Color(0.86, 0.52, 0.25), led: new THREE.Color(0.79, 0.92, 1.05), wornLed: new THREE.Color(0.53, 0.63, 0.66) };
+type Bulb = keyof typeof STREET;
 /** 불빛의 번짐은 바닥에 떨어진 빛보다 색이 짙어요(haze.ts의 deep과 같은 셈). */
 const deepen = (c: THREE.Color) => c.clone().multiply(c).multiplyScalar(1.1 / Math.max(c.r, c.g, c.b));
 /** 등불 한가운데의 세기. 카메라는 등의 모양이 안 보일 만큼 하얗게 타요. */
 const HOT = 5;
 /** 91은 출발선에서 앞의 첫 등이 나트륨, 그다음이 LED가 되는 씨앗이에요. */
-const bulbAt = (p: Sample): keyof typeof STREET => (hash(Math.round(p.s / LAMP_GAP), 0, 91) < 0.36 ? 'led' : 'sodium');
+function bulbAt(p: Sample): Bulb {
+  const n = Math.round(p.s / LAMP_GAP), isWorn = hash(n, 1, 91) < 0.38;
+  return hash(n, 0, 91) < 0.36 ? (isWorn ? 'wornLed' : 'led') : isWorn ? 'wornSodium' : 'sodium';
+}
 type Surface = 'road' | 'bank' | keyof Parts;
 /** 땅마다 붙이는 이름 */
 const PLACES = {
@@ -134,7 +138,7 @@ export class Roadside {
   private readonly bank = new Batch();
   private readonly pieces = new Map<number, THREE.Group>();
   private readonly materials: Record<Surface, THREE.Material>;
-  private readonly glows: Record<keyof typeof STREET, THREE.SpriteMaterial>;
+  private readonly glows: Record<Bulb, THREE.SpriteMaterial>;
   private readonly uCar = { value: new THREE.Matrix4() };
   private road!: Road;
   private mode!: Mode;
@@ -171,11 +175,8 @@ export class Roadside {
       neon: new THREE.MeshBasicMaterial({ ...shared, color: NEON }),
       shine: new THREE.MeshBasicMaterial({ ...shared, map: softLight(), ...SHINE, transparent: true, depthWrite: false }),
     };
-    const glow = { map: paintGlow(true), ...SHINE, depthWrite: false, fog: true };
-    this.glows = {
-      sodium: new THREE.SpriteMaterial({ ...glow, color: deepen(STREET.sodium).multiplyScalar(HOT) }),
-      led: new THREE.SpriteMaterial({ ...glow, color: deepen(STREET.led).multiplyScalar(HOT) }),
-    };
+    const map = paintGlow(true), glow = (bulb: Bulb) => new THREE.SpriteMaterial({ map, ...SHINE, depthWrite: false, fog: true, color: deepen(STREET[bulb]).multiplyScalar(HOT) });
+    this.glows = { sodium: glow('sodium'), wornSodium: glow('wornSodium'), led: glow('led'), wornLed: glow('wornLed') };
   }
 
   /** 달리는 방식만 바뀌었으면 출발선 둘레는 그대로 써요. 방식마다 다른 표지는 1 km부터 나와요. */
@@ -304,7 +305,7 @@ export class Roadside {
       const p = road.at(s);
       if (!p.isLit || p.tunnel) continue;
       const bulb = bulbAt(p);
-      streetLight(parts, road, p, bulb === 'led' ? parts.led : parts.lamp, this.glows[bulb], group);
+      streetLight(parts, road, p, bulb === 'led' || bulb === 'wornLed' ? parts.led : parts.lamp, this.glows[bulb], group);
     }
     for (const note of road.notes) {
       if (note.end < from || note.s - 45 >= to) continue;
