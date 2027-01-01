@@ -206,7 +206,7 @@ function askKey(button: HTMLElement): void {
 }
 
 function applySettings(): void {
-  for (const name of ['quality', 'view', 'assist', 'damage', 'light', 'sight', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
+  for (const name of ['quality', 'view', 'assist', 'damage', 'light', 'sight', 'touch', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
   for (const name of ['hasCalls', 'hasAutoGas', 'hasShake', 'hasLens'] as const) field(name).checked = settings[name];
   paintSliders();
   showKeys();
@@ -221,6 +221,7 @@ function applySettings(): void {
   drive.damageMode = settings.damage;
   if (settings.damage === 'off') drive.damage = INTACT;
   document.documentElement.classList.toggle('autoGas', settings.hasAutoGas);
+  document.documentElement.style.setProperty('--thumb', String(settings.touch));
   voice.isOn = settings.hasCalls;
   voice.volume = settings.volume;
   if (!voice.isOn || !voice.volume) voice.stop();
@@ -1158,7 +1159,7 @@ function bind(): void {
     const quality = field('quality').value as typeof settings.quality;
     const isNewQuality = quality !== settings.quality;
     Object.assign(settings, {
-      quality, view: field('view').value, light: Number(field('light').value), sight: Number(field('sight').value),
+      quality, view: field('view').value, light: Number(field('light').value), sight: Number(field('sight').value), touch: Number(field('touch').value),
       volume: Number(field('volume').value), engine: Number(field('engine').value), road: Number(field('road').value), music: Number(field('music').value),
       hasCalls: field('hasCalls').checked,
       hasAutoGas: field('hasAutoGas').checked,

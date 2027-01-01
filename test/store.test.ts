@@ -41,7 +41,7 @@ test('저장소에 다시 자리가 나면 못 남긴 기록까지 저장하고,
 });
 
 test('바꾼 설정은 하나도 빠짐없이 다시 읽힌다', () => {
-  const changed: Settings = { quality: 'low', view: 'hood', light: 1.4, sight: 70, volume: 0.2, engine: 0.3, road: 0.4, music: 0.5, hasCalls: true, hasAutoGas: true, assist: 'high', damage: 'full', hasShake: false, hasLens: false, keys: { ...KEYS, gas: 'KeyI', hand: 'ShiftLeft' } };
+  const changed: Settings = { quality: 'low', view: 'hood', light: 1.4, sight: 70, touch: 1.2, volume: 0.2, engine: 0.3, road: 0.4, music: 0.5, hasCalls: true, hasAutoGas: true, assist: 'high', damage: 'full', hasShake: false, hasLens: false, keys: { ...KEYS, gas: 'KeyI', hand: 'ShiftLeft' } };
   assert.deepEqual(Object.keys(changed).sort(), Object.keys(loadSettings()).sort());
   saveSettings(changed);
   assert.deepEqual(loadSettings(), changed);
@@ -78,9 +78,9 @@ test('두 탭에서 서로 다른 설정을 바꿔도 둘 다 남는다', async 
 });
 
 test('설정에 이상한 값이 있으면 그것만 기본값으로 읽는다', () => {
-  kept.set('cold-start.settings', JSON.stringify({ volume: 9, engine: 0.3, road: -1, sight: '넓게', light: 0, view: 'roof', assist: 'most', damage: 'total', hasCalls: true }));
-  const { volume, engine, road, sight, light, view, assist, damage, hasCalls } = loadSettings();
-  assert.deepEqual({ volume, engine, road, sight, light, view, assist, damage, hasCalls }, { volume: 0.8, engine: 0.3, road: 1, sight: 58, light: 1, view: 'cabin', assist: 'normal', damage: 'looks', hasCalls: true });
+  kept.set('cold-start.settings', JSON.stringify({ volume: 9, engine: 0.3, road: -1, sight: '넓게', touch: 3, light: 0, view: 'roof', assist: 'most', damage: 'total', hasCalls: true }));
+  const { volume, engine, road, sight, touch, light, view, assist, damage, hasCalls } = loadSettings();
+  assert.deepEqual({ volume, engine, road, sight, touch, light, view, assist, damage, hasCalls }, { volume: 0.8, engine: 0.3, road: 1, sight: 58, touch: 1, light: 1, view: 'cabin', assist: 'normal', damage: 'looks', hasCalls: true });
   kept.set('cold-start.settings', '{깨진 글');
   assert.equal(loadSettings().volume, 0.8);
 });

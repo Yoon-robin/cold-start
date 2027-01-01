@@ -15,7 +15,7 @@ export interface Crew { readonly friends: readonly Friend[]; clock(): number }
 
 /** 눈안개에 묻혀 안 보이는 거리(m) */
 const FAR = 240;
-/** 달리는 흐림(post.ts의 Rush)에서 따로 되짚을 차의 수 */
+/** 달리는 흐림(rush.ts)에서 따로 되짚을 차의 수 */
 const SHARP = 3;
 /** 이름표가 보이는 거리(m) */
 const READABLE = 145;
@@ -36,7 +36,7 @@ function paintName(name: string): THREE.CanvasTexture {
 
 function createTag(name: string) {
   const map = paintName(name);
-  // 글자가 있는 점의 투명도를 0으로 남겨요. 그러면 달리는 흐림(post.ts의 Rush)이 이름을 번지게 하지 않아요.
+  // 글자가 있는 점의 투명도를 0으로 남겨요. 그러면 달리는 흐림(rush.ts)이 이름을 번지게 하지 않아요.
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, sizeAttenuation: false, depthWrite: false, fog: false, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
   tag.center.y = 0;
   return Object.assign(tag, { aspect: map.image.width / map.image.height, screen: new THREE.Vector3() });

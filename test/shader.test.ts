@@ -47,3 +47,11 @@ test('정점에서 넘겨받은 값은 0보다 크게 막고서 거듭제곱과 
   assert.ok(calls.length > 20, `${calls.length}개만 읽었어요`);
   assert.deepEqual(calls.filter(({ base }) => /^\s*v[A-Z]\w*(?:\.\w+)?\s*$/.test(base)).map(({ name, base }) => `${name}: ${base}`), []);
 });
+
+test('셰이더에서 못 쓰는 낱말을 이름으로 쓰지 않는다', () => {
+  // long이나 half 같은 낱말은 규격이 맡아 둔 것이라 셰이더가 통째로 안 만들어져요. 타입 확인은 셰이더 안을 못 봐요.
+  const taken = /\b(?:long|short|half|double|fixed|unsigned|input|output|filter|sample|common|active|partition|resource|patch|template|this|class|union|enum|static|public|inline|external|interface|volatile|goto|sizeof|cast|using|namespace)\b(?=\s*[=;,)])/g;
+  const glsl = shaders.filter(([, text]) => /\bvec[234]\b|gl_/.test(text));
+  assert.ok(glsl.length > 100, `${glsl.length}개만 읽었어요`);
+  assert.deepEqual(glsl.flatMap(([name, text]) => (text.match(taken) ?? []).map((word) => `${name}: ${word}`)), []);
+});

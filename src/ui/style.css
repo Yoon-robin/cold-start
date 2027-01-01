@@ -103,7 +103,7 @@ h1 { font-size: min(4.5rem, (100vw - 2.5rem) / 7); }
 .route b { font-size: 1.1875rem; font-weight: 400; }
 #week .pips { gap: .125rem; } #week .pips i { width: .3125rem; height: .3125rem; box-shadow: inset 0 0 0 .0625rem currentColor; } #week [aria-current=true] .pips { color: #9a5200; }
 .keys { display: flex; flex-wrap: wrap; gap: .5625rem 1.125rem; margin-top: .5rem; font-size: .8125rem; font-weight: 500; color: #b9c6d3; } .keys span { white-space: nowrap; }
-:root:not(.pad) .forPad, .pad :is(.keys:not(.forPad), .forKeys) { display: none; }
+:root:not(.touch) .forTouch, :root:not(.pad) .forPad, .pad :is(.keys:not(.forPad), .forKeys) { display: none; }
 
 /* 주행 표시 */
 #hud { --amber: #ffd09a; --top: max(var(--pad), env(safe-area-inset-top)); position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #070d17, 0 0 14px #070d17cc; }
@@ -191,11 +191,12 @@ h1 { font-size: min(4.5rem, (100vw - 2.5rem) / 7); }
 #pauseButton svg { width: 1.875rem; stroke-width: 5; filter: drop-shadow(0 1px 4px #070d17); }
 
 /* 휴대폰: 핸들 화살표와 페달. 길이 비쳐 보이게 옅은 유리로 둬요. */
-#touch { --key: 4.875rem; --tall: 5.125rem; display: none; }
-.touch.driving #touch { position: fixed; inset: auto 0 0; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; animation: appear .4s .12s var(--ease) backwards; }
+/* --thumb은 설정의 "단추 크기"예요. 맞추는 동안에는 멈춘 화면에도 단추가 보여요. */
+#touch { --key: calc(4.875rem * var(--thumb)); --tall: calc(5.125rem * var(--thumb)); display: none; }
+.touch:is(.driving, :has([name=touch].moving)) #touch { position: fixed; inset: auto 0 0; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; animation: appear .4s .12s var(--ease) backwards; }
 @keyframes appear { from { opacity: 0; } }
 /* 길을 보며 누르면 엄지가 단추를 벗어나요. 단추 위와 옆, 화면 끝까지 눌러도 가까운 단추가 눌리게 빈 자리까지 받아요. */
-#touch > div { --side: max(1rem, env(safe-area-inset-left)); position: relative; display: flex; gap: .625rem; align-items: flex-end; width: min(50%, 14rem + var(--side)); padding: 3.5rem 0 var(--foot) var(--side); pointer-events: auto; touch-action: none; }
+#touch > div { --side: max(1rem, env(safe-area-inset-left)); position: relative; display: flex; gap: .625rem; align-items: flex-end; width: min(50%, max(14rem, var(--key) * 2 + 1rem) + var(--side)); padding: 3.5rem 0 var(--foot) var(--side); pointer-events: auto; touch-action: none; }
 #touch > div + div { --side: max(1rem, env(safe-area-inset-right)); justify-content: flex-end; padding-inline: 0 var(--side); }
 /* 엄지가 핸들을 얼마나 꺾고 있는지. 가운데에서 꺾는 쪽으로 차올라요. */
 #touch p { position: absolute; left: var(--side); bottom: calc(var(--foot) + var(--tall) + .4375rem); width: calc(var(--key) * 2 + .625rem); height: 3px; margin: 0; background: linear-gradient(90deg, #0000 calc(50% - 1px), var(--snow) 0 calc(50% + 1px), #0000 0) #344860e0; }
@@ -205,13 +206,13 @@ h1 { font-size: min(4.5rem, (100vw - 2.5rem) / 7); }
 /* 손가락과 가까운 쪽을 단추 중심으로 재니, 기울이거나 눌러도 판만 움직여요. */
 #touch button::before { content: ''; position: absolute; inset: 5% 4%; z-index: -1; border-radius: .875rem; background: #16243aa8; box-shadow: inset 0 0 0 1px #eef3f740; }
 #touch button:has(span)::before { inset: 16% 0 8%; }
-#touch [data-pedal=gas] { height: 7.625rem; }
+#touch [data-pedal=gas] { height: calc(7.625rem * var(--thumb)); }
 #touch [data-pedal=gas]::before { inset: 0 8% 4%; }
 .autoGas #touch [data-pedal=gas] { display: none; } .autoGas #touch [data-pedal=brake] { width: 7.5rem; max-width: none; }
 #touch [data-pedal=brake] span { margin-top: .5rem; }
 /* 아주 좁은 코너에서만 써서 작게, 브레이크 위의 빈 자리에 둬요. 가속을 놓은 엄지가 비스듬히 올라가면 닿아요. */
 #touch > .hand { position: absolute; right: calc(var(--side) + var(--key) + .625rem); bottom: calc(var(--foot) + var(--tall) + .125rem); width: auto; padding: 0; }
-#touch [data-pedal=hand] { height: 3rem; font-size: min(.8125rem, 3.7vw); } #touch [data-pedal=hand]::before { inset: 0 0 4%; } #touch [data-pedal=hand] span { padding-inline: .375rem; }
+#touch [data-pedal=hand] { height: calc(3rem * var(--thumb)); font-size: min(.8125rem, 3.7vw); } #touch [data-pedal=hand]::before { inset: 0 0 4%; } #touch [data-pedal=hand] span { padding-inline: .375rem; }
 .autoGas #touch > .hand { right: var(--side); } .autoGas #touch [data-pedal=hand] { width: 7.5rem; }
 #touch .held::before { background: #4b5f79c7; box-shadow: inset 0 0 0 2px var(--lamp); }
 #touch button > *, #touch button::before { transition: transform .25s var(--ease); }
@@ -219,7 +220,7 @@ h1 { font-size: min(4.5rem, (100vw - 2.5rem) / 7); }
 #touch svg { width: 2.75rem; stroke-width: 4.4; }
 #rank { font-family: "Cold Start", var(--korean); }
 #hud #count.green { color: var(--lamp); }
-.touch :is(.speed, .radar) { bottom: calc(var(--foot) + 8rem); }
+.touch :is(.speed, .radar) { bottom: calc(var(--foot) + .375rem + 7.625rem * var(--thumb)); }
 .driving #toast { overflow-wrap: anywhere; }
 .touch .keys, .touch .go kbd { display: none; }
 
@@ -323,7 +324,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 #rank i { opacity: 0; display: inline-block; width: 0; margin-left: .25rem; font-style: normal; }
 #count { position: absolute; inset: 20vh 0 auto; text-align: center; font: 400 clamp(5rem, 20vh, 11rem)/1 "Cold Start", var(--korean); } 
 /* 출발선을 보여 주는 중계 화면. 달리는 표시는 자리에 앉은 다음에 떠요. */
-.opening #hud, .opening #touch { opacity: 0; }
+.opening #hud, .opening:not(:has([name=touch].moving)) #touch { opacity: 0; }
 #slate { position: fixed; left: var(--left); bottom: max(6vh, var(--foot)); width: min(28rem, 40vw); padding: 1rem 1.25rem; background: var(--glass); pointer-events: none; animation: arrive .45s var(--ease); z-index: 1; }
 body::before { content: ""; position: fixed; inset: auto 0 0; height: 46vh; background: linear-gradient(#070d1700, #070d17c4); z-index: 1; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .35s, visibility .35s; }
 .driving.opening:has(#slate:not([hidden])) body::before { opacity: 1; visibility: visible; }
@@ -457,7 +458,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
 
 @media (max-width: 47.5em) {
   #recording { font-size: 0; right: calc(var(--right) + 2.875rem); }
-  #touch { --key: min(5.5rem, 24vw - .875rem); }
+  #touch { --key: min(5.5rem * var(--thumb), 24vw - .875rem); }
   .panel { --fade: max(env(safe-area-inset-top), min(4rem, 7vh)); inset: auto 0 0; width: 100%; max-height: 100%; padding: var(--fade) 1.25rem var(--foot); background: linear-gradient(#070d1700, #070d17e0 var(--fade), #070d17f5); }
   dialog, dialog.racing { --from: 0 2rem; inset: auto 0 0; width: 100%; height: auto; max-height: 100dvh; padding: 1.25rem 1.25rem max(1.125rem, env(safe-area-inset-bottom)); background: rgb(7 13 23 / calc(.94 * var(--shade))); }
   :is(#resultMain, .flying) { font-size: clamp(3.75rem, min(18vw, 15vh), 7.5rem); }
@@ -633,9 +634,9 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
 @media (max-height: 35em) and (orientation: landscape) and (max-width: 56em) {
   #hud { --top: max(.75rem, env(safe-area-inset-top)); }
   #pauseButton { width: 3.125rem; height: 3.125rem; }
-  .touch { --pedal: min(4.375rem, 9vw); --reach: calc(2 * var(--pedal) + 1.125rem); }
-  #touch { --key: var(--pedal); --tall: 4.25rem; }
-  #touch [data-pedal=gas] { height: 6.125rem; }
+  .touch { --pedal: calc(min(4.375rem, 9vw) * var(--thumb)); --reach: calc(2 * var(--pedal) + 1.125rem); }
+  #touch { --key: var(--pedal); --tall: calc(4.25rem * var(--thumb)); }
+  #touch [data-pedal=gas] { height: calc(6.125rem * var(--thumb)); }
   #touch button { font-size: min(.875rem, 2vw); }
   .touch .radar { left: calc(max(1rem, env(safe-area-inset-left)) + var(--reach)); bottom: var(--foot); }
   .touch .speed { right: calc(max(1rem, env(safe-area-inset-right)) + var(--reach) + .375rem); bottom: var(--foot); }

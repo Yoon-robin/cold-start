@@ -87,9 +87,8 @@ class Shape {
   }
 }
 
-/** 줄기를 둘러요. 밑동은 땅속까지 이어서 경사에서 뜨지 않게 해요. lean은 높이마다 줄기가 비켜난 거리, slim은 꼭대기에서 가늘어진 정도 */
-function trunk(shape, thick, tile, sides, shade, lean = () => [0, 0], slim = 1) {
-  const rows = [-1.1, .1, .5, 1.4, 3, 4.5, 6.2, 8, 10, HEIGHT - .15];
+/** 줄기를 둘러요. 밑동은 땅속까지 이어서 경사에서 뜨지 않게 해요. lean은 높이마다 줄기가 비켜난 거리, slim은 꼭대기에서 가늘어진 정도, rows는 마디의 높이 */
+function trunk(shape, thick, tile, sides, shade, lean = () => [0, 0], slim = 1, rows = [-1.1, .1, .5, 1.4, 3, 4.5, 6.2, 8, 10, HEIGHT - .15]) {
   for (const [i, y] of rows.entries()) for (let j = 0; j <= sides; j++) {
     const a = j / sides * Math.PI * 2, n = new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), t = Math.abs(((y + 1.1) / 3.6) % 2 - 1), r = thick * (1.02 - slim * Math.max(0, y) / HEIGHT) ** .85 * (1 + .5 * Math.exp(-Math.max(0, y) * 2.4)), [x, z] = lean(y);
     const k = shape.add(new THREE.Vector3(n.x * r + x, y, n.z * r + z), n, tile.x + 3 + j / sides * (tile.w - 6), tile.y + 3 + t * (tile.h - 6), i ? shade * (.72 + .28 * Math.min(1, y / 9)) : .2, 0);
@@ -144,7 +143,8 @@ function fir(tiles, seed, { low, wide, gap, lush, sag, ragged }) {
 function pine(tiles, seed, { low, wide, count, bend, round, lush }) {
   const shape = new Shape(), rng = createRng(seed), way = rng() * 6.28, up = new THREE.Vector3(0, 1, 0), bark = tiles.redbark;
   const lean = (y) => { const k = Math.max(0, y - 3) / 9, b = bend * (k * k + .22 * Math.sin(y * .8 + seed) * Math.min(1, Math.max(0, y) / 3)); return [Math.sin(way) * b, Math.cos(way) * b]; };
-  trunk(shape, .17, bark, 7, .8, lean, .72);
+  // 마디가 성기면 굽은 줄기가 한 번 꺾인 막대기처럼 보이고, 꼭대기까지 올리면 잎 뭉치 위로 토막이 삐져나와요.
+  trunk(shape, .17, bark, 7, .8, lean, .8, [-1.1, .1, .5, 1.3, 2.3, 3.4, 4.5, 5.6, 6.7, 7.8, 9, 10.2, HEIGHT - 1]);
   const middle = (y) => new THREE.Vector3(lean(y)[0], y, lean(y)[1]);
   const cloud = (at, size, dim) => {
     // 수관의 바깥쪽 뭉치일수록 바깥으로 기울어요.

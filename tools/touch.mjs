@@ -1,9 +1,10 @@
-// 터치 단추가 뜬 달리는 화면의 겹침을 보통 글씨와 1.5배로 재요(look.mjs walk는 키보드로 달려서 터치 단추를 못 봐요): node tools/touch.mjs [tall,thin,wide,low,pad]
+// 터치 단추가 뜬 달리는 화면의 겹침을 보통 글씨와 1.5배로 재요(look.mjs walk는 키보드로 달려서 터치 단추를 못 봐요): node tools/touch.mjs [tall,thin,wide,low,pad] [단추 크기 1]
 import { mkdirSync, writeFileSync } from 'node:fs'; import { SIZE, sleep, visit } from './browser.mjs';
 SIZE.pad = { width: 820, height: 1180, deviceScaleFactor: 1, mobile: true }; SIZE.low = { width: 667, height: 320, deviceScaleFactor: 2, mobile: true };
 mkdirSync('shots', { recursive: true });
 for (const size of (process.argv[2] ?? 'tall,thin,wide,low,pad').split(',')) for (const scale of [1, 1.5]) await visit({ size, quality: 'low' }, async ({ call, run, capture, errors }) => {
   await call('Page.setFontSizes', { fontSizes: { standard: 16 * scale, fixed: Math.round(13 * scale) } });
+  await run(`document.documentElement.style.setProperty('--thumb', ${process.argv[3] ?? 1})`);
   // 소개 카드가 떠 있는 동안에는 단추가 안 보여요. 넘기고 달리는 데서 재요.
   await run(`document.querySelector('.way').click()`); await sleep(900);
   await run(`document.getElementById('stage').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'touch', bubbles: true }))`).catch(() => {});

@@ -10,6 +10,8 @@ export interface Settings {
   light: number;
   /** 세로 시야(도) */
   sight: number;
+  /** 터치 단추의 크기. 1이 본래 크기 */
+  touch: number;
   /** 소리 크기 0..1. volume은 전체, 나머지는 소리마다 */
   volume: number; engine: number; road: number; music: number;
   /** 코드라이버가 굽이를 말로 불러 주는지 */
@@ -78,7 +80,7 @@ export function loadSettings(): Settings {
   seen = {
     quality: s.quality === 'low' || s.quality === 'high' ? s.quality : isTouch() ? 'low' : 'high',
     volume: number('volume', 0, 1, 0.8), engine: number('engine', 0, 1, 1), road: number('road', 0, 1, 1), music: number('music', 0, 1, 0.7),
-    light: number('light', 0.8, 1.8, 1), sight: number('sight', 46, 76, 58),
+    light: number('light', 0.8, 1.8, 1), sight: number('sight', 46, 76, 58), touch: number('touch', 0.9, 1.3, 1),
     hasLens: bool('hasLens', !matchMedia('(prefers-reduced-motion: reduce)').matches),
     // 기기에 든 기계 목소리라 어색해서, 켠 사람에게만 들려줘요. 예전 이름(hasVoice)은 모두 켜진 채 저장돼 있어서 읽지 않아요.
     hasCalls: bool('hasCalls', false),
