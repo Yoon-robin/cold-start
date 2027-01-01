@@ -452,7 +452,7 @@ export class Drive {
       load: clamp(1 + (crest * car.vx * car.vx) / 9.81, 0.55, 1.35),
     }, this.assist, TICK, this.fitness);
     const deep = deepAt(Math.abs(lat));
-    if (deep > deep * crawl) {
+    if (deep && crawl < 1) {
       // 눈둑은 바깥으로 미끄러질수록 세게 받아요. 돌아올 때 미는 힘은 눈의 저항보다 작게 둬요.
       const side = Math.sign(lat), ahead = side * across, right = side * along;
       const going = car.vx * ahead + car.vy * right;

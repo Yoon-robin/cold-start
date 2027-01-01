@@ -203,6 +203,20 @@ test('굽이 바깥으로 흐르면 눈둑이 받아 주고 길 위보다 뒤처
   }
 });
 
+test('핸들을 놓고 바깥으로 흐를 때 눈둑에 기댄 쪽이 길 위보다 훨씬 느리다', () => {
+  for (const seed of [42, 34]) {
+    const course = new Course(seed), side = -Math.sign(course.road.at(92).k);
+    const [road, bank] = [0, side * 3.65].map((lat) => {
+      const d = placeAt(course, 92, lat, 14);
+      d.car.psi -= side * 0.28;
+      d.car.vy = side * 7.7;
+      for (let i = 0; i < 90; i++) d.step(COAST, 1 / 60);
+      return d;
+    });
+    assert.ok(bank.speed < road.speed - 2 && bank.distance < road.distance - 2, `길 ${seed}: ${bank.speed} ${road.speed} ${bank.distance} ${road.distance}`);
+  }
+});
+
 test('드리프트하는 뒤를 눈둑에 살짝 기대면 길에 남고, 세게 박거나 흘리지 않으면 받아 주지 않는다', () => {
   const course = new Course(42), inside = Math.sign(course.road.at(92).k);
   const lean = (out: number, slip: number) => {

@@ -808,6 +808,8 @@ function finishPractice(corner: Corner): void {
 function finish(): void {
   const { outcome } = drive;
   if (!outcome) return;
+  // 달리는 동안 띄운 말이 남아 있으면 결과의 단추를 덮어요.
+  get('toast').hidePopover();
   if (drive.practice) return finishPractice(drive.practice);
   warnUnsaved();
   const isFinish = outcome.kind === 'finish', { isRanked } = drive;
