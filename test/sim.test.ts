@@ -157,6 +157,21 @@ test('보조가 셀수록 덜 눕고, 끄고 계속 꺾으면 돌아 버린다',
   }
 });
 
+test('어느 보조든 누르고 있으면 눈이 허락하는 만큼 좁게 돈다', () => {
+  for (const assist of ['off', 'normal', 'high'] as const) for (const kmh of [25, 30, 35, 40, 50, 60]) {
+    const v = kmh / 3.6, car = rolling(v, kmh > 35 ? 1 : 0), way = () => car.psi + Math.atan2(car.vy, car.vx);
+    let turned = 0, gone = 0;
+    for (let i = 0; i < 240 * 3; i++) {
+      const speed = Math.hypot(car.vx, car.vy), from = way();
+      stepCar(car, { steer: 1, throttle: Math.min(1, Math.max(0, (v - speed) * 1.5 + 0.15)), brake: speed > v + 1 ? 0.15 : 0 }, flat, assist, 1 / 240);
+      // 다 돌아든 뒤부터 재요.
+      if (i >= 240) { turned += way() - from; gone += Math.hypot(car.vx, car.vy) / 240; }
+    }
+    const radius = gone / turned, least = v * v / (0.6 * 9.81);
+    assert.ok(radius < least * 1.25, `${assist} ${kmh} km/h: ${radius.toFixed(1)} m, 눈의 한계 ${least.toFixed(1)} m`);
+  }
+});
+
 test('보조를 켜고 손을 놓으면 1.3초 안에 펴지고 반대로 튕기지 않는다', () => {
   for (const assist of ['normal', 'high'] as const) for (const kmh of [40, 60, 80]) for (const gas of [0, 1]) for (const held of [1, 2]) {
     const angles = slideBy(kmh, assist, held + 3, [[0, 1, 1], [held, 0, gas]]);
@@ -174,6 +189,32 @@ test('보조를 끄면 바로 놓을 때만 혼자 펴지고, 늦을수록 크�
     assert.ok(Math.min(...soon) < -8, `${kmh} km/h 되돌아 흔들린 각 ${Math.min(...soon)}°`);
     assert.ok(most(later) > most(soon) + 10 && most(late) > most(later) + 30, `${kmh} km/h ${most(soon)}° ${most(later)}° ${most(late)}°`);
     assert.ok(most(late) > 80, `${kmh} km/h 2초 ${most(late)}°`);
+  }
+});
+
+test('보조를 꺼도 키로 톡 누르면 조금만 돌고, 누르고 있을수록 깊어지다가 돌아 버린다', () => {
+  for (const kmh of [40, 60, 80]) {
+    const angleAfter = (held: number, seconds: number) => {
+      const car = rolling(kmh / 3.6), angles: number[] = [];
+      for (let i = 0; i < seconds * 240; i++) { stepCar(car, { steer: i < held * 240 ? 1 : 0, throttle: 1, brake: 0, isKey: true }, flat, 'off', 1 / 240); angles.push(Math.abs(Math.atan2(car.vy, car.vx)) * 57.3); }
+      return Math.max(...angles);
+    };
+    const [tap, half, one, two, five] = [[0.15, 3], [0.5, 3], [1, 3], [2, 5], [5, 5]].map(([held, seconds]) => angleAfter(held, seconds));
+    assert.ok(tap < 6 && half > tap + 3 && half < 18 && one > half + 8 && one < 40 && two > one + 20 && five > 90, `${kmh} km/h ${[tap, half, one, two, five].map((a) => a.toFixed(0))}`);
+  }
+});
+
+test('보조를 꺼도 늦게 반응하는 키 운전자가 권장 속도쯤으로는 완주한다', () => {
+  for (const code of [1, 42, 1234, 31337]) {
+    const drive = new Drive('sprint', new Course(code)), late: Controls[] = [];
+    drive.assist = 'off';
+    while (!drive.outcome && drive.time < 260) {
+      const want = botInput(drive, 0.3), aim = want.steer / 3.2 - drive.car.r * 0.3;
+      late.push({ steer: Math.abs(aim) < 0.05 ? 0 : Math.sign(aim), throttle: Number(want.throttle > 0.3), brake: Number(want.brake > 0.35), isKey: true });
+      // 눈으로 보고 손이 움직이기까지 0.15초
+      drive.step(late.length > 9 ? late.shift()! : { ...idle, throttle: 1 }, 1 / 60);
+    }
+    assert.deepEqual(drive.outcome, { kind: 'finish' }, `길 ${code}: ${Math.round(drive.distance)} m`);
   }
 });
 

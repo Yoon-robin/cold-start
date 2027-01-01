@@ -174,8 +174,9 @@ export class Input {
 
   read(): Controls {
     const is = (pedal: Pedal) => this.held.has(`touch-${pedal}`) || [...this.held].some((code) => KEYS[code] === pedal);
+    const steer = clamp(Number(is('right')) - Number(is('left')) + this.thumb, -1, 1);
     const controls: Required<Controls> = {
-      steer: clamp(Number(is('right')) - Number(is('left')) + this.thumb, -1, 1), throttle: Number(is('gas')), brake: Number(is('brake')), handbrake: Number(is('hand')),
+      steer, isKey: steer !== 0, throttle: Number(is('gas')), brake: Number(is('brake')), handbrake: Number(is('hand')),
     };
     const pad = findPad();
     if (!pad) return controls;

@@ -40,7 +40,7 @@ test('Space는 달릴 때 손 브레이크이고, 보이는 단추에 초점이 
   const input = new Input(area, area);
   press('Space');
   press('KeyW');
-  assert.deepEqual(input.read(), { steer: 0, throttle: 1, brake: 0, handbrake: 1 });
+  assert.deepEqual(input.read(), { steer: 0, throttle: 1, brake: 0, handbrake: 1, isKey: false });
   lift('Space');
   assert.equal(input.read().handbrake, 0);
   press('Space', false, new Target(true));

@@ -33,7 +33,7 @@ export type Assist = 'off' | 'normal' | 'high';
 /**
  * 보조는 손과 발을 거들 뿐이고 차의 물리는 보조를 몰라요. off면 아무것도 거들지 않아요.
  * bite: 꺾으면 앞바퀴를 먼저 이만큼(rad)만 꺾어요. 눈을 가장 잘 무는 0.25 rad에 조금 못 미쳐요. 차가 눕기 시작하면 누운 각의 follow배를 더 꺾어요.
- * calm: 차가 pace(rad/s)보다 빨리 돌면 넘친 만큼의 calm배로 꺾은 손을 풀어요. hold: 차가 이만큼(rad) 누워 갈수록 손을 풀어서 돌아 버리지 않게 해요.
+ * calm: 차가 pace(rad/s)보다 빨리 돌면 넘친 만큼의 calm배로 꺾은 손을 풀어요. 굽이를 도는 데 드는 만큼은 미끄러짐이 아니라서 HANDS.swing(rad/s)을 더해 봐줘요. 헤어핀은 천천히 가도 빨리 돌아요. hold: 차가 이만큼(rad) 누워 갈수록 손을 풀어서 돌아 버리지 않게 해요.
  * lead: 놓은 핸들이 도는 기세(초)만큼 앞질러 맞대요.
  * spin, lock: 바퀴가 이만큼 헛돌거나 잠기면 페달을 덜어요. coast: 가속을 떼면 브레이크를 이만큼 밟아요.
  */
@@ -46,13 +46,18 @@ const HELP: Record<Assist, Help> = {
   high: { bite: 0.15, follow: 2, pace: 0.4, calm: 1, hold: 0.7, lead: 0.4, spin: 0.14, lock: 0.16, coast: 0.06 },
 };
 /** 보조가 누운 차를 붙드는 손: 남은 각의 firm배를 꺾고, 도는 기세는 feel(초)만큼 앞질러 봐요. 브레이크를 밟는 동안에는 braking배만 눕혀요. 지나치면 counter(rad)까지 맞대요. */
-const HANDS = { firm: 2, feel: 0.7, braking: 0.6, counter: 0.25 } as const;
+const HANDS = { firm: 2, feel: 0.7, braking: 0.6, counter: 0.25, swing: 0.1 } as const;
 
+/**
+ * 핸들을 꺾고 푸는 손의 빠르기(1/s). 보조가 없을 때 키로 꺾으면 tap까지만 바로 꺾고(눈을 잘 무는 각), 누르고 있는 동안 wind로 천천히 끝까지 감아요.
+ * 안 그러면 톡 눌러도 끝까지 꺾여서, 스틱으로는 잘 달리는 차를 키로는 몰 수 없어요. 보조가 있으면 꺾을 각을 보조가 정해요.
+ */
+const HAND = { turn: 3.6, free: 13, tap: 0.24, wind: 0.4 } as const;
 /** 손 브레이크를 당기거나 놓는 빠르기(1/s) */
 const HAND_PULL = 6;
 
-/** handbrake는 당긴 만큼 0..1이에요. */
-export interface Controls { steer: number; throttle: number; brake: number; handbrake?: number }
+/** handbrake는 당긴 만큼 0..1이에요. isKey는 스틱과 달리 조금만 꺾을 길이 없는 키나 화면 단추로 꺾었는지예요. */
+export interface Controls { steer: number; throttle: number; brake: number; handbrake?: number; isKey?: boolean }
 /** 앞 왼쪽, 앞 오른쪽, 뒤 왼쪽, 뒤 오른쪽 바퀴 */
 export type Wheels = readonly [number, number, number, number];
 export interface Surface {
@@ -146,7 +151,9 @@ function aimWheels(car: Car, help: Help): number {
   // 꺾은 쪽으로 차가 이미 누운 각
   const lying = -side * Math.atan2(car.vy, ahead) * way;
   const room = HANDS.firm * (help.hold * lerp(1, HANDS.braking, car.brake) - lying - HANDS.feel * side * car.r);
-  const most = help.bite + help.follow * Math.max(0, lying) - help.calm * Math.max(0, side * car.r - help.pace);
+  // 옆힘이 차를 길을 따라 돌리는 빠르기
+  const turning = (side * car.ay) / (ahead * way);
+  const most = help.bite + help.follow * Math.max(0, lying) - help.calm * Math.max(0, side * car.r - Math.max(help.pace, turning + HANDS.swing));
   const inward = clamp(room, -HANDS.counter, Math.max(-HANDS.counter, most));
   const turned = clamp(going + side * inward, -STEER.lock, STEER.lock), loose = clamp(going - help.lead * car.r, -STEER.lock, STEER.lock);
   return lerp(loose, turned, Math.abs(car.hand));
@@ -157,8 +164,8 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
   const speed = Math.hypot(car.vx, car.vy);
 
   const target = clamp(input.steer, -1, 1);
-  const rate = Math.abs(target) < Math.abs(car.hand) || target * car.hand < 0 ? 13 : 3.6;
-  car.hand = approach(car.hand, target, rate * dt);
+  const isFreed = Math.abs(target) < Math.abs(car.hand) || target * car.hand < 0, isWinding = input.isKey && help.bite === FREE && Math.abs(car.hand) >= HAND.tap;
+  car.hand = approach(car.hand, target, (isFreed ? HAND.free : isWinding ? HAND.wind : HAND.turn) * dt);
   car.steer = approach(car.steer, aimWheels(car, help), STEER.rate * dt);
 
   // 변속기와 엔진
