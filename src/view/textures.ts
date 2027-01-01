@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, createRng, noise2 as softNoise, smoothstep } from '../sim/random.ts';
+import { clamp, createRng, hash, noise2 as softNoise, smoothstep } from '../sim/random.ts';
 
 export function paint(width: number, height: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -249,4 +249,24 @@ export function paintGlow(): THREE.DataTexture {
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.generateMipmaps = map.needsUpdate = true;
   return map;
+}
+
+/** 차에 묻은 눈과 때의 무늬. 반사되는 나뭇가지를 매 화소마다 계산하지 않도록 잡음의 옆 채널에 그려 둬요. */
+export function paintGrain(): THREE.DataTexture {
+  const data = new Uint8Array(256 * 256 * 2).fill(255);
+  for (let i = 0; i < data.length; i += 2) data[i] = hash(i, 7, 19) * 256;
+  for (let i = 0; i < 29; i++) {
+    const x = Math.floor(hash(i, 1, 7) * 256), h = Math.floor(45 + 151 * hash(i, 2, 9));
+    for (let y = 0; y < h; y++) {
+      const d = h - y, w = .48 + d * .089 * (.29 + .57 * (d % 19) / 19 + .55 * hash(i, y, 3));
+      for (let j = -Math.floor(w); j <= w; j++) data[(y * 256 + ((x + j) & 255)) * 2 + 1] = 28;
+    }
+  }
+  const texture = new THREE.DataTexture(data, 256, 256, THREE.RGFormat);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
 }

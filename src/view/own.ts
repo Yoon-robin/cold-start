@@ -3,7 +3,7 @@ import { CAR } from '../sim/car.ts';
 import { PAINTS } from '../net/paints.ts';
 import { bendOf, crackOf, INTACT, isLost, type Damage, type Part } from '../sim/damage.ts';
 import type { Drive } from '../sim/drive.ts';
-import { clamp, hash, lerp, smoothstep } from '../sim/random.ts';
+import { clamp, lerp, smoothstep } from '../sim/random.ts';
 import { crush, darken } from './crush.ts';
 import { Litter } from './litter.ts';
 import type { Surround } from './surround.ts';
@@ -13,26 +13,6 @@ import { cast } from './shadows.ts';
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
 const DUSK = 0.22;
 const TAIL = new THREE.Color(1.9, 0.05, 0.03), HEADLAMP = new THREE.Color(5, 4.4, 3.4);
-
-// 반사되는 나뭇가지를 매 화소마다 계산하지 않도록 잡음의 옆 채널에 그려 둬요.
-function createGrain(): THREE.DataTexture {
-  const data = new Uint8Array(256 * 256 * 2).fill(255);
-  for (let i = 0; i < data.length; i += 2) data[i] = hash(i, 7, 19) * 256;
-  for (let i = 0; i < 29; i++) {
-    const x = Math.floor(hash(i, 1, 7) * 256), h = Math.floor(45 + 151 * hash(i, 2, 9));
-    for (let y = 0; y < h; y++) {
-      const d = h - y, w = .48 + d * .089 * (.29 + .57 * (d % 19) / 19 + .55 * hash(i, y, 3));
-      for (let j = -Math.floor(w); j <= w; j++) data[(y * 256 + ((x + j) & 255)) * 2 + 1] = 28;
-    }
-  }
-  const texture = new THREE.DataTexture(data, 256, 256, THREE.RGFormat);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
-}
 
 // 반사 방향은 세계 기준으로 두고, 길가의 실제 전등만 카메라 좌표에서 더해요.
 const REFLECTION = /* glsl */ `
@@ -295,7 +275,7 @@ function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'glass'
 }
 
 /** 길, 그늘, 차의 차례로 그려요. 그늘 판은 길의 눈 위로 들려 있어서, 차보다 늦게 그리면 타이어 아래를 까맣게 덮어 바닥이 평평하게 잘린 바퀴로 보여요. */
-const ORDER = { shade: 1, car: 2 };
+export const ORDER = { shade: 1, car: 2 };
 
 // 농도는 색으로 넘겨 바닥에 곱해요. 알파(깊이)는 바닥 것을 남겨야, 달릴 때 그늘진 자리만 또렷하게 멈춰 보이지 않아요.
 function createShade(): THREE.Mesh {
@@ -322,10 +302,10 @@ function createBerms(): THREE.InstancedMesh {
 }
 
 // 차체가 기울거나 튀어도 그늘은 노면을 따라가야 눈 속으로 잘리지 않아요.
-function placeShade(car: THREE.Object3D, shade: THREE.Mesh, drive: Drive): void {
+export function placeShade(car: THREE.Object3D, shade: THREE.Object3D, height: (x: number, z: number) => number): void {
   car.updateWorldMatrix(false, false);
   const m = car.matrixWorld.elements;
-  const offset = (x: number, z: number) => drive.height(m[12] + m[0] * x + m[8] * z, m[14] + m[2] * x + m[10] * z)
+  const offset = (x: number, z: number) => height(m[12] + m[0] * x + m[8] * z, m[14] + m[2] * x + m[10] * z)
     - (m[13] + m[1] * x + m[9] * z);
   const left = offset(-.8, 0), right = offset(.8, 0);
   const front = offset(0, -1.6), rear = offset(0, 1.6);
@@ -379,10 +359,10 @@ export class Own {
   /** 둘레에서 차에 고르게 닿는 빛 */
   private readonly air = { value: new THREE.Color() };
 
-  /** surround는 차 둘레를 찍은 그림이에요. */
-  constructor(surround: Surround) {
+  /** surround는 차 둘레를 찍은 그림, grain은 눈과 때의 무늬예요. */
+  constructor(surround: Surround, grain: THREE.Texture) {
     const { body, cabin, glass, parts } = buildOwnShell(), wheel = buildWheel();
-    const uniforms = { tail: { value: this.red.color }, air: this.air, spin: this.spin, rub: this.rub, crack: this.crack, grain: { value: createGrain() }, surround: { value: surround.texture }, blur: { value: Math.log2(surround.size / 64) } };
+    const uniforms = { tail: { value: this.red.color }, air: this.air, spin: this.spin, rub: this.rub, crack: this.crack, grain: { value: grain }, surround: { value: surround.texture }, blur: { value: Math.log2(surround.size / 64) } };
     const shell = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true, map: livery() }), 'coat', uniforms);
     const frame = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true, map: livery(), alphaTest: .36, side: THREE.DoubleSide }), 'coat', uniforms);
     // 반대편 창부터 깊이를 써요. 투과율은 배경색에만 곱하고 후처리가 읽는 알파는 두 번 모두 0으로 남겨요.
@@ -445,7 +425,7 @@ export class Own {
     }
     shade.matrixAutoUpdate = false;
     twin.add(shade);
-    placeShade(twin, shade, drive);
+    placeShade(twin, shade, (x, z) => drive.height(x, z));
     return twin;
   }
 
@@ -481,7 +461,7 @@ export class Own {
     this.litter.update(drive, dt);
     // 등불이 먼데 그대로면 창과 옆선만 스스로 빛나는 것처럼 떠요.
     this.air.value.copy(tint).multiplyScalar(lerp(DUSK, 1, lit));
-    placeShade(this.group, this.shade, drive);
+    placeShade(this.group, this.shade, (x, z) => drive.height(x, z));
     placeBerms(this.group, this.berms, drive);
     // 헛돌거나 잠긴 바퀴는 차의 빠르기가 아니라 제 빠르기로 돌아요.
     const turn = (angle: number, pace: number) => (angle + clamp((pace * dt) / CAR.wheelRadius, -MOST_ROLL, MOST_ROLL)) % (2 * Math.PI), fast = Math.min(Math.abs(car.rollFront), Math.abs(car.rollRear));

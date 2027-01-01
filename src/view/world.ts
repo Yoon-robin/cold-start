@@ -61,7 +61,7 @@ const FACE = new THREE.Vector3(0, 0.1, -0.09);
 const MOUNT = 0.5;
 type Quality = 'low' | 'high';
 /** 전조등의 세기와, 길가의 카메라가 똑바로 마주 볼 때의 배수 */
-const BEAM = 750, FACED = 1.5;
+const BEAM = 750, FACED = { snow: 1.5, tunnel: 0.45 } as const;
 /** 전조등 둘이 다 깨졌을 때 보닛의 보조등만으로 남는 밝기 */
 const SPOTS = 0.3;
 /** 전조등이 닿는 거리(m) */
@@ -236,7 +236,7 @@ export class World {
     this.preset = preset;
     this.surround = new Surround(this.preset.surround);
     this.sky = new Sky(preset.peaks);
-    this.own = new Own(this.surround);
+    this.own = new Own(this.surround, this.parts.grain);
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false });
     // 셰이더가 잘 만들어졌는지 묻는 동안 화면이 멈춰요. 개발할 때만 물어요.
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
@@ -561,7 +561,6 @@ export class World {
     const replay = this.replay!;
     replay.at = replay.shown = replay.shot = 0;
     this.drive = replay.tape.at(0);
-    this.rival.rewind();
     this.settle();
   }
 
@@ -582,7 +581,6 @@ export class World {
     if (at === replay.shown) return;
     let now = Math.max(0, at - ALOFT);
     this.drive = tape.at(now);
-    this.rival.rewind();
     this.settle();
     if (tape.impactsIn(-1, now).some(({ isFatal }) => isFatal)) this.wrecked = ALOFT;
     while (now < at) {
@@ -683,10 +681,10 @@ export class World {
     this.stir(dt, speed, tunnel);
     if (this.orbit) this.pose(this.orbit.place(drive, this.body.position.y, this.camera.aspect)); else if (this.portrait) this.pose(this.portrait); else if (this.replay) this.film(); else if (this.isChase) this.trail(dt, speed); else this.moveCamera(dt, speed);
     if (this.stand && !this.orbit) this.moveStand(this.stand, dt);
-    this.rival.update(dt, drive, this.burst, this.preset.burst / 1200);
+    const isStaged = this.replay !== null || this.portrait !== null;
+    this.rival.update(dt, drive, this.burst, this.preset.burst / 1200, isStaged || this.isOpening);
     // 다시 보는 장면은 지난 때라서, 지금 달리는 친구들과 맞지 않아요.
-    this.friends.update(dt, drive, this.burst, this.preset.burst / 1200, this.replay !== null || this.portrait !== null);
-    if (this.portrait || this.isOpening) this.rival.group.visible = false;
+    this.friends.update(dt, drive, this.burst, this.preset.burst / 1200, isStaged);
     const leader = this.friends.leader ?? this.rival.leader;
     if (leader) this.ruts.follow(leader);
 
@@ -738,9 +736,10 @@ export class World {
     this.roadside.setCar(carInverse);
     const beam = this.beam(dt);
     // 우리 눈길은 빛을 온 쪽으로 되돌려서(snow.ts의 ROUGH) 마주 보면 차 앞길이 까매요. 진짜 눈은 앞으로도 흩어 보내니 그만큼 더 비춰요.
+    // 터널에는 그런 눈이 없고, 카메라 옆의 벽이 코앞에서 빛을 받아 하얗게 타니 줄여요.
     const facing = this.isOutside ? smoothstep(0, 0.8, ((eye.x - car.x) * s - (eye.z - car.z) * c) / Math.hypot(eye.x - car.x, eye.z - car.z)) : 0;
     const [left, right] = this.lampsLeft();
-    this.headlight.intensity = BEAM * beam * lerp(1, FACED, facing) * lerp(SPOTS, 1, (left + right) / 2);
+    this.headlight.intensity = BEAM * beam * lerp(1, lerp(FACED.snow, FACED.tunnel, tunnel), facing) * lerp(SPOTS, 1, (left + right) / 2);
     this.headlight.position.x = (right - left) * 0.5;
     this.steam(dt);
     this.headlight.distance = THROW[this.isOutside && !this.isChase ? 'roadside' : 'seat'];

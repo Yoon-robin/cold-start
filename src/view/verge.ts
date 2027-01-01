@@ -14,8 +14,15 @@ function utility(road: Road, s: number) {
   const lat = 10.38 + noise1(s / 36, 28) * 0.32;
   const floor = ground(road, p, lat);
   if (floor === undefined || road.at(s - 9).tunnel || road.at(s + 9).tunnel) return;
-  const top = Math.max(8.46, floor + 9.3) + 0.28 * noise1(s / 45, 315);
-  return { f: frame(p, lat, top), base: floor - top };
+  // 기둥마다 키가 조금 다르고, 언 땅에 들려 저마다 1~2도씩 기울어요. 열에 하나는 눈에 띄게 기울어요.
+  const pick = (k: number) => hash(s, k, 12) - 0.5, loose = hash(s, 6, 12) < 0.1 ? 3.2 : 1;
+  const top = Math.max(8.46, floor + 9.3) + 0.28 * noise1(s / 45, 315) + 0.8 * pick(1), base = floor - top;
+  const side = (pick(2) + pick(3)) * 0.045 * loose, along = (pick(4) + pick(5)) * 0.03 * loose, f = frame(p, lat, top);
+  const leant: Frame = (x, y, z = 0) => f(x + (y - base) * side, y - x * side - z * along, z + (y - base) * along);
+  // 완금은 기둥에 볼트로 물려 있어서 조금씩 돌아가 있어요.
+  const yaw = pick(7) * 0.16, roll = pick(8) * 0.05;
+  const arm: Frame = (x, y, z = 0) => leant(x - z * yaw, y + x * roll, z + x * yaw);
+  return { f: leant, arm, base };
 }
 
 const up = new V(0, 1, 0);
@@ -23,31 +30,40 @@ const up = new V(0, 1, 0);
 function poles(parts: Parts, road: Road, s: number) {
   const pole = utility(road, s);
   if (!pole) return;
-  const { f, base } = pole, m = parts.metal;
+  const { f, arm, base } = pole, m = parts.metal;
   const next = utility(road, s + 32);
-  const wood = hash(s, 0, 12) < 0.24;
+  // 한 번에 심은 기둥은 몇 개가 잇달아 같아요.
+  const wood = noise1(s / 210, 46) < -0.3;
   m.rod(f(0, base - 1.36), f(0, 0.49), 0.193, wood ? 0x68503d : 0x978f7d, 9, 0.098, true);
   mound(parts.snow, f, 0, 0.497, 0, 0.129, 0.086, 0.124);
-  m.box(f, iron, 0, 0, 0, 2.62, 0.113, 0.135);
-  m.box(f, 0x706a60, 0.36, -1.48, 0, 1.04, 0.083, 0.124);
-  for (const side of sides) m.rod(f(0, -0.91), f(side * 0.897, -0.038), 0.031, iron, 5);
+  m.box(arm, iron, 0, 0, 0, 2.62, 0.113, 0.135);
+  m.box(arm, 0x706a60, 0.36, -1.48, 0, 1.04, 0.083, 0.124);
+  for (const side of sides) m.rod(f(0, -0.91), arm(side * 0.897, -0.038), 0.031, iron, 5);
+  brace(parts, road, s, pole);
   for (const y of [-0.87, -1.55, -1.65, -2.24]) m.rod(f(0, y), f(0, y + 0.09), 0.14, 0x393430, 7);
   for (const [x, y, sag] of [[-1.11, 0.292, 1.026], [-0.28, 0.292, 1.14], [1.105, 0.292, 1.08], [0.72, -1.294, 1.45], [0.092, -2.185, 1.32]]) {
-    m.rod(f(x, y - 0.25), f(x, y + 0.046), 0.045, 0x5c6968, 6);
-    for (let j = 0; j < 3; j++) m.rod(f(x, y - j * 0.071), f(x, y - j * 0.071 - 0.043), 0.048, 0x9fada6, 6, 0.091);
+    m.rod(arm(x, y - 0.25), arm(x, y + 0.046), 0.045, 0x5c6968, 6);
+    for (let j = 0; j < 3; j++) m.rod(arm(x, y - j * 0.071), arm(x, y - j * 0.071 - 0.043), 0.048, 0x9fada6, 6, 0.091);
     if (!next) continue;
-    const a = f(x, y), b = next.f(x, y);
+    // 위의 전선은 팽팽하고, 아래의 통신선은 칸마다 제멋대로 늘어지고 울퉁불퉁해요.
+    const a = arm(x, y), b = next.arm(x, y), isCable = y < -1, radius = y < -2 ? 0.026 : 0.015;
+    const hang = sag * (isCable ? 0.55 + 0.85 * hash(s, Math.round(y * 9), 77) : (0.5 + 0.3 * hash(s, 9, 77)) * (0.88 + 0.24 * hash(s, Math.round(x * 9), 78)));
     let prev = a;
     for (let i = 1; i <= 10; i++) {
       const t = i / 10, point = a.clone().lerp(b, t);
-      point.y -= 4 * t * (1 - t) * sag;
-      const radius = y < -2 ? 0.026 : 0.015;
+      point.y -= 4 * t * (1 - t) * hang;
+      if (isCable && i < 10) point.y += 0.05 * (hash(s + i, Math.round(y * 9), 79) - 0.5);
       const a1 = prev.clone(), b1 = point.clone(), a2 = prev.clone(), b2 = point.clone();
       a1.y -= radius; b1.y -= radius;
       a2.y += radius; b2.y += radius;
       m.quad(a1, b1, b2, a2, 0x25252a);
       const right = point.clone().sub(prev).cross(up).normalize().multiplyScalar(radius);
       m.quad(prev.clone().sub(right), point.clone().sub(right), point.clone().add(right), prev.clone().add(right), 0x25252a);
+      // 바람에 털리고 남은 눈
+      if (isCable && hash(s + i, Math.round(y * 9), 80) < 0.55) {
+        const lift = (p: typeof point, up: number) => p.clone().setY(p.y + up);
+        parts.snow.quad(lift(prev, radius * 0.4), lift(point, radius * 0.4), lift(point, radius * 2.5), lift(prev, radius * 2.5), frost);
+      }
       prev = point;
     }
   }
@@ -60,6 +76,16 @@ function poles(parts: Parts, road: Road, s: number) {
     m.rod(f(x, -1.57), f(x, -1.196), 0.068, 0x604736, 7);
     m.rod(f(x, -1.193), f(x * 1.16, -0.22), 0.022, rubber, 4);
   }
+}
+
+/** 기둥이 넘어가지 않게 바깥에서 당기는 쇠줄. 아래쪽은 눈에 띄라고 노란 덮개를 씌워요. */
+function brace({ metal }: Parts, road: Road, s: number, { f, base }: NonNullable<ReturnType<typeof utility>>) {
+  if (hash(s, 10, 12) > 0.3) return;
+  const reach = 3.1, p = road.at(s), here = ground(road, p, 10.38), there = ground(road, p, 10.38 + reach);
+  if (here === undefined || there === undefined || Math.abs(there - here) > 1.6) return;
+  const from = f(0, -1.1), to = f(reach, base + there - here - 0.2), at = (t: number) => from.clone().lerp(to, t);
+  metal.rod(from, to, 0.012, iron, 4);
+  metal.rod(at(0.72), at(0.97), 0.034, 0xd8a820, 6);
 }
 
 function grit(parts: Parts, f: Frame) {
@@ -118,13 +144,29 @@ function retaining(parts: Parts, span: NonNullable<ReturnType<typeof wallSpan>>,
   concrete.quad(l(dx * 0.5, high - 0.136), r(dx * 0.5, next - 0.136), r(dx * 0.5, next + 0.037), l(dx * 0.5, high + 0.037), 0xc3bfb5);
   snow.quad(l(dx * 0.45, high + 0.037), r(dx * 0.45, next + 0.037), r(dx * 2, next + 0.181), l(dx * 2, high + 0.181), frost);
   snow.quad(l(dx * 2, high + 0.181), r(dx * 2, next + 0.181), r(side * 2, next - 0.42), l(side * 2, high - 0.42), 0xd5dde8);
-  metal.rod(l(dx * 0.86, high - 0.257), l(dx * 0.86, high + 1.63), 0.051, 0x565651, 6);
+  // 쌓인 눈이 밀어서 기둥마다 기울고, 줄은 그 사이에서 처져요. near와 far는 벽에서 h만큼 위의 기둥 자리예요.
+  const post = (f: Frame, at: number, y: number) => {
+    const lean = (hash(at, 2, 41) - 0.5) * 0.15 * (hash(at, 3, 41) < 0.14 ? 2.6 : 1), slip = (hash(at, 4, 41) - 0.5) * 0.08, sink = (hash(at, 5, 41) - 0.5) * 0.1;
+    return (h: number) => f(dx * 0.86 + lean * h, y + h + sink * Math.min(1, h), slip * h);
+  };
+  const near = post(l, s, high), far = post(r, s + 4, next), cap = (h: number) => new V(0, h, 0);
+  metal.rod(near(-0.257), near(1.63), 0.051, 0x565651, 6);
+  snow.rod(near(1.61), near(1.61).add(cap(0.05 + 0.05 * hash(s, 6, 41))), 0.062, frost, 6, 0.03, true);
   if (!hasNext) {
-    metal.rod(r(dx * 0.86, next - 0.257), r(dx * 0.86, next + 1.63), 0.051, 0x565651, 6);
-    metal.rod(l(dx * 0.86, high + 0.07), r(dx * 0.86, next + 1.5), 0.032, iron, 5);
+    metal.rod(far(-0.257), far(1.63), 0.051, 0x565651, 6);
+    metal.rod(near(0.07), far(1.5), 0.032, iron, 5);
   }
-  parts.fence.quad(l(dx * 0.86, high + 0.07), r(dx * 0.86, next + 0.07), r(dx * 0.86, next + 1.51), l(dx * 0.86, high + 1.51), 0xffffff, 0, 0, 8, 3);
-  for (const h of [0.39, 0.93, 1.51]) metal.rod(l(dx * 0.86, high + h), r(dx * 0.86, next + h), 0.025, iron, 4);
+  const dip = (h: number, k: number) => near(h).lerp(far(h), 0.5).sub(cap(0.02 + 0.09 * hash(s, k, 42)));
+  const low = dip(0.07, 0), high2 = dip(1.51, 3);
+  parts.fence.quad(near(0.07), low, high2, near(1.51), 0xffffff, 0, 0, 4, 3);
+  parts.fence.quad(low, far(0.07), far(1.51), high2, 0xffffff, 4, 0, 4, 3);
+  for (const [k, h] of [0.39, 0.93, 1.51].entries()) {
+    const middle = dip(h, k + 1);
+    for (const [a, b, half] of [[near(h), middle, 0], [middle, far(h), 1]] as const) {
+      metal.rod(a, b, 0.025, iron, 4);
+      if (k === 2 && hash(s, half, 43) < 0.7) snow.rod(a.clone().add(cap(0.032)), b.clone().add(cap(0.032)), 0.026, frost, 4);
+    }
+  }
   metal.disc(l(dx * 0.44, 0.27, -0.38), l(-side, 0.27, -0.38), 0.066, rubber, 7);
 }
 

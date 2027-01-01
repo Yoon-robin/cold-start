@@ -323,8 +323,8 @@ function findRoom(): Room {
   }
   const { left, right, top } = get(screen === 'party' ? 'party' : 'result').getBoundingClientRect(), x = right / innerWidth;
   const widest = [{ x: 0, y: 0, w: left / innerWidth, h: 1 }, { x, y: 0, w: 1 - x, h: 1 }, { x: 0, y: 0, w: 1, h: top / innerHeight }].reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
-  // 창이 화면을 다 덮었으면 빈자리가 없어요. 거기에 맞추면 차가 화면 밖에 서요.
-  return Math.min(widest.w, widest.h) > 0.08 ? widest : { x: 0, y: 0, w: 1, h: 1 };
+  // 창이 화면을 거의 다 덮었으면 빈자리가 없어요. 거기에 맞추면 차가 화면 밖에 서거나, 눕힌 휴대폰에서는 개미만 해져요.
+  return Math.min(widest.w, widest.h) > (innerWidth > innerHeight ? 0.2 : 0.08) ? widest : { x: 0, y: 0, w: 1, h: 1 };
 }
 
 /** 결과 창을 띄우고, 그 뒤에서 마지막 몇 초를 길가에서 본 모습으로 다시 보여 줘요. */
@@ -850,7 +850,8 @@ function paintButtons(again: string, repeat: string): void {
   // 아직 완주한 적 없는 길에서는 정상까지 가 보는 것이 먼저라, 이어 달리기를 앞에 크게 놓아요.
   const { mode, outcome } = drive.practice ? crashed! : drive;
   const canCarryOn = mode === 'sprint' && outcome?.kind === 'crash', carry = get('carryOn'), first = canCarryOn && !best.sprint ? carry : get('again');
-  carry.innerHTML = `이어서 달리기<span> · </span><span>벌점\u00a0${PENALTY}초</span>`;
+  // 연습은 잘 마쳤는데 벌점이 붙는 것으로 읽혀서, 부딪힌 경기로 돌아가는 단추라고 적어요.
+  carry.innerHTML = `${drive.practice ? '경기로 돌아가기' : '이어서 달리기'}<span> · </span><span>벌점\u00a0${PENALTY}초</span>`;
   carry.hidden = !canCarryOn;
   for (const button of [carry, get('again')]) button.classList.toggle('go', button === first);
   first.parentElement!.prepend(first);

@@ -58,14 +58,14 @@ test('박은 쪽의 등과 바퀴, 거울만 망가지고, 앞유리는 앞을 �
 
 test('망가진 쪽을 심한 곳부터 알린다', () => {
   assert.equal(describeDamage(INTACT), '');
-  assert.equal(describeDamage(addDent(ram(0, 14), -0.94, 0, 1, 0, 5)), '앞쪽 심함, 왼쪽 약함');
+  assert.equal(describeDamage(addDent(ram(0, 14), -0.94, 0, 1, 0, 5)), '앞쪽 심함, 왼쪽 가벼움');
   // 상한 데가 많아도 "외 3곳"으로 뭉뚱그리지 않고 어디가 얼마나 상했는지 다 적어요.
   assert.equal(describeDamage(RUIN), '전체 심함');
   const hit = (...zones: [name: 'front' | 'rear' | 'left' | 'right', speed: number][]) => zones.reduce((damage, [name, speed]) => name === 'front' ? addDent(damage, 0, -2, 0, 1, speed)
     : name === 'rear' ? addDent(damage, 0, 2, 0, -1, speed) : addDent(damage, name === 'left' ? -0.94 : 0.94, 0, name === 'left' ? 1 : -1, 0, speed), INTACT);
-  assert.equal(describeDamage(hit(['front', 5], ['left', 5])), '앞·왼쪽 약함');
-  assert.equal(describeDamage(hit(['front', 60], ['left', 5], ['right', 5])), '앞쪽 심함, 왼·오른쪽 약함');
-  assert.equal(describeDamage(hit(['front', 60], ['left', 5], ['right', 5], ['rear', 5])), '앞쪽 심함, 나머지 약함');
+  assert.equal(describeDamage(hit(['front', 5], ['left', 5])), '앞·왼쪽 가벼움');
+  assert.equal(describeDamage(hit(['front', 60], ['left', 5], ['right', 5])), '앞쪽 심함, 왼·오른쪽 가벼움');
+  assert.equal(describeDamage(hit(['front', 60], ['left', 5], ['right', 5], ['rear', 5])), '앞쪽 심함, 나머지 가벼움');
 });
 
 /** 머리를 길에서 turn(rad)만큼 돌린 채 오른쪽 난간에 speed(m/s)로 부딪혀요. */

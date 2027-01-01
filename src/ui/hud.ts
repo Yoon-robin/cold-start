@@ -53,7 +53,7 @@ export function describeDamage(damage: Damage): string {
   const name = (rows: typeof hurt) => rows.length === ZONES.length ? '전체' : rows.map((row) => row.name).join('·').replaceAll('쪽·', '·');
   const badly = hurt.filter(({ wear }) => wear > HURT.badly), rest = hurt.slice(badly.length);
   const isAll = hurt.length === ZONES.length && badly.length > 0;
-  return [badly.length && `${name(badly)} 심함`, rest.length && `${isAll ? '나머지' : name(rest)} 약함`].filter(Boolean).join(', ');
+  return [badly.length && `${name(badly)} 심함`, rest.length && `${isAll ? '나머지' : name(rest)} 가벼움`].filter(Boolean).join(', ');
 }
 
 /** "무한 주행"의 결과 한 줄: 최고 기록과 얼마나 차이 나는지 [이름, 값] */

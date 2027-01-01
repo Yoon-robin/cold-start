@@ -6,7 +6,8 @@ import { findSteer } from '../sim/trace.ts';
 import type { Burst } from './burst.ts';
 import { SHINE } from './snowfall.ts';
 import { HALF_TRACK, livery, buildHeadlamps, buildPlates, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './rally.ts';
-import { paintGlow } from './textures.ts';
+import { ORDER, placeShade } from './own.ts';
+import { paintGlow, paintGrain } from './textures.ts';
 import { cast } from './shadows.ts';
 
 // 미등은 늘 옅게 번지고, 브레이크를 밟으면 확 밝아져요. 번짐이 없으면 멀리 있는 차의 꽁무니가 까맣게 꺼져 보여요.
@@ -23,10 +24,60 @@ const TAIL = new THREE.Color(1.9, 0.05, 0.03);
 
 /** 여러 대가 함께 쓰는 모양 */
 export const buildParts = () => ({
-  shell: buildShell(), tails: buildTails(), headlamps: buildHeadlamps(), wheel: buildWheel(true), shade: buildShade(), glow: paintGlow(),
+  shell: buildShell(), tails: buildTails(), headlamps: buildHeadlamps(), wheel: buildWheel(true), shade: buildShade(), glow: paintGlow(), grain: paintGrain(),
   pool: new THREE.PlaneGeometry(5.5, 9).rotateX(-Math.PI / 2).translate(0, 0.15, CAR.rear + 2),
 });
 export type Parts = ReturnType<typeof buildParts>;
+
+/**
+ * 눈길을 달리는 차의 겉. 바퀴가 차 올린 눈이 꽁무니와 바퀴 뒤 옆구리에 얼어붙고, 타이어는 눈에 파묻혀요. 매끈한 차는 눈 위에 얹은 모형처럼 보여요.
+ * 판판한 뒷면이 전조등을 그대로 되비추면 하얗게 타서, 윤이 없는 재질을 써요. 유리에는 하늘만 비춰요. 안 그러면 멀리서 까만 판으로 보여요.
+ */
+export function createCoat(grain: THREE.Texture): THREE.MeshLambertMaterial {
+  const coat = new THREE.MeshLambertMaterial({ vertexColors: true, map: livery(), transparent: true });
+  coat.onBeforeCompile = (shader) => {
+    shader.uniforms.grain = { value: grain };
+    shader.vertexShader = 'attribute float gloss; varying vec3 vBody; varying float vRise, vGloss;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBody = position; vRise = (mat3(modelMatrix) * position).y; vGloss = gloss;');
+    shader.fragmentShader = 'varying vec3 vBody; varying float vRise, vGloss; uniform sampler2D grain;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', CRUST).replace('#include <opaque_fragment>', PANE);
+  };
+  return coat;
+}
+const CRUST = /* glsl */ `#include <color_fragment>
+  const vec3 RIME = vec3(.6, .64, .71);
+  bool isPane = vGloss > 1.25;
+  float hub = length(vBody.yz);
+  if (abs(vBody.x) < .12 && hub < .34) {
+    // 골에 낀 눈과, 파묻힌 아랫도리
+    float speck = texture2D(grain, vec2(vBody.x * .8, atan(vBody.y, vBody.z) * .33)).r;
+    float caked = .4 * smoothstep(.27, .3, hub) * smoothstep(.45, .7, speck);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * RIME, max(caked, 1. - smoothstep(-.285, -.25, vRise + .07 * (speck - .5))));
+  } else if (vBody.y > .06) {
+    // 옆면에서 뒷면으로 돌아가는 길이를 그대로 따라가요.
+    vec2 at = vec2(vBody.z + (.91 - abs(vBody.x)) * smoothstep(0., 1.2, abs(vBody.z)) * sign(vBody.z), vBody.y);
+    float apart = vBody.x * .14, back = smoothstep(.62, 2.01, at.x), trail = at.x - (at.x < 1.36 ? -.87 : 1.71);
+    float wake = smoothstep(-.13, .035, trail) * (1. - smoothstep(.06, 1.22, trail));
+    float dust = mix(texture2D(grain, (at + vec2(0., apart)) * vec2(.031, .067)).r, texture2D(grain, (at + vec2(0., apart)) * vec2(.11, .19)).r, .4), speck = texture2D(grain, at * vec2(.62, 1.2)).r;
+    // 움푹한 데와 뜨거운 배기구에는 덜 붙어요.
+    float bold = smoothstep(.015, .12, dot(diffuseColor.rgb, vec3(.3, .6, .1)) / max(diffuse.r, .001)) * smoothstep(.1, .34, length(vec2(vBody.x, vBody.y - .36)) + step(vBody.z, 1.6));
+    float caught = max(wake * (1. - smoothstep(.27, .74, at.y)), back * (1. - smoothstep(.36, .92, at.y)));
+    float hold = mix(.9, .4, caught), cake = smoothstep(hold, hold + .09, .5 * dust + .5 * speck) * mix(.08, 1., bold);
+    float film = (.12 + .4 * back + .35 * wake) * (1. - smoothstep(.36, .9 + .2 * back, at.y)) * (.3 + .7 * dust) * mix(.14, 1., bold);
+    // 뒷유리에는 와이퍼가 없어서, 말려 올라온 눈이 아래쪽부터 덮어요.
+    if (isPane) film = .62 * step(.9, vBody.z) * (1. - smoothstep(.86, 1.34, vBody.y + .5 * (dust - .5))) * (.45 + .55 * speck);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * RIME, max(cake, film)) * mix(.25, 1., smoothstep(.13, .36, vBody.y));
+  }`;
+/** 유리에 비친 하늘. 안개의 빛깔이 지평선의 하늘빛이에요. */
+const PANE = /* glsl */ `
+  #ifdef USE_FOG
+    if (isPane) {
+      vec3 look = normalize(vViewPosition), sky = inverseTransformDirection(reflect(-look, normal), viewMatrix);
+      float edge = 1. - clamp(dot(look, normal), 0., 1.);
+      outgoingLight += fogColor * (.08 + .9 * edge * edge * edge * edge * edge) * mix(.5, 1.1, smoothstep(-.1, .1, sky.y)) * (1. - .4 * smoothstep(.2, .9, sky.y));
+    }
+  #endif
+  #include <opaque_fragment>`;
 
 /** 앞차가 비추는 앞길. 등의 수가 바뀌면 셰이더를 다시 만드느라 멈칫하니, 한 등을 함께 쓰고 차가 없을 때도 끄지 않고 세기만 0으로 둬요. */
 export const createBeam = () => new THREE.SpotLight(BEAM, 0, THROW, 0.6, 0.85, 1.3);
@@ -53,8 +104,8 @@ export class Other {
   private steer = 0;
   /** 바퀴가 구른 각 */
   private wheel = 0;
-  // 판판한 뒷면이 전조등을 그대로 되비추면 하얗게 타서, 윤이 없는 재질을 써요.
-  private readonly shell = new THREE.MeshLambertMaterial({ vertexColors: true, map: livery(), transparent: true });
+  private readonly shell: THREE.MeshLambertMaterial;
+  private readonly shade: THREE.Mesh;
   private readonly wheels: readonly THREE.Mesh[];
   private readonly red = new THREE.MeshBasicMaterial({ color: TAIL, vertexColors: true, transparent: true });
   private readonly white = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.3, 1.7), transparent: true });
@@ -66,6 +117,7 @@ export class Other {
 
   /** paint와 number가 없으면 내 차와 같은 차예요. */
   constructor(parts: Parts, paint?: number, number = MY_NUMBER) {
+    this.shell = createCoat(parts.grain);
     this.glow = new THREE.SpriteMaterial({ map: parts.glow, ...SHINE, depthWrite: false, fog: true });
     this.halos = [-1, 1].map((side) => {
       const halo = new THREE.Sprite(this.glow);
@@ -78,9 +130,12 @@ export class Other {
     this.pool = new THREE.Mesh(parts.pool, new THREE.MeshBasicMaterial({ map: parts.glow, ...SHINE, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     this.body.add(new THREE.Mesh(paint === undefined ? parts.shell : repaint(parts.shell, paint), this.shell), new THREE.Mesh(buildPlates(number), this.shell), new THREE.Mesh(parts.tails, this.red), new THREE.Mesh(parts.headlamps, this.white), ...this.halos);
     this.wheels = Array.from({ length: 4 }, () => new THREE.Mesh(parts.wheel, this.shell));
-    for (const each of this.wheels) each.matrixAutoUpdate = false;
+    this.shade = new THREE.Mesh(parts.shade, this.shell);
+    for (const each of [this.shade, ...this.wheels]) each.matrixAutoUpdate = false;
+    this.shade.renderOrder = ORDER.shade;
+    for (const each of [...this.body.children, ...this.wheels]) each.renderOrder = ORDER.car;
     for (const mesh of [this.body.children[0], ...this.wheels]) cast(mesh, 'moon');
-    this.group.add(this.body, this.haze, this.pool, ...this.wheels, new THREE.Mesh(parts.shade, this.shell));
+    this.group.add(this.body, this.haze, this.pool, ...this.wheels, this.shade);
     this.group.rotation.order = 'YXZ';
     this.group.visible = false;
   }
@@ -106,13 +161,15 @@ export class Other {
     this.spin += (HEAVE ** 2 * (aim - this.psi) - 2 * HEAVE * this.spin) * dt;
     const psi = this.psi += this.spin * dt;
     const x = p.x + Math.cos(p.psi) * lat, z = p.z + Math.sin(p.psi) * lat;
-    const height = (ahead: number, right: number) => road.height(x + Math.sin(psi) * ahead + Math.cos(psi) * right, z - Math.cos(psi) * ahead + Math.sin(psi) * right, { s: s + ahead, lat: lat + right, index: 0 });
+    const ground = (gx: number, gz: number) => road.height(gx, gz, { s: s + (gx - x) * Math.sin(p.psi) - (gz - z) * Math.cos(p.psi), lat: lat + (gx - x) * Math.cos(p.psi) + (gz - z) * Math.sin(p.psi), index: 0 });
+    const height = (ahead: number, right: number) => ground(x + Math.sin(psi) * ahead + Math.cos(psi) * right, z - Math.cos(psi) * ahead + Math.sin(psi) * right);
     const fl = height(CAR.front, -HALF_TRACK), fr = height(CAR.front, HALF_TRACK), rl = height(-CAR.rear, -HALF_TRACK), rr = height(-CAR.rear, HALF_TRACK), front = (fl + fr) / 2, rear = (rl + rr) / 2;
     const lean = Math.atan2(fr + rr - fl - rl, 4 * HALF_TRACK);
     this.lean = wasShown ? this.lean + (lean - this.lean) * Math.min(1, dt * 12) : lean;
     this.group.position.set(x, (front + rear) / 2, z);
     this.group.rotation.set(Math.atan2(front - rear, CAR.front + CAR.rear), -psi, this.lean);
     this.group.updateMatrixWorld();
+    placeShade(this.group, this.shade, ground);
     this.haze.material.color.copy(BEAM).multiplyScalar(0.16 * lit * (1 - p.tunnel));
     const settle = Math.min(1, dt * 5);
     this.roll += (clamp((p.k * v * v) / 9.81, -0.7, 0.7) * 0.11 - this.roll) * settle;

@@ -29,10 +29,11 @@ export class Rival {
     this.car.settle();
   }
 
-  /** 지난 자리로 되감았을 때. 앞차는 뒤로 오지 않아서 자리를 다시 잡아 줘야 해요. */
-  rewind(): void { this.ahead = 0; }
-
-  update(dt: number, drive: Drive, burst: Burst, snow: number): void {
+  /** 다시 보는 장면에는 내 차만 나와요(isHidden). 길가의 카메라가 앞차의 전조등 앞에 서면 화면이 하얗게 타고 내 차가 가려져요. */
+  update(dt: number, drive: Drive, burst: Burst, snow: number, isHidden: boolean): void {
+    this.beam.intensity = 0;
+    this.leader = null;
+    if (isHidden) return this.car.hide();
     const { road, time: clock, distance, spot, speed } = drive;
     const before = this.ahead;
     if (this.isGuide && this.trace.length) this.ahead = stayAhead(this.trace, this.ahead, distance, dt);
@@ -41,8 +42,6 @@ export class Rival {
     const gap = mark ? Math.abs(mark.s - spot.s) : 0;
     // 자취가 끝나는 정상에서는 뚝 사라지지 않게 옅어져요.
     const shown = smoothstep(3.5, 8, gap) * (mark ? smoothstep(SPRINT - 2, SPRINT - 22, mark.s) : 0);
-    this.beam.intensity = 0;
-    this.leader = null;
     if (!mark || !shown || mark.s >= road.end) return this.car.hide();
     // 앞차는 내가 멈추거나 후진하면 그 자리에 서요.
     const pace = findPull(this.trace, time), rate = !this.isGuide ? 1 : before && Math.min(1, (this.ahead - before) / Math.max(dt, 1e-4)), isWaiting = this.isGuide && (speed < 1 || rate < 0.01);

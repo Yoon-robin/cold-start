@@ -7,8 +7,8 @@ import type { People } from './people.ts';
 import { Batch, frame, frost, iron, mound, rubber, sides, steel, V, type Frame } from './fixtures.ts';
 import { paint } from './textures.ts';
 import type { Crew } from './friends.ts';
-import type { Parts } from './other.ts';
-import { buildPlates, livery, poseWheel, repaint, SUNK } from './rally.ts';
+import { createCoat, type Parts } from './other.ts';
+import { buildPlates, poseWheel, repaint, SUNK } from './rally.ts';
 
 const red = 0xc21f25, orange = 0xff6511, blue = 0x152945;
 
@@ -167,8 +167,7 @@ export class Stageworks {
   private wait = -1;
 
   constructor(parts: Parts) {
-    // 달리는 다른 차(other.ts)와 같은 재질이라 셰이더를 함께 써요.
-    const coat = new T.MeshLambertMaterial({ vertexColors: true, map: livery(), transparent: true });
+    const coat = createCoat(parts.grain);
     for (const [hue, number] of GUESTS) {
       const car = new T.Group().add(new T.Mesh(repaint(parts.shell, hue), coat), new T.Mesh(buildPlates(number), coat), new T.Mesh(parts.shade, coat));
       for (let i = 0; i < 4; i++) { const wheel = new T.Mesh(parts.wheel, coat); wheel.matrixAutoUpdate = false; poseWheel(wheel.matrix, i, i < 2 ? .3 : 0, i); car.add(wheel); }
