@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { InstancedMesh, Matrix4, Vector3 } from 'three';
+import { InstancedMesh, Matrix4, Texture, Vector3 } from 'three';
 import { Forest } from '../src/sim/forest.ts';
 import { Road } from '../src/sim/road.ts';
-import { Trees } from '../src/view/trees.ts';
+import { Trees, readShapes } from '../src/view/trees.ts';
 import { rails } from '../src/view/rail.ts';
 import { batches } from '../src/view/fixtures.ts';
+
+const evergreens = () => { const { buffer, byteOffset, byteLength } = readFileSync(new URL('../public/trees.bin', import.meta.url)); return readShapes(buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer); };
 
 test('숲의 거리 단계가 바뀌어도 밑동과 기울기가 같고 기울기는 6도 이내다', () => {
   const road = new Road(1234), trees = new Trees(165);
   road.extend(1800);
   trees.reset(new Forest(road));
+  // 받은 상록수까지 심은 숲이에요.
+  trees.grow({ map: new Texture(), shapes: evergreens() });
   const key = (x: number, z: number) => [Math.fround(x), Math.fround(z)].join(',');
   const seen = new Map<string, number[]>();
   let leaning = 0;
@@ -38,6 +43,25 @@ test('숲의 거리 단계가 바뀌어도 밑동과 기울기가 같고 기울�
     assert.equal(roots.size, 0);
   }
   assert.ok(leaning > 0);
+});
+
+test('받은 나무는 모양마다 키가 12 m쯤이고 밑동이 땅속까지 이어지고, 받기 전에는 잎 진 나무가 대신 선다', () => {
+  for (const [name, g] of evergreens()) {
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox!, { count } = g.attributes.position;
+    assert.ok(max.y > 11.5 && max.y < 12.6 && min.y < -0.4, `${name} ${min.y}~${max.y}`);
+    assert.ok(Math.max(max.x, max.z, -min.x, -min.z) < 4.5 && g.index!.array.every((i) => i < count), name);
+  }
+  assert.throws(() => readShapes(new ArrayBuffer(8)));
+  const road = new Road(1234), trees = new Trees(165);
+  road.extend(1800);
+  trees.reset(new Forest(road));
+  const { x, z } = road.at(700), planted = () => trees.group.children.reduce((sum, mesh) => sum + (mesh as InstancedMesh).count, 0);
+  trees.update(x, z);
+  const before = planted();
+  trees.grow({ map: new Texture(), shapes: evergreens() });
+  trees.update(x, z);
+  assert.ok(before > 500 && planted() === before, `${before} → ${planted()}`);
 });
 
 test('직선 난간의 눈은 30 cm에서 3 m 사이로 끊기고 철판이 드러난다', () => {

@@ -377,7 +377,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   #week { margin-inline: calc((100% - 308px) / 2); }
   .under { column-gap: .625rem; margin-right: -.75rem; }
 }
-@media (max-width: 24em) { .panel .row { column-gap: .5625rem; } #resultMore div { gap: .5rem; } }
+@media (max-width: 24em) { .panel .row { column-gap: .5625rem; } #resultMore div { gap: .5rem; } .pick label { min-width: 3.25rem; padding-inline: .5625rem; } }
 @media (max-width: 47.5em) and (orientation: portrait) {
   /* 왼쪽에 두면 다음 코너가 지금 코너보다 먼저 읽혀요. 좁은 화면에서는 나란히 들어가지도 못해요. */
   .note.small { right: 0; top: calc(100% + .375rem); }

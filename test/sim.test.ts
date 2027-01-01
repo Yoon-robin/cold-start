@@ -256,8 +256,8 @@ test('톡 맞대면 드리프트가 이어지고, 0.3초 맞대면 잡히고, �
     const kept = slideBy(kmh, 'normal', 8, [[0, 1, 1], [1, -1, 1], [1.15, 0, 1]]);
     const caught = slideBy(kmh, 'normal', 3, [[0, 1, 1], [1, -1, 1], [1.3, 0, 1]]);
     const held = slideBy(kmh, 'normal', 2.5, [[0, 1, 1], [1, -1, 1]]);
-    // 125차례부터는 밟고 있으면 이어져요. 줄지는 않아도 되지만 끝없이 깊어지면 안 돼요.
-    assert.ok(kept[tick(2.5)] > 14 && Math.max(...kept) < 42, `${kmh} km/h 톡 ${kept[tick(2.5)]} ${Math.max(...kept)}`);
+    // 밟고 있으면 이어지지만 끝없이 깊어지면 안 돼요. 네바퀴굴림(190차례)은 놓는 대로 앞바퀴가 끌어서 뒷바퀴굴림(14도)보다 조금 일찍 펴져요.
+    assert.ok(kept[tick(2.5)] > 12 && Math.max(...kept) < 42, `${kmh} km/h 톡 ${kept[tick(2.5)]} ${Math.max(...kept)}`);
     // 처음 온 사람은 이만큼만 맞대요. 밟고 있어도 반대로 넘어가지 않고 천천히 펴져야 해요.
     assert.ok(caught[tick(2.5)] < 12 && caught.at(-1)! < 6 && Math.min(...caught) > -2, `${kmh} km/h 0.3초 ${caught.at(-1)}`);
     assert.ok(held.at(-1)! < -8, String(kmh));
@@ -270,7 +270,8 @@ test('S자에서 반대로 넘긴 드리프트도 더디지 않게 깊어지고,
     const caught = slideBy(kmh, 'normal', 5, [[0, 1, 1], [1, -1, 1], [1.9, 0, 1]]);
     assert.ok(swung.at(-1)! < -11.5, `${kmh} km/h ${swung.at(-1)}`);
     assert.ok(Math.min(...caught) > -18 && Math.abs(caught.at(-1)!) < 4, `${kmh} km/h ${caught.at(-1)}`);
-    for (let i = tick(3); i < tick(5); i += 60) assert.ok(caught[i + 60] > caught[i], '반대로 흐른 것은 계속 가라앉아요');
+    // 앞바퀴가 끌어서 다 펴진 뒤에는 0에 머물러요.
+    for (let i = tick(3); i < tick(5); i += 60) assert.ok(Math.abs(caught[i + 60]) < Math.max(Math.abs(caught[i]), 0.3), '반대로 흐른 것은 계속 가라앉아요');
   }
 });
 
@@ -309,17 +310,35 @@ test('출발선 뒤에서 흐른 것은 드리프트 기록이 되지 않는다'
   assert.ok(drive.longestSlide <= drive.distance, `드리프트 ${drive.longestSlide}, 온 거리 ${drive.distance}`);
 });
 
-test('크게 던진 뒤에는 핸들을 놓고 밟고만 있어도 누운 채로 이어지고, 저절로 빨라지지 않는다', () => {
+test('크게 던진 뒤 핸들을 놓고 밟으면 누운 채로 이어지다가 앞바퀴가 차를 펴며 끌고 나오고, 계속 꺾고 있으면 빨라지지 않는다', () => {
   for (const speed of [60, 85]) {
     const throwFor = (seconds: number, until: number) => {
       const car = createCar(0, 0, 0); car.vx = speed / 3.6; car.gear = speed > 70 ? 2 : 1;
       for (let i = 0; i < until * 240; i++) stepCar(car, { steer: i < seconds * 240 ? 1 : 0, throttle: 1, brake: 0 }, flat, 'normal', 1 / 240);
       return { angle: -Math.atan2(car.vy, car.vx) * 57.3, speed: Math.hypot(car.vx, car.vy) * 3.6 };
     };
-    const held = throwFor(1, 4);
-    assert.ok(held.angle > 35 && held.angle < 55, `${speed} km/h에서 던지고 4초 뒤 ${held.angle.toFixed(0)}도`);
+    const held = throwFor(1, 2), out = throwFor(1, 6);
+    assert.ok(held.angle > 24 && held.angle < 40, `${speed} km/h에서 던지고 2초 뒤 ${held.angle.toFixed(0)}도`);
+    assert.ok(Math.abs(out.angle) < 3 && out.speed > speed + 20, `${speed} km/h에서 던지고 6초 뒤 ${out.angle.toFixed(0)}도, ${out.speed.toFixed(0)} km/h`);
+    // 네 바퀴가 다 밀어도 옆으로 누워 있는 동안에는 벌어들이는 속도가 거의 없어야 해요.
     const spun = throwFor(3, 3);
-    assert.ok(spun.speed < speed + 5, `${speed} km/h에서 3초 꺾은 뒤 ${spun.speed.toFixed(0)} km/h`);
+    assert.ok(spun.speed < speed + 8, `${speed} km/h에서 3초 꺾은 뒤 ${spun.speed.toFixed(0)} km/h`);
+  }
+});
+
+test('네바퀴굴림: 곧게 밟으면 앞뒤가 같이 밀어 빨리 나가고, 꺾는 동안에는 뒤가 돌고, 맞댄 채 밟으면 앞바퀴가 차를 편다', () => {
+  const car = createCar(0, 0, 0);
+  let t = 0;
+  while (car.vx < 60 / 3.6) { stepCar(car, { ...idle, throttle: 1 }, flat, 'normal', 1 / 240); t += 1 / 240; }
+  assert.ok(t < 3.7, `0-60 ${t.toFixed(1)}초`);
+  // 오르막 빙판에서 다시 출발해도 헛돌지 않아요.
+  const ice = { ...createCar(0, 0, 0) };
+  for (let i = 0; i < 4 * 240; i++) stepCar(ice, { ...idle, throttle: 1 }, { ...flat, mu: 0.3, riseAhead: 0.07 }, 'normal', 1 / 240);
+  assert.ok(ice.vx > 6, `오르막 빙판에서 4초 뒤 ${(ice.vx * 3.6).toFixed(0)} km/h`);
+  // 보조를 끄면 크게 누웠다 펴지기를 되풀이해요. 앞바퀴가 끌어서 거꾸로 돌아 버리지는 않아요.
+  for (const kmh of [40, 60, 80]) {
+    const raw = slideBy(kmh, 'off', 10, [[0, 1, 1]]), most = Math.max(...raw.map(Math.abs));
+    assert.ok(most > 60 && most < 90 && Math.min(...raw.slice(tick(2)).map(Math.abs)) < 10, `${kmh} km/h 보조 없이 가장 클 때 ${most.toFixed(0)}도`);
   }
 });
 

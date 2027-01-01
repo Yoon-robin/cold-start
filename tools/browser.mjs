@@ -97,6 +97,8 @@ export async function visit({ size = 'pc', code = 1234, quality, url = process.e
       if (await run(`Boolean(document.querySelector('#loading.done') && (window.rally || location.hostname !== 'localhost'))`).catch(() => false)) break;
       await sleep(100);
     }
+    // 따로 받는 나무까지 심어야 같은 그림이 나와요.
+    await run('window.rally?.world?.dressed?.then(() => 1)');
     const value = await work({ call, run, capture, stitch, errors, on: (method, listener) => listeners.set(method, listener) });
     if (errors.length) console.log('페이지 오류', errors.slice(0, 5));
     return value;

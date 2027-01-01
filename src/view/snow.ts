@@ -337,7 +337,8 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           // 드러난 아스팔트에는 녹은 물이 군데군데 고여 가로등과 앞차의 등이 길게 비쳐요.
           gloss = max(gloss, bare * open * smoothstep(.34, .6, wind.g * .5 + pile.a * .5 + grit.g * .5) * .62);
           // 터널 안은 눈이 없는 아스팔트: 노란 중앙선 두 줄과 흰 길가선
-          vec3 tar = vec3(.07, .068, .066) * (.55 + .8 * texture2D(uClumps, vec2(lat, along) * 1.9).a) * (1. - .1 * path);
+          // 골재는 1 cm도 안 돼서, 요철 대신 가는 얼룩으로만 보여요. 눈덩이의 요철을 그대로 두면 조약돌 길이 돼요.
+          vec3 tar = vec3(.07, .068, .066) * (.62 + .4 * texture2D(uClumps, vec2(lat, along) * 6.1).a + .5 * texture2D(uClumps, vec2(lat, along) * .47).a) * (1. - .1 * path);
           // 바퀴에 묻어 온 소금기가 마르면 바퀴가 덜 지나는 데부터 허옇게 남아요.
           tar = mix(tar, vec3(.16, .155, .145), smoothstep(.3, .8, soft(vec2(lat * 1.3, along * .05)) + (crumb.a - .4) * .2) * (1. - .55 * path) * .6);
           float chipped = smoothstep(.2, .45, crumb.a);
@@ -406,7 +407,7 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
         roughnessFactor = mix(roughnessFactor, mix(.5, .16, wet), 1. - open);`)
       .replace('#include <normal_fragment_maps>', `${THREE.ShaderChunk.normal_fragment_maps.replace(NORMAL_READ, `vec3 mapN = vec3(0., 0., 1.);
         vec2 rough_ = (texture2D(normalMap, vNormalMapUv).xy * 2. - 1.) * mix(.28,.42,shoulder);
-        mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.5, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;
+        mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.07, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;
         mapN.xy *= 1. - verge * (.48+.52*smoothstep(4.8,6.7,abs(lat)));
         mapN.xy -= press.zw;`)}
         if (abs(lat) > 5.5) normal = normalize(normal+facet);

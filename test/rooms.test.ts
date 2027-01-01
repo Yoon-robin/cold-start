@@ -196,12 +196,17 @@ test('게임 화면이 부르는 그림을 서버가 모두 내준다', () => {
   assert.deepEqual(called.filter((path) => !files.has(path)), []);
 });
 
-test('녹음한 소리를 서버가 소리로 내주고, 적어 둔 표가 그 파일의 것이다', async (t) => {
-  const files = loadBeside('public/index.html'), sound = files.get('/sounds.mp3'), { tag } = JSON.parse(readFileSync('src/audio/takes.json', 'utf8')) as { tag: string };
-  assert.ok(sound, '녹음한 소리(public/sounds.mp3)가 없어요');
-  assert.equal(createHash('sha256').update(sound).digest('hex').slice(0, 8), tag);
-  const reply = await fetch(`http://127.0.0.1:${await listen(t, files)}/sounds.mp3?v=${tag}`);
-  assert.deepEqual([reply.status, reply.headers.get('content-type'), (await reply.arrayBuffer()).byteLength], [200, 'audio/mpeg', sound.length]);
+test('게임이 따로 받는 소리와 나무를 서버가 내주고, 적어 둔 표가 그 파일의 것이다', async (t) => {
+  const files = loadBeside('public/index.html'), at = `http://127.0.0.1:${await listen(t, files)}`;
+  for (const [table, kinds] of [['src/audio/takes.json', { 'sounds.mp3': 'audio/mpeg' }], ['src/view/trees.json', { 'trees.webp': 'image/webp', 'trees.bin': 'application/octet-stream' }]] as const) {
+    const { tag } = JSON.parse(readFileSync(table, 'utf8')) as { tag: string }, hash = createHash('sha256');
+    for (const [name, kind] of Object.entries(kinds)) {
+      const data = readFileSync(`public/${name}`), reply = await fetch(`${at}/${name}?v=${tag}`);
+      hash.update(data);
+      assert.deepEqual([reply.status, reply.headers.get('content-type'), (await reply.arrayBuffer()).byteLength], [200, kind, data.length], name);
+    }
+    assert.equal(hash.digest('hex').slice(0, 8), tag, table);
+  }
 });
 
 test('진짜 연결 둘이 방에서 만나 자리를 주고받는다', async (t) => {

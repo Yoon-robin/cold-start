@@ -44,6 +44,9 @@ function lacquer(car: THREE.Group, light: THREE.Color) {
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .92, frost);')
     .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * (1. - frost);')
     .replace('#include <normal_fragment_maps>', `normal = normalize(normal + (viewMatrix * vec4(mat3(carWorld) * vec3(drop.x, 0., drop.y), 0.)).xyz * .5);`)
+    // 찌그러져 둥글게 들린 판에는 등 하나가 길게 늘어나 비쳐요. 그대로 두면 하얀 막대가 앞을 가려서, 등의 빛깔만 남기고 눌러요.
+    .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+      reflectedLight.directSpecular /= 1. + 5. * max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b));`)
     .replace('#include <opaque_fragment>', `vec3 n = normal * mat3(viewMatrix) * mat3(carWorld);
       outgoingLight += diffuseColor.rgb * (outside * .42 + vec3(.0022, .003, .0038)) * (.68 + n.y * .38);
       #include <opaque_fragment>`);

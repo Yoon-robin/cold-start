@@ -17,8 +17,11 @@ if (existsSync(built)) for (const [, path] of readFileSync(built, 'utf8').matchA
   const reply = await fetch(new URL(path, site), { cache: 'no-store' }), { byteLength } = await reply.arrayBuffer();
   check(`${path}를 내준다`, reply.ok && byteLength > 0, `${reply.status} ${reply.headers.get('content-type')}`);
 }
-const { tag } = JSON.parse(readFileSync('src/audio/takes.json', 'utf8')), sound = await fetch(new URL(`sounds.mp3?v=${tag}`, site), { cache: 'no-store' });
-check('녹음한 소리가 내 것과 같다', Buffer.from(await sound.arrayBuffer()).equals(readFileSync('public/sounds.mp3')), `${sound.status} ${sound.headers.get('content-type')}`);
+// 게임이 따로 받는 파일. 못 받으면 계산한 엔진 소리와 잎 진 나무로 조용히 넘어가서 화면만 봐서는 몰라요.
+for (const [what, file, list] of [['녹음한 소리가', 'sounds.mp3', 'src/audio/takes.json'], ['나무 그림이', 'trees.webp', 'src/view/trees.json'], ['나무 모양이', 'trees.bin', 'src/view/trees.json']]) {
+  const { tag } = JSON.parse(readFileSync(list, 'utf8')), reply = await fetch(new URL(`${file}?v=${tag}`, site), { cache: 'no-store' });
+  check(`${what} 내 것과 같다`, Buffer.from(await reply.arrayBuffer()).equals(readFileSync(`public/${file}`)), `${reply.status} ${reply.headers.get('content-type')}`);
+}
 check('방 서버가 돈다', !spawnSync(process.execPath, [fileURLToPath(new URL('rooms.mjs', import.meta.url)), site], { stdio: 'inherit' }).status);
 const gates = new Map();
 const gate = (key) => { if (!gates.has(key)) { let open; const wait = new Promise((d) => { open = d; }); gates.set(key, { open, wait }); } return gates.get(key); };

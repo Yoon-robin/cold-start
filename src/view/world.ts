@@ -41,7 +41,7 @@ import { LAMPS, Snowfall } from './snowfall.ts';
 import { Stormfront } from './stormfront.ts';
 import { Terrain } from './terrain.ts';
 import { BEAM_REACH, paintBeam } from './textures.ts';
-import { Trees } from './trees.ts';
+import { Trees, fetchEvergreens } from './trees.ts';
 import { CURB } from './tunnel.ts';
 import { weatherOf, type Weather } from './weather.ts';
 import { Wreck } from './wreck.ts';
@@ -156,6 +156,8 @@ export class World {
   private readonly roadside: Roadside;
   private readonly ruts: Ruts;
   private readonly trees: Trees;
+  /** 따로 받는 나무까지 심었는지. 사진을 찍는 도구가 기다려요. */
+  readonly dressed: Promise<void>;
   private readonly suspension: Body = { y: 0, vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 };
   /** 둘러보는 각. 보는 쪽으로 부드럽게 따라가요. */
   glance: { readonly x: number; readonly y: number } = { x: 0, y: 0 };
@@ -224,6 +226,7 @@ export class World {
     // 자리 셈은 그리기 전에 한 번만 해요. 맡겨 두면 거울과 본 장면을 그릴 때마다 다시 해요.
     this.scene.matrixAutoUpdate = this.scene.matrixWorldAutoUpdate = false;
     ({ rearTarget: this.rearTarget, snowfall: this.snowfall, shore: this.shore, ruts: this.ruts, cabin: this.cabin, terrain: this.terrain, roadside: this.roadside, trees: this.trees } = made);
+    this.dressed = fetchEvergreens().then((got) => { if (got) this.trees.grow(got); });
     this.body.add(this.cabin.group);
     this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, THROW.seat, Math.atan(BEAM_REACH.x), 0.25, 1.45);
     this.headlight.map = made.beam;

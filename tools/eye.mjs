@@ -10,7 +10,7 @@ await visit({ size: 'pc', quality: process.argv[2] ?? 'high' }, async ({ run, ca
     for (let i = 0; i < 300; i++) {
       const at = await run(`!document.querySelector('#loading.done') || !window.rally ? 0 : window.isStill ? 2 : 1`).catch(() => 0);
       if (at === 2) return;
-      if (at === 1) await run(`window.requestAnimationFrame = () => 0; window.isStill = true; new Promise((r) => setTimeout(r, 80))`);
+      if (at === 1) await run(`window.requestAnimationFrame = () => 0; window.isStill = true; rally.world.dressed.then(() => new Promise((r) => setTimeout(r, 80)))`);
       else await nap(100);
     }
     throw new Error('게임이 30초 안에 안 열려요');

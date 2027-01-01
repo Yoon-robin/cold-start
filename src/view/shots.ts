@@ -6,8 +6,8 @@ import type { Tape } from '../sim/tape.ts';
 /** 길가에 세워 둔 카메라. until(초)까지 이 자리에서 차를 따라 고개를 돌려요. */
 export interface Shot { until: number; x: number; y: number; z: number }
 
-/** 한 자리에서 이만큼(초)쯤 보여 줘요. */
-const HOLD = 3.5;
+/** 한 자리에서 이만큼(초)쯤 보여 줘요. 더 길면 빨리 다가와 박는 차가 처음에는 점처럼 멀어요. */
+const HOLD = 3.1;
 /** 차가 이보다 가까이(m) 오는 자리에는 세우지 않고, ROOMY보다 가까워지면 덜 골라요. 너무 가까우면 휴대폰의 좁은 빈자리에 차가 다 안 담겨요. */
 const CLEAR = 2.8, ROOMY = 7;
 const LATS = [4.2, -4.2, 6.4, -6.4, 3.2, -3.2], HEIGHTS = [1, 1.9, 3.1], WHENS = [0.15, 0.35, 0.55, 0.75, 0.95], LEADS = [0, 9, 18];
