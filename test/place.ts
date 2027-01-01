@@ -6,7 +6,7 @@ export function placeAt(course: Course, s: number, lat: number, speed: number, m
   const drive = new Drive(mode, course);
   drive.road.extend(s + 300);
   const p = drive.road.at(s);
-  Object.assign(drive.car, { x: p.x + Math.cos(p.psi) * lat, z: p.z + Math.sin(p.psi) * lat, psi: p.psi + turn, vx: speed, gear: 2 });
+  Object.assign(drive.car, { x: p.x + Math.cos(p.psi) * lat, z: p.z + Math.sin(p.psi) * lat, psi: p.psi + turn, vx: speed, gear: 2, rollFront: speed, rollRear: speed });
   drive.spot = drive.road.locate(drive.car.x, drive.car.z, Math.round((s - START) / STEP));
   drive.started = true;
   return drive;

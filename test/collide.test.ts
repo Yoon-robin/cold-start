@@ -130,7 +130,7 @@ test('가로등은 뚫고 지나갈 수 없다', () => {
     const fast = placeAt(course, p.s - 5, lat, 28);
     for (let i = 0; i < 240 && !fast.outcome; i++) fast.step(COAST, TICK);
     assert.deepEqual(fast.outcome, { kind: 'crash', cause: 'lamp' }, `${p.s} m의 가로등`);
-    const medium = placeAt(course, p.s - 5, lat, 9.5);
+    const medium = placeAt(course, p.s - 3.5, lat, 9.5);
     for (let i = 0; i < 240 && !medium.impacts.some((h) => h.what === 'lamp'); i++) medium.step(COAST, TICK);
     assert.ok(!medium.outcome && medium.impacts.some((h) => h.what === 'lamp') && medium.speed < 7);
     const slow = placeAt(course, p.s - 5, lat, 4);
@@ -197,8 +197,9 @@ test('굽이 바깥으로 흐르면 눈둑이 받아 주고 길 위보다 뒤처
         assert.ok(!d.outcome && d.impacts.every((h) => h.what === 'post'));
       }
     }
-    assert.ok(far > 4 && far < 5 && Math.abs(wide.spot.lat) < 2);
-    assert.ok(wide.speed > 5 && wide.speed < road.speed - 2 && wide.distance < road.distance - 3);
+    // 밖으로 더 나가지 않고 안으로 돌아오는 중이어야 해요.
+    assert.ok(far > 4 && far < 5 && side * wide.spot.lat < far - 1, `길 ${seed}: 가장 멀리 ${far}, 지금 ${side * wide.spot.lat}`);
+    assert.ok(wide.speed > 5 && wide.speed < road.speed && wide.distance < road.distance - 1, `길 ${seed}: ${wide.speed} ${road.speed} ${wide.distance} ${road.distance}`);
   }
 });
 

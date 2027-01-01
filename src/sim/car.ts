@@ -1,9 +1,9 @@
 import { clamp, lerp, smoothstep } from './random.ts';
 import type { Fitness } from './damage.ts';
 
-/** 네바퀴굴림 랠리차. 앞이 +vx, 오른쪽이 +vy, 오른쪽으로 도는 각속도가 +r. */
+/** 네바퀴굴림 랠리차. 앞이 +vx, 오른쪽이 +vy, 오른쪽으로 도는 각속도가 +r. track은 바퀴까지의 반 폭(m)이에요. */
 export const CAR = {
-  mass: 1240, inertia: 1750, front: 1.22, rear: 1.36, height: 0.5,
+  mass: 1240, inertia: 1750, front: 1.22, rear: 1.36, height: 0.5, track: 0.78,
   halfWidth: 0.86, halfLength: 2.2, wheelRadius: 0.31,
   gears: [3.65, 2.2, 1.52, 1.14, 0.88], final: 4.3, idle: 850, redline: 6700,
 } as const;
@@ -13,27 +13,46 @@ const wheelbase = CAR.front + CAR.rear;
 const CLUTCH = { hold: 1500, bite: 1550, free: 3200 } as const;
 
 /**
- * 가운데 차동 장치가 앞바퀴에 보내는 힘의 몫. 곧게 밟으면 앞뒤를 묶어 튀어 나가고, 꺾는 동안에는 앞을 풀어 뒤가 돌아요.
- * 키를 놓고 밟으면 조금(EASE) 묶고, 크게 누우면 다시 꽉 묶어서 앞바퀴가 차를 펴며 끌고 나가요.
- * 꺾는 동안에도 앞으로 보내면 각이 10도를 못 넘고, 놓았을 때 더 묶으면 빨라진 채로 다음 굽이에 들어가서 처음 온 사람이 박아요.
+ * 구동계. 가운데 차동 장치 없이 앞뒤가 한 축처럼 묶여 돌고, 손 브레이크를 당기는 동안에만 뒤가 떨어져요. Rally2 차의 짜임이에요.
+ * 좌우는 판이 맞물리는 차동 제한이라 바퀴의 빠르기 차이를 slack만큼만 봐줘요. most(N m)와 kw는 그 등급 차의 엔진이 내는 힘이에요.
+ * wheel(축 하나)과 engine은 도는 무게(kg m²), up과 down은 기어를 바꾸느라 힘이 끊기는 시간(초)이에요.
  */
-const LOCKED = 0.45, EASE = 0.2;
-function frontShare(hand: number, drift: number, speed: number): number {
-  const angle = Math.abs(drift);
-  const turning = Math.max(smoothstep(0, 0.1, Math.abs(hand)), (1 - EASE) * smoothstep(0, 0.02, angle));
-  return LOCKED * Math.max(1 - turning, smoothstep(0.55, 1.2, angle), 0.7 * (1 - smoothstep(4, 12, speed)));
-}
+const LINE = { slack: 0.7, most: 425, kw: 214, loss: 0.88, wheel: 2.2, engine: 0.11, up: 0.08, down: 0.1 } as const;
+/** 브레이크가 차 무게의 몇 배까지 무는지와 앞바퀴의 몫, 손 브레이크가 뒷바퀴를 무는 힘 */
+const BRAKE = { power: 0.91, front: 0.6, hand: 0.5 } as const;
+/** 하중이 앞뒤로 옮겨 가는 데 걸리는 시간(초)과, 옆으로 기울 때 안쪽이 들려 뒤가 앞보다 덜 무는 만큼 */
+const BODY = { squat: 0.13, tail: 0.94 } as const;
+/** 앞바퀴가 꺾이는 끝(rad), 후진할 때 꺾는 끝(rad), 손이 꺾을 수 있는 빠르기(rad/s). 랠리 핸들은 두 바퀴가 안 되게 끝까지 돌고, 사람은 1초에 세 바퀴를 못 돌려요. */
+const STEER = { lock: 0.66, back: 0.4, rate: 2.2 } as const;
 
 /** 운전 보조. high는 처음 온 사람이 미끄러짐을 쉽게 잡게 해요. */
 export type Assist = 'off' | 'normal' | 'high';
-/** 보조가 high일 때: 옆으로 흐르는 동안 맞대는 데 더하는, 돌던 기세(초)와 가속을 뗐을 때 엔진이 붙잡는 배율. 둘은 짝이에요. 옆으로 덜 누우면 그만큼 덜 느려져서, 브레이크를 안 밟는 사람은 오히려 더 박아요. */
-const CALM = { lead: 0.25, coast: 3 } as const;
+/**
+ * 보조는 손과 발을 거들 뿐이고 차의 물리는 보조를 몰라요. off면 아무것도 거들지 않아요.
+ * bite: 꺾으면 앞바퀴를 먼저 이만큼(rad)만 꺾어요. 눈을 가장 잘 무는 0.25 rad에 조금 못 미쳐요. 차가 눕기 시작하면 누운 각의 follow배를 더 꺾어요.
+ * calm: 차가 pace(rad/s)보다 빨리 돌면 넘친 만큼의 calm배로 꺾은 손을 풀어요. hold: 차가 이만큼(rad) 누워 갈수록 손을 풀어서 돌아 버리지 않게 해요.
+ * lead: 놓은 핸들이 도는 기세(초)만큼 앞질러 맞대요.
+ * spin, lock: 바퀴가 이만큼 헛돌거나 잠기면 페달을 덜어요. coast: 가속을 떼면 브레이크를 이만큼 밟아요.
+ */
+interface Help { bite: number; follow: number; pace: number; calm: number; hold: number; lead: number; spin: number; lock: number; coast: number }
+/** 닿을 일이 없는 한도: 거들지 않아요. */
+const FREE = 99;
+const HELP: Record<Assist, Help> = {
+  off: { bite: FREE, follow: 0, pace: FREE, calm: 0, hold: FREE, lead: 0, spin: FREE, lock: FREE, coast: 0 },
+  normal: { bite: 0.15, follow: 2, pace: 0.4, calm: 1, hold: 1, lead: 0.4, spin: 0.2, lock: 0.13, coast: 0 },
+  high: { bite: 0.15, follow: 2, pace: 0.4, calm: 1, hold: 0.7, lead: 0.4, spin: 0.14, lock: 0.16, coast: 0.06 },
+};
+/** 보조가 누운 차를 붙드는 손: 남은 각의 firm배를 꺾고, 도는 기세는 feel(초)만큼 앞질러 봐요. 브레이크를 밟는 동안에는 braking배만 눕혀요. 지나치면 counter(rad)까지 맞대요. */
+const HANDS = { firm: 2, feel: 0.7, braking: 0.6, counter: 0.25 } as const;
 
-export interface Controls { steer: number; throttle: number; brake: number }
+/** handbrake는 당긴 만큼 0..1이에요. */
+export interface Controls { steer: number; throttle: number; brake: number; handbrake?: number }
+/** 앞 왼쪽, 앞 오른쪽, 뒤 왼쪽, 뒤 오른쪽 바퀴 */
+export type Wheels = readonly [number, number, number, number];
 export interface Surface {
-  mu: number;
-  /** 깊은 눈이 붙잡는 힘(m/s² 매 m/s) */
-  drag: number;
+  mu: Wheels;
+  /** 깊은 눈이 바퀴를 붙잡는 힘(m/s² 매 m/s) */
+  drag: Wheels;
   /** 차 앞쪽·오른쪽으로 갈 때 땅이 높아지는 비율 */
   riseAhead: number; riseRight: number;
   /** 고갯마루에서 가벼워지는 하중 배율 */
@@ -46,22 +65,24 @@ export interface Car {
   vx: number; vy: number; r: number;
   steer: number; hand: number;
   /** brake는 밟은 만큼 0..1. 후진은 제외해요. */
-  throttle: number; brake: number; gear: number; shift: number; rpm: number; wheelspin: number;
-  /** 뒷바퀴와 앞바퀴의 미끄럼 정도 0..1+ (소리·눈보라용) */
+  throttle: number; brake: number;
+  gear: number; shift: number; rpm: number;
+  /** 앞뒤 바퀴가 구르는 빠르기(m/s). 헛돌면 차보다 빠르고 잠기면 0이에요. */
+  rollFront: number; rollRear: number;
+  /** 앞에서 뒤로 옮겨 간 하중(N) */
+  squat: number;
+  wheelspin: number;
   slipRear: number; slipFront: number;
   ax: number; ay: number;
-  /** 방금(0.6초쯤)까지 옆으로 흐르던 각(rad). 반대쪽으로 넘어온 드리프트인지 알려고요. */
-  sway: number;
 }
 
 export function createCar(x: number, z: number, psi: number): Car {
-  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, gear: 0, shift: 0, rpm: CAR.idle, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0, sway: 0 };
+  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, gear: 0, shift: 0, rpm: CAR.idle, rollFront: 0, rollRear: 0, squat: 0, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
 }
 
 const ratioOf = (gear: number): number => (gear < 0 ? 3.4 : CAR.gears[gear]) * CAR.final;
 /** 그 빠르기(m/s)와 기어로 바퀴에 꼭 맞물린 엔진의 회전수 */
 export const wheelRpmAt = (speed: number, gear: number): number => (Math.abs(speed) / CAR.wheelRadius) * ratioOf(gear) * 9.549;
-const wheelRpm = (car: Car): number => wheelRpmAt(car.vx, car.gear);
 
 /**
  * 클러치가 미끄러지는 동안 귀와 계기판에 보태는 회전수. 달리는 힘은 붙잡아 둔 car.rpm으로 셈하지만,
@@ -69,146 +90,135 @@ const wheelRpm = (car: Car): number => wheelRpmAt(car.vx, car.gear);
  */
 export function clutchSlip(car: Car): number {
   if (car.gear > 0) return 0;
-  const wheel = wheelRpm(car);
+  const wheel = wheelRpmAt(car.rollFront, car.gear);
   if (wheel >= CLUTCH.free) return 0;
   return car.throttle * (lerp(CLUTCH.bite, CLUTCH.free, wheel / CLUTCH.free) - Math.max(CAR.idle + CLUTCH.hold, wheel));
 }
 
-function torque(rpm: number): number {
-  const t = rpm / 1000;
-  return clamp(95 + 52 * t - 6 * t * t, 60, 208) * (rpm > CAR.redline ? 0 : 1);
-}
+/** 끝까지 밟았을 때 터보 엔진이 내는 힘(N m). 3천 rpm부터 다 나오고, 높은 회전에서는 흡기 제한에 막혀요. */
+const torque = (rpm: number): number => Math.min(lerp(230, LINE.most, smoothstep(1200, 3000, rpm)), (LINE.kw * 9549) / rpm);
+/** 발을 뗐을 때 엔진이 버티는 힘(N m) */
+const friction = (rpm: number): number => 14 + rpm * 0.0062;
 
-// 눈길 타이어: 봉우리가 넓고, 넘어서도 천천히 떨어져서 미끄러진 채로 조종할 수 있어요.
-const lateral = (slip: number) => Math.sin(1.38 * Math.atan(8.5 * slip));
+/** 눈길 타이어가 미끄러진 만큼 내는 힘. 봉우리가 넓고, 넘어서도 천천히 떨어져서 미끄러진 채로 조종할 수 있어요. 잔 미끄러짐에서는 GRIP_SLOPE배예요. */
+const gripAt = (slip: number) => Math.sin(1.38 * Math.atan(8.5 * slip));
+const GRIP_SLOPE = 1.38 * 8.5;
 
 const approach = (from: number, to: number, step: number) => from + clamp(to - from, -step, step);
+/** 페달을 덜기 시작하는 미끄럼 from을 넘을수록 남는 몫 1..0 */
+const ease = (slip: number, from: number) => 1 - smoothstep(from, from * 1.8, slip);
 
-function steeringAngle(car: Car, speed: number, drift: number, mu: number, assist: Assist): number {
-  const hasAssist = assist !== 'off';
-  const { hand, throttle, brake, r, sway } = car;
-  const angle = Math.abs(drift);
-  const counter = hand * drift > 0;
-  const limit = Math.min(0.4, wheelbase * mu * G / Math.max(speed * speed, 1) + (hasAssist ? 0.12 : 0.135));
-  if (!hasAssist) {
-    const lock = limit + (counter ? angle * 0.72 + 0.1 : 0);
-    return hand * lock + drift * 0.74 - r * 0.045 * clamp(speed / 4, 0, 1);
-  }
-
-  // 앞바퀴가 진행 방향을 따라가되 옆힘을 낼 미끄럼은 남겨요.
-  const power = throttle * (1 - brake);
-  const slip = lerp(0.145 - 0.05 * brake, 0.115, power) * Math.tanh(drift * 7);
-  // 옆으로 많이 흐르면 돌던 기세만큼 일찍 맞대요. 줄이면 계속 누를 때 65도를 넘어 돌아 버려요(spill과 짝이에요).
-  const lead = lerp(0.17 - 0.055 * brake, 0.075, power) + 0.8 * smoothstep(0.53, 1.2, angle);
-  // 빙판에서 옆으로 밀릴 때는 속도가 낮아져도 맞대야 해요.
-  const follow = Math.max(smoothstep(0.3, 0.9, angle), smoothstep(1, 5, speed));
-  // 잡은 차가 반대쪽으로 넘어올 때 키를 놓거나 맞대면 돌던 기세를 더 받아요. 아니면 늦게 놓는 사람은 곧은 길에서도 계속 휘청여요.
-  // 새로 던진 드리프트나 반대로 누르고 있을 때까지 받으면 관성으로 흐르는 맛이 없어져요. 빠를 때 받으면 이어지는 굽이를 못 돌아요.
-  const settle = 0.4 * power * (1 - Math.max(0, hand * Math.sign(r))) * smoothstep(0.02, 0.1, sway * Math.sign(r)) * (1 - smoothstep(15, 22, speed));
-  const calm = assist === 'high' ? CALM.lead * smoothstep(0.03, 0.12, angle) : 0;
-  const caster = (drift - slip - (lead + Math.max(settle, calm)) * r) * follow;
-
-  // 고속 타력 주행에서는 덜 꺾어도 맞대는 쪽은 끝까지 쓸 수 있어요.
-  const coast = smoothstep(10, 20, speed) * (1 - throttle) * (1 - brake);
-  const lock = counter ? limit + 0.03 : (limit - 0.08 * coast) * (1 - (1 - power) * smoothstep(0.02, 0.24, angle));
-  return hand * lock * (0.7 + 0.3 * Math.abs(hand)) + caster;
+/**
+ * 손이 앞바퀴를 어디로 꺾으려 하는지(rad). 놓은 핸들은 바퀴가 가는 쪽으로 스스로 돌아가고(캐스터), 누른 만큼 그쪽 끝까지 꺾여요.
+ * 힘이 돌아오는 핸들이 없는 키와 스틱에서는 각을 그대로 정하면 미끄러질 때 얼마나 맞대야 하는지 알 길이 없어요.
+ */
+function aimWheels(car: Car, help: Help): number {
+  // 뒤로 갈 때는 앞바퀴가 끌려가서 놓아두면 차가 돌아요. 사람처럼 핸들을 쥐고 누른 만큼만 꺾어요.
+  if (car.gear < 0) return car.hand * STEER.back;
+  const way = Math.sign(car.vx || 1), side = Math.sign(car.hand), ahead = Math.max(Math.abs(car.vx), 2);
+  const going = Math.atan2(car.vy + CAR.front * car.r, ahead) * way;
+  // 꺾은 쪽으로 차가 이미 누운 각
+  const lying = -side * Math.atan2(car.vy, ahead) * way;
+  const room = HANDS.firm * (help.hold * lerp(1, HANDS.braking, car.brake) - lying - HANDS.feel * side * car.r);
+  const most = help.bite + help.follow * Math.max(0, lying) - help.calm * Math.max(0, side * car.r - help.pace);
+  const inward = clamp(room, -HANDS.counter, Math.max(-HANDS.counter, most));
+  const turned = clamp(going + side * inward, -STEER.lock, STEER.lock), loose = clamp(going - help.lead * car.r, -STEER.lock, STEER.lock);
+  return lerp(loose, turned, Math.abs(car.hand));
 }
 
 export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assist, dt: number, fit = FIT): void {
-  const hasAssist = assist !== 'off';
+  const help = HELP[assist];
   const speed = Math.hypot(car.vx, car.vy);
-  const roll = clamp(speed / 4, 0, 1);
 
   const target = clamp(input.steer, -1, 1);
   const rate = Math.abs(target) < Math.abs(car.hand) || target * car.hand < 0 ? 13 : 3.6;
   car.hand = approach(car.hand, target, rate * dt);
-  const drift = Math.atan2(car.vy, car.vx) * smoothstep(0, 4, speed) * smoothstep(0, 1, car.vx);
-  car.sway += (drift - car.sway) * Math.min(1, dt / 0.6);
-
-  const weight = CAR.mass * G * ground.load;
-  // 차체 전체가 받는 눈의 저항은 앞뒤 하중을 옮기지 않아요.
-  const traction = car.ax + ground.drag * car.vx;
-  const shift = clamp((CAR.mass * traction * CAR.height) / wheelbase, -weight * 0.2, weight * 0.2);
-  const loadF = (weight * CAR.rear) / wheelbase - shift;
-  const loadR = (weight * CAR.front) / wheelbase + shift;
-  const gripF = ground.mu * loadF * fit.gripFront, gripR = ground.mu * loadR * fit.gripRear;
+  car.steer = approach(car.steer, aimWheels(car, help), STEER.rate * dt);
 
   // 변속기와 엔진
-  const isReverse = car.gear < 0;
+  const pulled = clamp(input.handbrake ?? 0, 0, 1);
   let gas = input.throttle, stop = input.brake;
-  // 뒤로 미끄러지는 중이면 먼저 브레이크로 세우고 나서 후진해요.
-  if (Math.abs(car.vx) < 0.6 && stop > 0.1 && gas < 0.1) car.gear = -1;
-  else if (isReverse && (gas > 0.1 || car.vx > 0.8)) car.gear = 0;
-  if (car.gear < 0) { gas = input.brake; stop = 0; }
+  // 미끄러지는 중이면 먼저 브레이크로 세우고 나서 후진해요.
+  if (speed < 0.6 && stop > 0.1 && gas < 0.1) car.gear = -1;
+  else if (car.gear < 0 && (gas > 0.1 || car.vx > 0.8)) car.gear = 0;
+  const isReverse = car.gear < 0, way = isReverse ? -1 : 1;
+  if (isReverse) { gas = input.brake; stop = 0; }
   car.brake = stop;
   car.throttle = approach(car.throttle, gas, 8 * dt);
-
-  const wanted = steeringAngle(car, speed, drift, ground.mu, assist);
-  car.steer = approach(car.steer, clamp(wanted, -1.05, 1.05), 8 * dt);
-
-  const ratio = ratioOf(car.gear), wheel = wheelRpm(car);
+  const ratio = ratioOf(car.gear);
   // 출발할 때는 바퀴가 따라올 때까지 클러치를 미끄러뜨려 회전수를 붙잡아요.
-  const targetRpm = Math.max(CAR.idle + car.throttle * CLUTCH.hold, wheel) * (1 + car.wheelspin * 0.55);
-  car.rpm += (Math.min(targetRpm, CAR.redline + 150) - car.rpm) * Math.min(1, 14 * dt);
+  const held = Math.max(CAR.idle + car.throttle * CLUTCH.hold, wheelRpmAt(car.rollFront, car.gear));
+  car.rpm += (Math.min(held, CAR.redline + 50) - car.rpm) * Math.min(1, 25 * dt);
   car.shift = Math.max(0, car.shift - dt);
-  if (car.gear >= 0 && car.shift === 0) {
-    if (wheel > 5900 && car.gear < CAR.gears.length - 1) { car.gear++; car.shift = 0.24; }
-    else if (car.gear > 0) {
-      const lower = (wheel * CAR.gears[car.gear - 1]) / CAR.gears[car.gear];
-      if (lower < (car.throttle > 0.5 ? 4700 : 3400)) { car.gear--; car.shift = 0.16; }
-    }
+  if (!isReverse && car.shift === 0) {
+    // 헛도는 바퀴를 본 대로 믿으면 얼음에서 출발하다 5단까지 가요. 내리는 문턱은 올린 바로 뒤의 차 빠르기보다 낮아야 두 기어를 오가지 않아요.
+    const spinning = Math.max(speed, Math.min(Math.abs(car.rollFront), speed * 1.5 + 1));
+    if (wheelRpmAt(spinning, car.gear) > 5900 && car.gear < CAR.gears.length - 1) { car.gear++; car.shift = LINE.up; }
+    else if (car.gear > 0 && wheelRpmAt(speed, car.gear - 1) < 3400) { car.gear--; car.shift = LINE.down; }
   }
-  const share = frontShare(car.hand, drift, speed);
-  const clutch = car.shift > 0 ? 0.1 : 1;
-  let drive = ((torque(car.rpm) * fit.power * car.throttle * ratio) / CAR.wheelRadius) * clutch * 0.88;
-  if (hasAssist) {
-    // 빙판과 저속에서는 꺾을 때 뒷바퀴의 옆힘을 더 남겨요.
-    const grip = smoothstep(0.24, 0.6, ground.mu * ground.load) * smoothstep(4, 10, speed);
-    const turn = smoothstep(0.3, 0.9, Math.abs(car.hand) + Math.abs(drift));
-    // 맞대어 잡는 동안 밟고 있으면 힘을 덜어요. 다 실리면 잡은 차가 그대로 반대쪽으로 넘어가 좌우로 흔들려요.
-    const catching = smoothstep(0, 0.6, car.hand * Math.sign(drift)) * smoothstep(0.05, 0.25, Math.abs(drift));
-    drive = Math.min(drive, (gripR / (1 - share)) * (0.99 - 0.33 * (1 - grip) * turn)) * (1 - 0.8 * catching);
-  }
-  if (car.gear < 0) drive *= car.vx < -7 ? 0 : -0.8;
-  const engineBrake = (1 - car.throttle) * (260 + car.rpm * 0.11) * (assist === 'high' ? CALM.coast : 1) * Math.sign(car.vx) * clamp(Math.abs(car.vx), 0, 1);
 
-  const grab = clamp(car.vx / 0.4, -1, 1);
-  // 제동력은 진행을 거슬러 작용하고, 회전은 두 축의 옆힘으로 정해요.
-  const braking = stop * ground.mu * weight * 0.93;
-  const brakeX = braking * Math.cos(drift);
-  let forceF = -brakeX * 0.62 * grab;
-  let forceR = (drive - engineBrake) * (1 - share) - brakeX * 0.38 * grab;
-  // 앞바퀴가 끄는 힘은 바퀴가 보는 쪽으로 작용해요. 맞댄 채 밟으면 차가 가던 쪽으로 펴져요.
-  let pull = (drive - engineBrake) * share;
-  const useF = clamp(Math.hypot(forceF, pull) / gripF, 0, 1.4) * (hasAssist ? 1 - 0.42 * stop * Math.abs(car.hand) : 1);
-  const useR = Math.min(1, Math.abs(forceR) / gripR);
-  // 크게 누운 채 헛도는 바퀴는 미는 힘과 옆힘을 같이 잃어요. 그래서 빨라지지 않고, 밟고 있으면 누운 채로 이어져요.
-  // useR보다 먼저 덜면 옆힘이 도로 살아나 차가 저절로 펴져요. 얕은 각까지 걸면 처음 온 사람이 굽이를 못 빠져나와요.
-  const spill = smoothstep(0.35, 0.9, Math.abs(drift));
-  forceR -= 0.8 * spill * drive * (1 - share);
-  pull -= 0.3 * spill * drive * share;
-  car.wheelspin += (clamp(drive / (gripF + gripR) - 1, 0, 1) - car.wheelspin) * Math.min(1, 9 * dt);
-  forceF = clamp(forceF, -gripF, gripF);
-  forceR = clamp(forceR, -gripR, gripR);
-  pull = clamp(pull, -gripF, gripF);
-
-  // 옆힘: 앞뒤로 쓴 만큼 옆으로 버틸 힘이 줄어요(마찰원).
-  const along = Math.max(Math.abs(car.vx), 1.6);
-  const dir = car.vx >= 0 ? 1 : -1;
-  const slipF = Math.atan2(car.vy + CAR.front * car.r, along) - car.steer * dir * roll;
-  const slipR = Math.atan2(car.vy - CAR.rear * car.r, along);
-  const sideF = -gripF * lateral(slipF) * Math.sqrt(Math.max(0.2, 1 - Math.min(1, useF) ** 2));
-  const sideR = -gripR * lateral(slipR) * Math.sqrt(Math.max(0.24 + 0.22 * stop, 1 - useR ** 2 * (0.66 + 0.2 * spill)));
-  car.slipFront = Math.abs(slipF) * roll;
-  car.slipRear = Math.abs(slipR) * roll + car.wheelspin * 0.5;
-
+  const weight = CAR.mass * G * ground.load;
+  const shifted = clamp(car.squat, -weight * 0.2, weight * 0.2);
+  const loadFront = (((weight * CAR.rear) / wheelbase - shifted) / 2) * fit.gripFront, loadRear = (((weight * CAR.front) / wheelbase + shifted) / 2) * fit.gripRear * BODY.tail;
   const cos = Math.cos(car.steer), sin = Math.sin(car.steer);
-  const resist = 0.42 * car.vx * Math.abs(car.vx) + car.vx * (12 + ground.drag * CAR.mass);
-  const pushX = forceF + pull * cos - sideF * sin + forceR - resist;
-  const pushY = -braking * Math.sin(drift) + pull * sin + sideF * cos + sideR - car.vy * ground.drag * CAR.mass;
+
+  // 바퀴 넷이 저마다 제자리의 빠르기로 미끄러져요. 힘은 미끄러지는 쪽을 거스르고, 그 크기는 하중과 마찰을 넘지 못해요.
+  let pushX = 0, pushY = 0, moment = 0, asideFront = 0, asideRear = 0;
+  /** 축마다 바퀴가 땅을 미는 힘(N), 구르는 빠르기가 1 m/s 달라질 때 바뀌는 힘, 앞뒤와 옆으로 미끄러진 몫 */
+  const front = { pull: 0, stiff: 0, spun: 0, aside: 0 }, rear = { pull: 0, stiff: 0, spun: 0, aside: 0 };
+  for (let i = 0; i < 4; i++) {
+    const isFront = i < 2, axle = isFront ? front : rear, arm = isFront ? CAR.front : -CAR.rear, across = i % 2 ? CAR.track : -CAR.track;
+    const wx = car.vx - car.r * across, wy = car.vy + car.r * arm;
+    const c = isFront ? cos : 1, s = isFront ? sin : 0;
+    const along = wx * c + wy * s, aside = wy * c - wx * s;
+    // 차동 장치가 봐주는 만큼은 안쪽 바퀴가 천천히 돌아요.
+    const turn = (isFront ? car.rollFront : car.rollRear) - LINE.slack * car.r * across;
+    const base = Math.max(Math.abs(along), Math.abs(turn), 2);
+    const sx = (turn - along) / base, sy = -aside / base, slip = Math.hypot(sx, sy);
+    const force = ground.mu[i] * (isFront ? loadFront : loadRear) * (slip > 1e-6 ? gripAt(slip) / slip : GRIP_SLOPE);
+    const fx = force * sx, fy = force * sy, snow = (ground.drag[i] * CAR.mass) / 4;
+    const px = fx * c - fy * s - snow * wx, py = fx * s + fy * c - snow * wy;
+    pushX += px;
+    pushY += py;
+    moment += arm * py - across * px;
+    axle.pull += fx;
+    axle.stiff += force / base;
+    axle.spun += sx / 2;
+    axle.aside += sy / 2;
+    const skid = Math.abs(aside) / Math.max(Math.abs(along), 2);
+    if (isFront) asideFront = Math.max(asideFront, skid);
+    else asideRear = Math.max(asideRear, skid);
+  }
+
+  // 엔진은 묶인 네 바퀴를 함께 돌리고 브레이크는 축마다 붙잡아요. 바퀴는 가벼워서 땅의 힘이 달라지는 것까지 넣어 풀어야 떨지 않아요.
+  const isSplit = pulled > 0.05, clutch = car.shift > 0 ? 0.1 : 1, gearing = (clutch * ratio) / CAR.wheelRadius;
+  const spun = Math.max(front.spun, isSplit ? 0 : rear.spun, 0) * (isReverse ? 0 : 1) + (isReverse ? Math.max(-front.spun, -rear.spun, 0) : 0);
+  const isOver = car.rpm > CAR.redline || (isReverse && car.vx < -7);
+  const push = isOver ? 0 : way * torque(car.rpm) * fit.power * LINE.loss * car.throttle * ease(spun, help.spin);
+  const back = friction(car.rpm) * (1 - car.throttle) * clamp(car.rollFront, -1, 1);
+  const press = Math.max(stop, isReverse ? 0 : help.coast * (1 - car.throttle)) * BRAKE.power * CAR.mass * G;
+  /** 한 축의 바퀴가 dt 뒤에 구르는 빠르기와 도는 무게. 브레이크는 바퀴를 세우기만 하고 거꾸로 돌리지는 못해요. */
+  const turn = (roll: number, axle: typeof front, drive: number, stop: number, spinning: number) => {
+    const heavy = (LINE.wheel + spinning) / CAR.wheelRadius ** 2 + dt * axle.stiff;
+    return { heavy, roll: approach(roll + (dt * (drive - axle.pull)) / heavy, 0, (dt * stop) / heavy) };
+  };
+  const brakeOn = (axle: typeof front, share: number) => press * share * ease(Math.hypot(Math.max(0, -axle.spun * Math.sign(car.vx)), axle.aside), help.lock);
+  const engine = LINE.engine * ratio * ratio * clutch, drive = gearing * (push - back);
+  const a = turn(car.rollFront, front, isSplit ? drive : drive / 2, brakeOn(front, BRAKE.front), isSplit ? engine : engine / 2);
+  const b = turn(car.rollRear, rear, isSplit ? 0 : drive / 2, brakeOn(rear, 1 - BRAKE.front) + pulled * BRAKE.hand * CAR.mass * G, isSplit ? 0 : engine / 2);
+  const both = (a.roll * a.heavy + b.roll * b.heavy) / (a.heavy + b.heavy);
+  car.rollFront = isSplit ? a.roll : both;
+  car.rollRear = isSplit ? b.roll : both;
+
+  car.wheelspin += (clamp(spun * 1.6 - 0.4, 0, 1) - car.wheelspin) * Math.min(1, 9 * dt);
+  const roll = clamp(speed / 4, 0, 1);
+  car.slipFront = Math.atan(asideFront) * roll;
+  car.slipRear = Math.atan(asideRear) * roll + car.wheelspin * 0.5;
+
+  car.squat += ((pushX * CAR.height) / wheelbase - car.squat) * Math.min(1, dt / BODY.squat);
+  pushX -= 0.42 * car.vx * Math.abs(car.vx) + car.vx * 12;
   car.ax = pushX / CAR.mass;
   car.ay = pushY / CAR.mass;
-  const moment = CAR.front * (pull * sin + sideF * cos) - CAR.rear * sideR;
 
   // 서 있을 때는 비탈에서도 마찰로 버텨요.
   const holds = speed < 0.35 && gas < 0.05 && stop < 0.05 && Math.hypot(ground.riseAhead, ground.riseRight) < 0.3;
@@ -217,13 +227,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
   car.vx += dvx * dt;
   car.vy += dvy * dt;
   car.r += (moment / CAR.inertia) * dt;
-  if (speed < 2) {
-    // 아주 느릴 때는 바퀴가 구르는 대로만 움직여요. 옆 떨림이 없어져요.
-    const blend = Math.min(1, 9 * dt) * (1 - speed / 2);
-    car.vy -= car.vy * blend;
-    car.r += ((car.vx * Math.tan(car.steer)) / wheelbase - car.r) * blend;
-  }
-  if (holds) { car.vx = 0; car.vy = 0; car.r = 0; }
+  if (holds) car.vx = car.vy = car.r = car.rollFront = car.rollRear = 0;
 
   car.psi += car.r * dt;
   const s = Math.sin(car.psi), c = Math.cos(car.psi);

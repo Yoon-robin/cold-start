@@ -1,4 +1,5 @@
 import { SPLIT, SPRINT } from './drive.ts';
+import { paceOf } from './notes.ts';
 import { clamp } from './random.ts';
 import type { Road } from './road.ts';
 import { addMark, TRACE_STEP } from './trace.ts';
@@ -10,16 +11,16 @@ export interface Goal { time: number; splits: number[]; trace: number[] }
 export interface Target extends Goal { name: '친구' | '기록' | '목표' }
 
 /** 쉬운 목표부터, 굽이에서 옆으로 버티는 힘(g). 사람을 흉내 낸 시험 운전자는 대개 둘째 칸까지 넘어요. */
-const GRIPS = [0.2, 0.28, 0.36, 0.45, 0.55];
-/** 처음 온 사람 앞에서 길을 보여 주는 차가 달리는 목표. 더 빠른 목표를 고르면 앞차는 안 밟는데 표지만 빨개져서 서로 다른 말을 해요. */
+const GRIPS = [0.16, 0.28, 0.32, 0.48, 0.62];
+/** 처음 온 사람 앞에서 길을 보여 주는 차가 달리는 목표. 굽이에는 표지의 권장 속도로 들어가요. 안 그러면 앞차는 안 밟는데 표지만 빨개져서 서로 다른 말을 해요. */
 export const GUIDE = 1;
-const GAP = 4, PULL = 2.6, TOP = 34, COUNT = SPRINT / GAP;
+const GAP = 4, PULL = 2.6, TOP = 34, READY = 8, COUNT = SPRINT / GAP;
 /** 받은 시간에 맞추려고 찾아보는 grip의 범위. 느린 쪽은 한 시간 넘게 걸린 기록까지 맞춰요. */
 const SLOWEST = 0.00015, FASTEST = 4;
 
-/** 굽이마다 버틸 수 있는 속도로 돌고(빙판은 곧은 길에만 있어요), 그 사이에서는 PULL(m/s²)로 밟고 줄이며 정상까지 가는 차. 길의 모양만 보니 어느 길에서나 어려움이 같아요. */
-function findSpeeds(bends: readonly number[], grip: number): number[] {
-  const speeds = bends.map((k) => Math.min(TOP, Math.sqrt((grip * 9.81) / Math.max(Math.abs(k), 1e-4))));
+/** 굽이마다 버틸 수 있는 속도로 돌고(빙판은 곧은 길에만 있어요), 그 사이에서는 PULL(m/s²)로 밟고 줄이며 정상까지 가는 차. 길의 모양만 보니 어느 길에서나 어려움이 같아요. paces는 자리마다 넘지 않을 빠르기(m/s)예요. */
+function findSpeeds(bends: readonly number[], grip: number, paces?: readonly number[]): number[] {
+  const speeds = bends.map((k, i) => Math.min(paces?.[i] ?? TOP, Math.sqrt((grip * 9.81) / Math.max(Math.abs(k), 1e-4))));
   speeds[0] = 0;
   for (let i = 1; i <= COUNT; i++) speeds[i] = Math.min(speeds[i], Math.sqrt(speeds[i - 1] ** 2 + 2 * PULL * GAP));
   for (let i = COUNT - 1; i > 0; i--) speeds[i] = Math.min(speeds[i], Math.sqrt(speeds[i + 1] ** 2 + 2 * PULL * GAP));
@@ -50,7 +51,13 @@ function buildGoal(road: Road, speeds: readonly number[]): Goal {
 
 export function buildGoals(road: Road): Goal[] {
   const bends = findBends(road);
-  return GRIPS.map((grip) => { const goal = buildGoal(road, findSpeeds(bends, grip)); return { ...goal, time: Math.ceil(goal.time) }; });
+  const paces = bends.map(() => TOP);
+  for (const note of road.notes) {
+    if (note.kind !== 'corner') continue;
+    // 표지는 반응하는 시간까지 셈하니, 굽이 조금 앞(READY m)에서 다 줄여 놓아야 빨개지지 않아요.
+    for (let i = Math.max(0, Math.floor((note.s - READY) / GAP)); i <= COUNT && i * GAP < note.end; i++) paces[i] = Math.min(paces[i], paceOf(note) / 3.6);
+  }
+  return GRIPS.map((grip, i) => { const goal = buildGoal(road, findSpeeds(bends, grip, i === GUIDE ? paces : undefined)); return { ...goal, time: Math.ceil(goal.time) }; });
 }
 
 /** 받은 기록과 같은 시간에 정상에 닿는 차. 진짜로 달린 자취는 링크에 담기에는 길어서, 길의 모양으로 맞춰요. 이 길에서 나올 수 없는 시간이면 null이에요. */

@@ -42,7 +42,8 @@ test('앞차는 언제나 내 앞에 보이는 거리에 있고, 급한 굽이�
       if (note.kind !== 'corner' || note.s < 150 || note.s > SPRINT - 80 || paceOf(note) > 50 || findNext(road, note.s - 120, 1)[0] !== note) continue;
       let time = 0;
       while (findMark(trace, time)!.s < note.s) time += 0.05;
-      assert.ok(isBraking(trace, time - 1), `${seed}: ${Math.round(note.s)} m`);
+      // 일찍 다 줄이고 들어가는 것도 괜찮아요.
+      assert.ok(isBraking(trace, time - 1) || isBraking(trace, time - 1.6), `${seed}: ${Math.round(note.s)} m`);
     }
   }
 });

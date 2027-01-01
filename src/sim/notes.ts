@@ -23,11 +23,11 @@ export const nameCorner = (note: Corner) => `${note.side < 0 ? '좌' : '우'} ${
 export const callCorner = (note: Corner) => `${note.isLong ? '긴 ' : ''}${nameCorner({ ...note, isLong: false })}${note.grade ? ' 코너' : ''}`;
 
 /**
- * 굽이마다 옆으로 버틸 힘(g). 완만한 굽이일수록 빨라서 핸들이 조금만 늦어도 멀리 밀리니 여유를 더 둬요.
- * 급한 굽이는 드리프트로 안쪽을 자르며 돌아서 눈길의 마찰만큼 써도 괜찮아요. 조작감(car.ts)을 바꾸면 다시 재야 해요.
+ * 굽이마다 옆으로 버틸 힘(g). 다져진 눈의 마찰(0.6)에서 여유를 두고, 완만한 굽이일수록 빨라서 핸들이 조금만 늦어도 멀리 밀리니 더 둬요.
+ * 표지판만 믿고 0.25초 늦게 반응하는 초보가 길 24개 가운데 23개를 완주하는 값이에요. 조작감(car.ts)을 바꾸면 다시 재야 해요.
  */
-const GRIP: Record<Corner['grade'], number> = { 0: 0.7, 1: 0.7, 2: 0.7, 3: 0.62, 4: 0.55, 5: 0.46, 6: 0.36 };
-/** 브레이크로 줄일 수 있는 빠르기(m/s²). 다져진 눈에서는 6쯤이고, 빙판과 늦은 발을 생각해 낮춰 잡아요. */
+const GRIP: Record<Corner['grade'], number> = { 0: 0.45, 1: 0.45, 2: 0.45, 3: 0.4, 4: 0.36, 5: 0.3, 6: 0.25 };
+/** 브레이크로 줄일 수 있는 빠르기(m/s²). 다져진 눈에서는 5.5쯤이고, 빙판과 늦은 발을 생각해 낮춰 잡아요. */
 const BRAKING = 4;
 const limitOf = (note: Corner) => GRIP[note.grade] * 9.81 * GRADE_RADIUS[note.grade];
 
