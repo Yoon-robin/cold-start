@@ -36,7 +36,7 @@
 | 퍼시픽 드라이브 ([만든 사람](https://www.gamedeveloper.com/business/how-pacific-drive-uses-a-diegetic-ui-to-help-players-fall-in-love-with-a-car-), [차를 돌보는 재미](https://gamedeveloper.com/design/the-secret-sauce-of-pacific-drive-s-spooky-vibes-maintaining-your-car)) | 차를 사람처럼 대하게 해요. 화면의 숫자를 계기판으로 옮기고, 차마다 버릇이 있고, 운전석에서 손댈 것을 남겨 둬서 차 안을 둘러보게 해요 | 계기판이 살아 있어요. **189차례에 넣음.** 내 차에 사고의 자국이 남아요 |
 | 이지 딜리버리 컴퍼니 ([게이밍트렌드](https://gamingtrend.com/reviews/easy-delivery-co-review-low-poly-9-5/), [게임그린](https://www.gamegrin.com/reviews/easy-delivery-co-review)) | 눈 내리는 산동네를 작은 트럭으로 다녀요. 안개로 좁아진 앞길, 라디오, 불 켜진 도착지만으로 계속 달리게 된대요. 부딪혀도 잃는 것이 없어 심심하고 금방 되풀이된다는 말도 있어요 | **159차례에 넣음.** 1 km에 한 곳쯤 불 켜진 정류장과 제설차 |
 | 세가 랠리 ([인버스](https://www.inverse.com/gaming/sega-rally-championship-retrospective)) | 만든 사람들이 진짜 셀리카를 몰아 보고 엔진 소리를 직접 녹음했어요. 어려워도 나아지는 것이 바로 보여서 다시 해요 | 다섯 칸의 목표가 그 일을 해요. **184차례에 넣음.** 진짜 랠리차의 녹음 |
-| 아트 오브 랠리의 사진 찍기 ([에픽 상점](https://store.epicgames.com/p/art-of-rally), [평](https://www.xboxtavern.com/art-of-rally-review/), 검색 요약으로 읽음) | 가장 많이 칭찬받는 것 가운데 하나가 사진 찍기예요. 그것만 하며 놀았다는 사람도 있어요 | **159, 167차례에 넣음.** 결과 화면의 기념사진 |
+| 아트 오브 랠리의 사진 찍기 ([에픽 상점](https://store.epicgames.com/p/art-of-rally), [평](https://www.xboxtavern.com/art-of-rally-review/), 검색 요약으로 읽음) | 가장 많이 칭찬받는 것 가운데 하나가 사진 찍기예요. 그것만 하며 놀았다는 사람도 있어요 | **159, 167차례에 넣음.** 결과 화면의 기념사진. **202차례에 넣음.** 달리다 멈추고 찍는 사진 모드 |
 | 올드 스쿨 랠리와 드라이브 랠리 ([평](https://www.pushsquare.com/reviews/ps5/old-school-rally), [평](https://game8.co/articles/reviews/drive-rally-review), 검색 요약으로 읽음) | 처음 값의 핸들이 너무 예민해서 싫었는데 낮추니 다른 게임이 됐다는 사람이 많아요. 굽이를 늦게 부르거나 안 부른다는 불평도 있어요 | 처음 값은 125·143차례에 원작과 재서 맞췄어요. 세기를 고르는 설정은 아직 없어요 |
 
 ## 못 읽은 것

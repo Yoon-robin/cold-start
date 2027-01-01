@@ -80,7 +80,7 @@ export class Stormfront {
     this.uniforms.uNow.value += dt;
     this.uniforms.uShow.value = show;
     this.uniforms.uTunnel.value = p.tunnel;
-    this.uniforms.uFog.value = fog * airGlow(fog);
+    this.uniforms.uFog.value = fog * airGlow();
     lamps.forEach((lamp, i) => this.uniforms.uGlow.value[i].copy(lamp.color).multiplyScalar(lamp.intensity));
     this.mesh.position.set(p.x, p.y, p.z);
     this.mesh.rotation.y = -p.psi;

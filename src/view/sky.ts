@@ -33,7 +33,10 @@ export class Sky {
           vec3 night = vec3(.0036, .0040, .0046) * (.6 + thick) + vec3(.0062, .0070, .0082) * pow(moon, 7.) * (.25 + 1.5 * thick * thick);
           night += vec3(.012, .013, .015) * pow(moon, 60.) * (1.15 - thick);
           float open = uBare * (1. - thick) * (1. - uDawn);
-          night += (vec3(.0145, .0260, .0500) * (.75 + .5 * (1. - max(rise, 0.))) + vec3(1.5, 1.42, 1.25) * smoothstep(.999955, .999970, moon)) * open;
+          night += (vec3(.0145, .0260, .0500) * (.75 + .5 * (1. - max(rise, 0.)))) * open;
+          // 눈길에 맞춘 카메라에 달은 무늬 없이 하얗게 타고, 얇은 구름과 렌즈에 번져 가장자리가 안 보여요.
+          float off = 1. - moon;
+          night += (vec3(7., 6.7, 6.) * (1. - smoothstep(.000014, .000034, off)) + vec3(.34, .36, .38) * exp(-off * 12000.) + vec3(.022, .025, .030) * exp(-off * 900.) * (.2 + 2. * thick)) * uBare * (1. - .8 * thick) * (1. - uDawn);
           vec3 way3 = way * 210., cell = floor(way3), spot = fract(way3) - .5;
           float star = chance(cell.xy + cell.z * 17.3);
           night += vec3(.8, .9, 1.) * step(.992, star) * exp(-dot(spot, spot) * 38.) * (.02 + .5 * pow(fract(star * 731.), 7.)) * open * smoothstep(.04, .3, rise);

@@ -175,7 +175,7 @@ export class Roadside {
       neon: new THREE.MeshBasicMaterial({ ...shared, color: NEON }),
       shine: new THREE.MeshBasicMaterial({ ...shared, map: softLight(), ...SHINE, transparent: true, depthWrite: false }),
     };
-    const map = paintGlow(true), glow = (bulb: Bulb) => new THREE.SpriteMaterial({ map, ...SHINE, depthWrite: false, fog: true, color: deepen(STREET[bulb]).multiplyScalar(HOT) });
+    const map = paintGlow(), glow = (bulb: Bulb) => new THREE.SpriteMaterial({ map, ...SHINE, depthWrite: false, fog: true, color: deepen(STREET[bulb]).multiplyScalar(HOT) });
     this.glows = { sodium: glow('sodium'), wornSodium: glow('wornSodium'), led: glow('led'), wornLed: glow('wornLed') };
   }
 

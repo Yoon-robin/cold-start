@@ -232,19 +232,12 @@ export function paintBeam(): THREE.CanvasTexture {
   });
 }
 
-/** 등불의 번짐. 한가운데는 뾰족하고 꼬리는 길게 스러져요. isSmeared면 유리의 잔 흠집에서처럼 꼬리의 결이 고르지 않고, 와이퍼 자국을 가로질러 줄기 하나가 옅게 서요. */
-export function paintGlow(isSmeared = false): THREE.DataTexture {
+/** 등불의 번짐. 한가운데는 뾰족하고 꼬리는 길게 스러져요. */
+export function paintGlow(): THREE.DataTexture {
   const size = 256, data = new Uint8Array(size * size * 4);
   for (let i = 0; i < size * size; i++) {
     const x = ((i % size) + 0.5) / size * 2 - 1, y = Math.floor(i / size + 0.5 / size) / size * 2 - 1, r = Math.min(1, Math.hypot(x, y));
-    let light = (1 - r) ** 3 / (1 + (r / 0.045) ** 1.7);
-    if (isSmeared) {
-      // 결은 각을 따라 바뀌어요. 0과 한 바퀴가 이어지게 원 위에서 뽑고, 심지 둘레는 고르게 둬요.
-      const c = x / r, s = y / r, grain = 0.5 * softNoise(c * 3, s * 3, 5) + 0.7 * softNoise(c * 9, s * 9, 6) + 0.6 * softNoise(c * 26, s * 26, 7);
-      light *= 1 + 0.5 * grain * smoothstep(0.03, 0.3, r);
-      const along = x * 0.2 + y * 0.98, off = (x * 0.98 - y * 0.2) / (0.012 + 0.05 * r);
-      light += 0.018 * Math.exp(-off * off) * Math.max(0, 1 - r / (along > 0 ? 0.92 : 0.6)) ** 2;
-    }
+    const light = (1 - r) ** 3 / (1 + (r / 0.045) ** 1.7);
     // 세기를 색과 투명도에 반씩 나눠 담아요. 한쪽에만 담으면 옅은 꼬리가 여덟 비트의 계단으로 끊겨 둥근 고리가 보여요.
     const half = Math.sqrt(Math.min(1, light));
     data.fill(255 * half ** (1 / 2.2), i * 4, i * 4 + 3);

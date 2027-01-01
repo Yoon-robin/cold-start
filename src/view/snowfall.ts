@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clamp } from '../sim/random.ts';
 import { airGlow, BARE_REACH } from './haze.ts';
 import { Swarm } from './swarm.ts';
 
@@ -184,14 +185,15 @@ export class Snowfall {
     u.uBeamAt.value.set(0, 0.8, -7).applyMatrix4(this.placed);
     lamps.forEach((l, i) => {
       u.uLamps.value[i].copy(l.position);
-      u.uHaze.value[i] = l.intensity * fog * airGlow(fog);
+      u.uHaze.value[i] = l.intensity * fog * airGlow();
       u.uShade.value[i] = Number(l.distance < BARE_REACH);
       u.uTints.value[i].copy(l.color).multiplyScalar(l.intensity ? 1 : 0);
     });
     u.uDoor.value.copy(door);
     u.uStorm.value = storm;
     u.uFew.value = Math.min(1, flakes * 1.1 + storm * 0.5);
-    this.swarm.update(dt, wind, lamps, Math.min(1, flakes + storm));
+    // 눈이 거의 그친 밤에 등 둘레에만 몇 송이 남으면 벌레 떼 같아요.
+    this.swarm.update(dt, wind, lamps, clamp(flakes + storm - 0.15, 0, 1));
     this.geometry.instanceCount = Math.floor(this.most * (0.55 * flakes + storm * (1 - 0.55 * flakes)));
   }
 }

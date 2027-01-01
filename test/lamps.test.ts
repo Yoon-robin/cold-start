@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LAMP_GAP, Road } from '../src/sim/road.ts';
+import { air, airGlow } from '../src/view/haze.ts';
 import { findLamps } from '../src/view/roadside.ts';
 
 test('가로등의 갓은 언제나 길 쪽을 비추고, 가까운 등부터 고른다', () => {
@@ -85,4 +86,12 @@ test('가로등은 길을 따라 거의 이어지고, 끊겨서 전조등만 남
   longest.sort((a, b) => a - b);
   assert.ok(dark / count > 0.08 && dark / count < 0.28, `앞에 등이 없는 길 ${((dark / count) * 100).toFixed(0)}%`);
   assert.ok(longest[8] < 300, `가장 긴 어둠의 가운데 값 ${longest[8]} m`);
+});
+
+test('등은 눈이 오는 만큼 공기에 번지고, 그친 밤에는 절반도 안 번진다', () => {
+  const at = (flakes: number) => { air[3] = flakes; return airGlow(); };
+  assert.ok(at(0) > 0.1 && at(0) < 0.5, `맑은 밤 ${at(0)}`);
+  assert.equal(at(1), 1);
+  assert.ok(at(0.5) > at(0) && at(0.5) < 1);
+  air[3] = 0;
 });

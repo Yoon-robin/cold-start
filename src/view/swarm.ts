@@ -4,10 +4,8 @@ import { LAMPS, SHINE, TRAIL, type SnowLight } from './snowfall.ts';
 
 /** 등에서 이만큼(m) 안의 눈송이를 그려요. */
 const REACH = 6.5;
-/** 눈송이 한 겹마다 등에서 떨어진 깊이와 칸의 크기(m). 칸마다 한 송이예요. */
-const LAYERS = [[0, 0.17], [-0.9, 0.23], [1, 0.26], [-2.3, 0.33], [2.5, 0.38]] as const;
-/** 가장 큰 눈송이의 반지름(m). 거의 다 이보다 훨씬 작아요. 크기가 고르면 유리구슬 속의 눈처럼 보여요. */
-const SIZE = 0.014;
+/** 눈송이 한 겹마다 등에서 떨어진 깊이, 칸의 크기, 가장 큰 송이의 반지름(m). 칸마다 한 송이예요. 잔 눈이 안개처럼 촘촘히 깔리고 굵은 송이는 드문드문해요. 비슷한 점만 뿌리면 유리구슬 속의 눈처럼 보여요. */
+const LAYERS = [[0.2, 0.075, 0.007], [-0.7, 0.11, 0.0085], [1.1, 0.16, 0.011], [-1.8, 0.27, 0.017], [2.4, 0.5, 0.03]] as const;
 /** 등의 세기(칸델라)에서 눈송이의 밝기로 옮기는 값 */
 const SPARKLE = 0.3;
 
@@ -48,7 +46,7 @@ export class Swarm {
       fragmentShader: /* glsl */ `
         uniform vec2 uSlide; uniform float uMany; varying vec2 vSpot; flat varying vec3 vGlow, vKind; flat varying vec2 vStreak;
         float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-        float flakes(float deep, float cell, float seed, float pixel) {
+        float flakes(float deep, float cell, float most, float seed, float pixel) {
           vec2 q = vSpot * (1. + deep / vKind.x);
           float far = dot(q, q) + deep * deep;
           // 줄마다 떨어지는 빠르기가 달라서 칸이 드러나지 않아요.
@@ -63,7 +61,7 @@ export class Swarm {
           vec2 at = .22 + .56 * vec2(hash(id + 7.7 + seed), hash(id.yx + 3.3 + seed)), e = (fract(g) - at) * cell;
           float streak = length(vStreak), run = min(streak, cell * .36);
           if (streak > 1e-4) { vec2 way = vStreak / streak; e -= way * clamp(dot(e, way), -run * .5, run * .5); }
-          float much = hash(id + seed * 9.7), size = ${SIZE} * (.3 + .7 * much * much * much), wide = max(size, pixel);
+          float much = hash(id + seed * 9.7), size = most * (.35 + .65 * much * much * much), wide = max(size, pixel);
           // 화소보다 작거나 줄로 늘어난 눈은 그만큼 옅어요.
           float seen = exp(-dot(e, e) / (wide * wide)) * size * size / (wide * (wide + streak * .35));
           // 갓이 위를 막아요.
@@ -73,7 +71,7 @@ export class Swarm {
         void main() {
           float sum = 0., pixel = length(vec2(dFdx(vSpot.x), dFdy(vSpot.x))) * .8, edge = length(vSpot) / ${REACH.toFixed(1)};
           if (edge > 1.) discard;
-          ${LAYERS.slice(0, layers).map(([deep, cell], i) => `sum += flakes(${deep.toFixed(1)}, ${cell}, vKind.z + ${i * 11 + 1}., pixel);`).join('\n          ')}
+          ${LAYERS.slice(0, layers).map(([deep, cell, most], i) => `sum += flakes(${deep.toFixed(1)}, ${cell}, ${most}, vKind.z + ${i * 11 + 1}., pixel);`).join('\n          ')}
           gl_FragColor = vec4(vGlow * sum * (1. - smoothstep(.15, 1., edge)), 1.);
         }`,
     });
@@ -83,7 +81,7 @@ export class Swarm {
     this.mesh.onBeforeRender = (_renderer, _scene, camera) => { this.right.setFromMatrixColumn(camera.matrixWorld, 0); };
   }
 
-  /** many는 눈이 내리는 정도(0..1). 그친 밤에는 등 둘레도 비어요. */
+  /** many는 눈이 내리는 정도(0..1)예요. 0이면 그리지 않아요. */
   update(dt: number, wind: THREE.Vector3, lamps: readonly THREE.PointLight[], many: number): void {
     const { uSlide, uPower } = this.uniforms;
     uSlide.value.x += wind.dot(this.right) * dt;

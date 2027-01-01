@@ -127,6 +127,16 @@
     <div class="row"><button id="keepPhoto" class="go" data-cue="">저장</button><button id="closePhoto" data-cue="back">닫기</button></div>
   </dialog>
 
+  <section id="finder" hidden aria-label="사진">
+    <div class="aim"></div>
+    <div class="dials">
+      <label>거리<input type="range" name="far" min="0" step="1"><output></output></label>
+      <label>렌즈<input type="range" name="lens" min="0" step="1"><output></output></label>
+      <label>셔터<input type="range" name="open" min="0" step="1"><output></output></label>
+      <div class="row"><button id="shoot" class="go" data-cue="">찍기</button><button id="closeFinder" data-cue="back">닫기</button></div>
+    </div>
+  </section>
+
   <section id="party" class="panel" hidden aria-labelledby="partyTitle">
     <header>
       <div class="route" hidden><small>길 번호</small><b id="partyRoad"></b></div>
@@ -155,7 +165,7 @@
 
   <dialog id="pause" aria-labelledby="pauseTitle">
     <header><h2 id="pauseTitle">일시정지</h2><button id="closeSettings" data-cue="">닫기</button></header>
-    <div class="row" id="pauseRow"><button id="resume" class="choice" data-cue=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l14-9z"/></svg>계속하기</button><button id="restart" class="choice" data-cue="start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>다시 시작</button><button id="quit" class="choice" data-cue="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>메뉴로</button></div>
+    <div class="row" id="pauseRow"><button id="resume" class="choice" data-cue=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l14-9z"/></svg>계속하기</button><button id="restart" class="choice" data-cue="start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>다시 시작</button><button id="openFinder" class="choice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13" r="3.5"/></svg>사진</button><button id="quit" class="choice" data-cue="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>메뉴로</button></div>
     <form id="settings">
       <div class="tabs" role="tablist" aria-label="설정">
         <button type="button" role="tab" data-cue="tab" id="tabScreen" aria-controls="setScreen" aria-selected="true">화면</button><button type="button" role="tab" data-cue="tab" id="tabSound" aria-controls="setSound" aria-selected="false" tabindex="-1">소리</button><button type="button" role="tab" data-cue="tab" id="tabDrive" aria-controls="setDrive" aria-selected="false" tabindex="-1">운전</button><button type="button" role="tab" data-cue="tab" id="tabKeys" aria-controls="setKeys" aria-selected="false" tabindex="-1">키</button>

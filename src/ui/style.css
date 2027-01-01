@@ -20,15 +20,15 @@ html { font-size: max(100%, 50% + min(1vh, .5625vw)); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 /* 화면이 바뀔 때 있던 것은 조금 내려앉으며 걷히고 새것은 바로 뒤따라 떠요. 둘이 스쳐 지나가서 빈 화면이 없어요. */
-#menu, #hud, .panel, #slate { opacity: 1; transition: opacity .4s .06s var(--ease), translate .4s .06s var(--ease), display .4s allow-discrete; }
-:is(#menu, #hud, .panel, #slate)[hidden] { opacity: 0; translate: 0 .5rem; pointer-events: none; transition-duration: .3s; transition-delay: 0s; }
+#menu, #hud, .panel, #slate, #finder { opacity: 1; transition: opacity .4s .06s var(--ease), translate .4s .06s var(--ease), display .4s allow-discrete; }
+:is(#menu, #hud, .panel, #slate, #finder)[hidden] { opacity: 0; translate: 0 .5rem; pointer-events: none; transition-duration: .3s; transition-delay: 0s; }
 /* 달리는 표시 가운데 그때그때 뜨는 것도 같은 식으로 떴다가 걷혀요. */
 #delta, #hint, #lead, #rank, #count, #slide { transition: opacity .3s var(--ease), translate .3s var(--ease), display .3s allow-discrete; }
 :is(#delta, #hint, #lead, #rank, #count, #slide)[hidden] { opacity: 0; }
-@starting-style { #menu, #hud, .panel, #slate, #lead, #rank { opacity: 0; } }
+@starting-style { #menu, #hud, .panel, #slate, #finder, #lead, #rank { opacity: 0; } }
 /* 멈춤 화면이 같은 자리에 서니 뒤의 글은 비켜요. 친구와 달리는 동안에는 차가 계속 굴러가니 속도와 표지를 남겨 둬요. */
 :root:has(#pause[open]:not(.racing)) :is(#menu, #hud) { opacity: 0; transition: opacity .3s var(--ease); }
-:root:has(#album[open]) #result { opacity: 0; }
+:root:has(#album[open]) :is(#result, #finder) { opacity: 0; }
 html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; overscroll-behavior: none; word-break: keep-all; overflow-wrap: break-word; }
 canvas, #hud { touch-action: none; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -369,10 +369,24 @@ dialog:is(.looking, :has(.look input:focus-visible))::backdrop { opacity: 0; }
 dialog.looking { --shade: 0; }
 dialog :is(header, #pauseRow, .tabs), .pages section > * { transition: opacity .3s var(--ease); }
 dialog.looking :is(header, #pauseRow, .tabs), .looking .pages section > :not(:has(.moving)) { opacity: 0; }
+/* 사진 찍는 화면은 모두 창밖이고, 손잡이만 맨 아래에 한 줄로 서요. */
+#finder { position: fixed; inset: 0; }
+.aim { position: absolute; inset: 0; touch-action: none; cursor: grab; } .aim:active { cursor: grabbing; }
+.dials { position: absolute; inset: auto 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem clamp(1.25rem, 3vw, 3rem); padding: 4.5rem var(--right) var(--foot) var(--left); background: linear-gradient(#070d1700, #070d17d9 65%); pointer-events: none; }
+.dials > * { pointer-events: auto; }
+.dials label { display: flex; align-items: center; gap: .75rem; font-weight: 700; } .dials output { min-width: 3.5rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dials .row { margin: 0; flex-wrap: nowrap; }
+@media (orientation: portrait) { .dials label { width: 100%; } .dials input[type=range] { flex: 1; } .dials .row, .dials .go { flex: 1; } }
+/* 눕힌 휴대폰에서는 이름과 값을 막대 위에 올려 한 줄에 다 세워요. */
+@media (max-height: 35em) and (orientation: landscape) {
+  .dials { flex-wrap: nowrap; gap: 1.5rem; padding-top: 2.5rem; }
+  .dials label { flex: 1; max-width: 12rem; display: grid; grid-template-columns: 1fr auto; gap: 0; } .dials output { grid-area: 1 / 2; min-width: 0; }
+  .dials input[type=range] { grid-column: 1 / -1; width: calc(100% + 2rem); margin-block: -.625rem -.875rem; }
+}
 #album { inset: 0; margin: auto; width: fit-content; height: fit-content; max-width: 100vw; padding: 0; overflow: hidden; background: none; }
 #album { --from: none; scale: .98; } #album[open] { scale: 1; } @starting-style { #album[open] { scale: 1.04; } }
 #album::backdrop { background: #070d17f7; }
-#album img { display: block; width: min(100vw, 64rem, (100dvh - 6rem) * 1.6); aspect-ratio: 1.6; }
+#album img { display: block; width: min(100vw, 64rem, (100dvh - 6rem) * var(--shape, 1.6)); aspect-ratio: var(--shape, 1.6); }
 #album .row { justify-content: center; margin: 1rem 0 max(.5rem, env(safe-area-inset-bottom)); column-gap: 1.5rem; } #album button { min-height: 44px; }
 .look { transition: background .3s, box-shadow .3s, border-color .3s; }
 .looking .look:has(.moving) { background: var(--night); border-color: transparent; box-shadow: 0 0 0 .75rem var(--night); }

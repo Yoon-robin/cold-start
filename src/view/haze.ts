@@ -26,12 +26,15 @@ THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replac
     #endif
 `);
 
-/** 눈이 그친 맑은 공기에서는 등이 훨씬 덜 번져요. 눈 오는 밤이 1이에요. LAMP_HAZE의 airGlow와 같은 식이에요. */
-export const airGlow = (fog: number): number => Math.min(1, fog * 69);
+/** 온 세상의 공기. 앞의 셋은 해 뜰 쪽에서 더해지는 빛, 넷째는 눈이 날리는 정도(0..1)예요. three는 셰이더마다 값을 베껴 두지만 맨 배열은 그대로 나눠 써서, 여기 한 번 적으면 모든 재질에 닿아요. */
+export const air = new Float32Array(4);
+/** 눈이 그친 밤에도 남는 등의 번짐. 맑은 공기에는 빛을 흩을 것이 거의 없고, 얼었다 녹은 앞유리와 렌즈가 조금 흩어요. */
+const CLEAR = 0.4;
+/** 등이 번지는 정도(0..1). 눈 오는 밤이 1이에요. 안개의 짙기로 정하면, 먼 데를 가리려고 안개를 깐 "낮음"에서 맑은 밤의 등까지 커져요. */
+export const airGlow = (): number => CLEAR + (1 - CLEAR) * air[3];
 
 /** 가로등 빛이 눈안개에 번지는 모습: 눈에서 far(m)까지 가는 동안 안개가 되비추는 빛(점광원의 산란 적분). at은 눈에서 본 등의 자리, up은 위쪽이에요. 갓이 없는 등은 up을 0으로 둬요. 안개의 짙기는 따로 곱해요. */
 export const LAMP_HAZE = /* glsl */ `
-  float airGlow(float fog) { return min(1., fog * 69.); }
   vec3 lampHaze(vec3 at, vec3 ray, float far, vec3 lamp, vec3 up) {
     float along = dot(at, ray), aside = max(dot(at, at) - along * along, 0.), off = sqrt(aside + .6);
     float seen = (atan((far - along) / off) + atan(along / off)) / off;
@@ -42,14 +45,12 @@ export const LAMP_HAZE = /* glsl */ `
     // 안개를 여러 번 거친 빛은 등의 색이 더 짙어요. 눈밭에 떨어진 빛까지 그만큼 짙으면 모래처럼 보여요.
     vec3 deep = lamp * lamp / max(max(lamp.r, max(lamp.g, lamp.b)), 1e-4);
     // 멀리서 새로 켜지는 등은 눈에 띄지 않게 서서히 밝아져요.
-    return deep * seen * mix(.04, .3, core) * cone * (1. - smoothstep(30., 58., gap)) * smoothstep(3., 20., gap) * step(0., along);
+    return deep * seen * mix(.027, .19, core) * cone * (1. - smoothstep(30., 58., gap)) * smoothstep(3., 20., gap) * step(0., along);
   }`;
-/** 해 뜰 쪽의 공기에 더해지는 빛. three는 셰이더마다 값을 베껴 두지만 맨 배열은 그대로 나눠 써서, 여기 한 번 적으면 모든 재질에 닿아요. */
-export const sunward = new Float32Array(3);
 /** 세계에서 잰 방향이 해 뜰 쪽(북에서 서로 29도)을 보는 정도 */
 const EASTWARD = (x: string, z: string) => `exp(2.6 * (dot(vec2(${x}, ${z}), vec2(-.479, -.878)) - 1.))`;
-for (const { uniforms } of [THREE.ShaderLib.physical, THREE.ShaderLib.lambert]) uniforms.sunward = { value: sunward };
-THREE.ShaderChunk.fog_pars_fragment += `\nuniform vec3 sunward;${LAMP_HAZE}`;
+for (const { uniforms } of [THREE.ShaderLib.physical, THREE.ShaderLib.lambert]) uniforms.openAir = { value: air };
+THREE.ShaderChunk.fog_pars_fragment += `\nuniform vec4 openAir;${LAMP_HAZE}`;
 
 // 나무는 LAMBERT, 나머지는 STANDARD 재질이에요. 한쪽만 안개를 받으면 나무가 까만 종이를 오려 붙인 것처럼 떠요.
 const FOG_END = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
@@ -59,7 +60,7 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
   vec3 airColor = fogColor;
   #if defined( STANDARD ) || defined( LAMBERT )
     vec2 facing = normalize((-vViewPosition * mat3(viewMatrix)).xz + 1e-5);
-    airColor += sunward * ${EASTWARD('facing.x', 'facing.y')};
+    airColor += openAir.rgb * ${EASTWARD('facing.x', 'facing.y')};
   #endif
   gl_FragColor.rgb = mix(gl_FragColor.rgb, airColor, fogFactor);
   #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_POINT_LIGHTS > 0
@@ -67,7 +68,7 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END,
     vec3 hazeRay = -vViewPosition / hazeFar;
     for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
       if (pointLights[i].distance < ${LAMP_REACH.toFixed(1)}) continue;
-      gl_FragColor.rgb += lampHaze(pointLights[i].position, hazeRay, hazeFar, pointLights[i].color, pointLights[i].distance < ${(LAMP_REACH + 1).toFixed(1)} ? viewMatrix[1].xyz : vec3(0.)) * fogDensity * (pointLights[i].distance > ${(TUNNEL_REACH - 0.5).toFixed(1)} ? .3 : airGlow(fogDensity));
+      gl_FragColor.rgb += lampHaze(pointLights[i].position, hazeRay, hazeFar, pointLights[i].color, pointLights[i].distance < ${(LAMP_REACH + 1).toFixed(1)} ? viewMatrix[1].xyz : vec3(0.)) * fogDensity * (pointLights[i].distance > ${(TUNNEL_REACH - 0.5).toFixed(1)} ? .3 : mix(${CLEAR}, 1., openAir.a));
     }
   #endif
   #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_SPOT_LIGHTS > 0 && !defined( INDOORS )

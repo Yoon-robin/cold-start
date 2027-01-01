@@ -15,6 +15,7 @@ import { callCorner, Caller, isCornerOf, paceOf, wasTooFast, type Corner } from 
 import { Tape } from './sim/tape.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
 import { describeDamage, describeGap, describeFarthest, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, move, nameTarget } from './ui/hud.ts';
+import { Finder } from './ui/finder.ts';
 import { Lobby } from './ui/lobby.ts';
 import { bindTaps, holdGas, Input, type Action } from './ui/input.ts';
 import { KEYS, nameKey, rebind, type Bind, type Keys } from './ui/keys.ts';
@@ -38,8 +39,8 @@ const CAUSE: Record<Cause, string> = { tree: '나무를 들이받았어요', lam
 
 const readLink = (): Link => parseLink(location.hash) ?? { code: dayCode(new Date()) };
 
-/** party는 친구와 모이는 방이에요. */
-type Screen = 'menu' | 'driving' | 'paused' | 'result' | 'party';
+/** party는 친구와 모이는 방, finder는 멈춰 세우고 사진을 찍는 화면이에요. */
+type Screen = 'menu' | 'driving' | 'paused' | 'finder' | 'result' | 'party';
 
 const settings = loadSettings();
 const voice = new Voice();
@@ -53,6 +54,7 @@ const pauseBox = get<HTMLDialogElement>('pause');
 // 달리다가도 조작을 다시 볼 수 있게 메뉴의 안내를 멈춤 화면에도 둬요.
 pauseBox.querySelector('.more')!.before(document.querySelector('#menu .forPad')!.cloneNode(true));
 const album = get<HTMLDialogElement>('album');
+const finder = new Finder(get('finder'));
 const tabs = [...pauseBox.querySelectorAll<HTMLElement>('[role=tab]')];
 let audio: AudioContext | null = null;
 let sound: Sound | null = null;
@@ -83,7 +85,7 @@ let resumedAt = -Infinity;
 function show(next: Screen): void {
   screen = next;
   get('menu').hidden = next !== 'menu';
-  for (const panel of ['result', 'party'] as const) get(panel).hidden = next !== panel;
+  for (const panel of ['result', 'party', 'finder'] as const) get(panel).hidden = next !== panel;
   if (next === 'result' || next === 'party') resultAt = performance.now();
   hud.isVisible = next === 'driving' || next === 'paused';
   document.documentElement.classList.toggle('driving', next === 'driving');
@@ -589,9 +591,10 @@ function openPause(): void {
   get('pauseRow').hidden = screen === 'menu';
   get('restart').lastChild!.textContent = drive.mode === 'free' ? '길로 돌아가기' : '다시 시작';
   get('restart').hidden = lobby.isIn;
+  get('openFinder').hidden = lobby.isRacing;
   get('quit').lastChild!.textContent = lobby.isIn ? '방 나가기' : '메뉴로';
   get('closeSettings').hidden = screen !== 'menu';
-  if (screen === 'driving') show('paused');
+  if (screen === 'driving' || screen === 'finder') show('paused');
   pauseBox.classList.toggle('racing', lobby.isRacing);
   get('voiceNote').textContent = voice.isAvailable ? '기기에 있는 음성으로 코너를 미리 알려 줘요' : '이 기기에는 한국어 음성이 없어요';
   pauseBox.showModal();
@@ -603,6 +606,21 @@ function closePause(): void {
   pauseBox.close();
   void audio?.resume();
   if (screen === 'paused') { show('driving'); resumedAt = performance.now(); }
+}
+
+/** 멈춘 순간을 차 둘레에서 돌아보며 찍어요. */
+function openFinder(): void {
+  finder.hold(world.openOrbit());
+  show('finder');
+  get('shoot').focus();
+}
+
+function closeFinder(): void {
+  finder.hold(null);
+  world.closeOrbit();
+  isStale = true;
+  openPause();
+  get('openFinder').focus();
 }
 
 function openTab(tab: HTMLElement): void {
@@ -651,27 +669,34 @@ function download(file: File): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** 막 찍은 기념사진 */
+/** 막 찍은 사진 */
 let photo: File | null = null;
 
-/** 완주한 차를 정상석 옆에 세우고 찍어 보여 줘요. 친구와 달렸으면 모두의 차가 함께 서요. */
-async function openPhoto(): Promise<void> {
-  const from = screen, { drivers, you } = from === 'party' ? lobby.lineup : { drivers: [{ id: 0, name: '', time: drive.time }] as readonly Driver[], you: 0 };
-  const shot = drivers.length > 1 ? world.takePhoto(1600, 1000, drivers.map(({ id }) => id), you) : world.takePhoto(1600, 1000);
-  if (!shot) return toast('사진을 만들지 못했어요');
+/** 찍은 사진을 저장하기 전에 보여 줘요. */
+async function showPhoto(shot: HTMLCanvasElement, title: string, alt: string): Promise<void> {
+  const from = screen;
   sound?.cue('photo');
-  const day = new Date();
-  signPhoto(shot, { code, day, drivers });
   const blob = await new Promise<Blob | null>((done) => shot.toBlob(done, 'image/jpeg', 0.92));
   // 그새 다시 달리기 시작했으면 띄우지 않아요.
   if (screen !== from) return;
   if (!blob) return toast('사진을 만들지 못했어요');
-  photo = new File([blob], `cold-start-${code}-${day.toLocaleString('sv').replace(/\D/g, '').slice(2)}.jpg`, { type: 'image/jpeg' });
+  photo = new File([blob], `cold-start-${code}-${new Date().toLocaleString('sv').replace(/\D/g, '').slice(2)}.jpg`, { type: 'image/jpeg' });
   const picture = album.querySelector('img')!;
   URL.revokeObjectURL(picture.src);
   picture.src = URL.createObjectURL(photo);
-  picture.alt = drivers.length > 1 ? '정상석 양옆에 나란히 세운 차들' : '정상석 옆에 세운 내 차';
+  picture.alt = alt;
+  album.ariaLabel = title;
+  album.style.setProperty('--shape', String(shot.width / shot.height));
   album.showModal();
+}
+
+/** 완주한 차를 정상석 옆에 세우고 찍어 보여 줘요. 친구와 달렸으면 모두의 차가 함께 서요. */
+function openPhoto(): void {
+  const { drivers, you } = screen === 'party' ? lobby.lineup : { drivers: [{ id: 0, name: '', time: drive.time }] as readonly Driver[], you: 0 };
+  const shot = drivers.length > 1 ? world.takePhoto(1600, 1000, drivers.map(({ id }) => id), you) : world.takePhoto(1600, 1000);
+  if (!shot) return toast('사진을 만들지 못했어요');
+  signPhoto(shot, { code, day: new Date(), drivers });
+  void showPhoto(shot, '기념사진', drivers.length > 1 ? '정상석 양옆에 나란히 세운 차들' : '정상석 옆에 세운 내 차');
 }
 
 /** 휴대폰에서는 사진첩에 넣거나 친구에게 보낼 앱을 고르는 창이 떠요. */
@@ -944,7 +969,7 @@ function canRestart(): boolean {
 
 /** 지금 화면에서 고를 수 있는 것들 */
 function choices(): (HTMLButtonElement | HTMLInputElement)[] {
-  const box = pauseBox.open ? pauseBox : album.open ? album : screen === 'menu' || screen === 'result' || screen === 'party' ? get(screen) : null;
+  const box = pauseBox.open ? pauseBox : album.open ? album : screen === 'menu' || screen === 'result' || screen === 'party' || screen === 'finder' ? get(screen) : null;
   return box ? [...box.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')].filter((c) => !c.disabled && !(c.type === 'radio' && !(c as HTMLInputElement).checked) && c.tabIndex >= 0 && c.checkVisibility({ visibilityProperty: true })) : [];
 }
 
@@ -986,13 +1011,19 @@ function adjust(step: 1 | -1): boolean {
   return true;
 }
 
+/** 마지막으로 쓴 것이 게임패드인지 */
+const isPad = () => document.documentElement.classList.contains('pad');
+
 let loud = settings.volume || 0.8;
 function act(action: Action): boolean {
   if (action === 'pause') {
     if (pauseBox.open) closePause();
     else if (screen === 'driving') { sound?.cue('pause'); openPause(); }
+    else if (screen === 'finder' && !album.open) get('closeFinder').click();
     else return false;
   } else if (action === 'previous' || action === 'next') {
+    // 사진을 찍는 동안 ↑↓는 카메라를 올리고 내려요.
+    if (screen === 'finder' && !album.open && !isPad()) return false;
     return moveFocus(action === 'next' ? 1 : -1);
   } else if (action === 'less' || action === 'more') {
     return adjust(action === 'more' ? 1 : -1);
@@ -1001,6 +1032,7 @@ function act(action: Action): boolean {
     else if (pauseBox.open) closePause();
     else if (screen === 'result') get('leave').click();
     else if (screen === 'party') get('leaveRoom').click();
+    else if (screen === 'finder') get('closeFinder').click();
     else return false;
   } else if (action === 'restart' && (screen === 'driving' || screen === 'result')) {
     if (canRestart()) restart();
@@ -1015,6 +1047,7 @@ function act(action: Action): boolean {
     else if (screen === 'menu') start('sprint');
     else if (screen === 'result') get('result').querySelector<HTMLElement>('.go')!.click();
     else if (screen === 'party') choices().find((c) => c.classList.contains('go'))?.click();
+    else if (screen === 'finder') get('shoot').click();
     else return false;
   } else if (action === 'view' && screen === 'driving') {
     settings.view = ({ cabin: 'hood', hood: 'chase', chase: 'cabin' } as const)[settings.view];
@@ -1073,7 +1106,10 @@ function bind(): void {
   if (isFile) get('share').lastChild!.textContent = '길 번호 복사';
   get('share').onclick = () => void copyLink();
   get('send').onclick = () => void sendRecord();
-  get('photo').onclick = get('partyPhoto').onclick = () => void openPhoto();
+  get('photo').onclick = get('partyPhoto').onclick = openPhoto;
+  get('openFinder').onclick = openFinder;
+  get('closeFinder').onclick = closeFinder;
+  get('shoot').onclick = () => void showPhoto(world.snap(settings.quality === 'high' ? 2560 : 1600), '사진', '멈춰 세운 내 차');
   get('keepPhoto').onclick = () => void keepPhoto();
   get('closePhoto').onclick = () => album.close();
   get('openSettings').onclick = openPause;
@@ -1211,7 +1247,7 @@ function openLink(): void {
 }
 
 /** 화면이 멈춰 있는지. 같이 달리는 판은 혼자 멈출 수 없어요. */
-const isHeld = () => screen === 'paused' && !lobby.isRacing;
+const isHeld = () => screen === 'finder' || screen === 'paused' && !lobby.isRacing;
 
 function advance(dt: number): void {
   const controls = input.read();
@@ -1270,8 +1306,9 @@ function frame(dt: number): void {
     sound!.duck(voice.isSpeaking);
     sound!.update(world.seen, isHeld() ? null : world.ear, world.neighbour, world.fans);
   }
+  if (screen === 'finder') finder.update(dt, input.read(), input.glance, isPad());
   const { isFilling } = world;
-  if (!isHeld() || isStale || isFilling) world.render(isHeld() ? 0.0005 : dt);
+  if (!isHeld() || isStale || isFilling || screen === 'finder') world.render(isHeld() ? 0.0005 : dt);
   // 채우는 동안에는 그리지 않았으니 멈춘 화면이라도 다시 그려요.
   isStale = isFilling;
   holdVeil();

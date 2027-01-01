@@ -21,10 +21,10 @@ const HULL = { y: 0.85, half: new THREE.Vector3(1.08, 0.79, 2.6), most: 3 } as c
 // 가까운 길가는 흐르고 먼 산과 굽이는 또렷해요. 함께 달리는 차(uHull 안의 점)는 그 차가 있던 자리로 되짚어요. 길처럼 서 있다고 보면 바짝 따라갈 때 번져요. 차 안은 함께 움직이니 흐려지지 않아요(차 안 그림은 투명도가 0이에요).
 // 두 번에 나눠 찍어요. 먼저 짧게(uIsShort) 번져 둔 것을 다시 성기게 찍으면, 열넷씩 두 번으로 이백 번 가까이 찍은 것처럼 이어져요. 한 번에 찍으면 반짝이는 눈이 점선으로 끊기고, 어긋나게 찍어 감추면 천 같은 무늬가 깔려요.
 const Rush = {
-  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, tDepth: { value: null as THREE.Texture | null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 }, uTick: { value: 0 }, uIsShort: { value: false }, uNear: { value: 0 } },
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, tDepth: { value: null as THREE.Texture | null }, uBack: { value: new THREE.Matrix4() }, uHull: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHullBack: { value: Array.from({ length: HULL.most }, () => new THREE.Matrix4()) }, uHulls: { value: 0 }, uOpen: { value: 0 }, uTick: { value: 0 }, uIsShort: { value: false }, uIsPan: { value: false }, uNear: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen, uTick, uNear; uniform bool uIsShort; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform highp sampler2D tDepth; uniform highp mat4 uBack, uHull[${HULL.most}], uHullBack[${HULL.most}]; uniform int uHulls; uniform float uOpen, uTick, uNear; uniform bool uIsShort, uIsPan; varying vec2 vUv;
     void main() {
       vec4 own = texture2D(tDiffuse, vUv);
       highp vec4 seen = vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2. - 1., 1.), was = uBack * seen;
@@ -41,9 +41,13 @@ const Rush = {
       // 한 번에 찍는 수의 제곱이 번진 길이(점)를 채워야 사이가 안 비어요.
       int taps = int(clamp(ceil(sqrt(length(flow * vec2(textureSize(tDiffuse, 0))) / 1.3)), 2., 14.));
       if (uIsShort) flow /= float(taps);
+      highp float front = texture2D(tDepth, vUv).r;
       for (int i = 0; i < taps; i++) {
-        vec4 s = texture2D(tDiffuse, vUv + flow * ((float(i) + .5) / float(taps) - .5));
-        sum += vec4(s.rgb, 1.) * (isFollowed ? 1. - smoothstep(.1, .6, s.a) : smoothstep(.4, .9, s.a));
+        vec2 at = vUv + flow * ((float(i) + .5) / float(taps) - .5);
+        vec4 s = texture2D(tDiffuse, at);
+        // 사진에서 차 앞을 스치는 기둥에는 뒤의 차가 비쳐야 해요. 차를 빼고 번지면 기둥이 계단처럼 끊겨요.
+        float seen = uIsPan && !isFollowed && texture2D(tDepth, at).r > front ? 1. : 0.;
+        sum += vec4(s.rgb, 1.) * max(seen, isFollowed ? 1. - smoothstep(.1, .6, s.a) : smoothstep(.4, .9, s.a));
       }
       vec3 still = isFollowed ? sum.rgb / sum.a : own.rgb;
       if (!uIsShort && own.a < .4) {
@@ -210,6 +214,9 @@ export class Post {
   private isFirst = true;
   /** 시점이 막 건너뛰었는지. 지난 프레임과 이어지지 않으니 흐름을 넣지 않아요. */
   isCut = true;
+  private hasLens = true;
+  /** 멈춘 장면을 찍을 때 카메라와 차들이 함께 달리던 빠르기(m/s)와 셔터가 열려 있는 시간(초). 차는 또렷하고 둘레가 흘러요. null이면 지난 그림에서 움직인 만큼 흘려요. */
+  pan: { readonly velocity: THREE.Vector3; readonly open: number } | null = null;
   private shutter: (typeof SHUTTER)[keyof typeof SHUTTER] = SHUTTER.seat;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, samples: number, shades: number) {
@@ -234,7 +241,7 @@ export class Post {
   /** 렌즈 느낌(흐름, 부풂)을 켜고 꺼요. */
   setLens(isOn: boolean): void {
     this.grade.uniforms.uLens.value = Number(isOn);
-    this.rush.enabled = isOn;
+    this.hasLens = isOn;
   }
 
   /** 화면 밝기. 1이 본래 밝기예요. */
@@ -252,8 +259,10 @@ export class Post {
 
   /** hulls는 나와 함께 달리거나 카메라가 따라가는 차들. ice는 앞에 보이는 빙판이 바라보는 쪽(세계 좌표), body는 보닛이 보일 때 차의 자리. 둘 다 없으면 비추는 단계를 건너뛰어요. */
   render(dt: number, fade: number, hulls: readonly THREE.Object3D[], ice: THREE.Vector3 | null, body: THREE.Matrix4 | null, sky: THREE.Color): void {
-    const { camera, before } = this;
+    const { camera, before, pan } = this;
     camera.updateMatrixWorld();
+    this.rush.enabled = this.hasLens || pan !== null;
+    this.rush.uniforms.uIsPan.value = pan !== null;
     const depth = this.composer.readBuffer.depthTexture;
     this.rush.uniforms.tDepth.value = this.mirror.uniforms.tDepth.value = depth;
     // 첫 그림에는 빙판이 없어도 켜요. 셰이더를 그때 만들어 두면 첫 빙판에서 멈칫하지 않아요.
@@ -271,6 +280,11 @@ export class Post {
     }
     const { turn } = this.shutter, move = lerp(this.shutter.move, turn, this.aside), at = new THREE.Vector3(), facing = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
     camera.matrixWorld.decompose(at, facing, new THREE.Vector3());
+    if (pan) {
+      const back = pan.velocity.clone().multiplyScalar(-pan.open), shift = new THREE.Matrix4().makeTranslation(back);
+      before.at.copy(at).add(back); before.turn.copy(facing);
+      before.stood = new Map(hulls.map((hull) => [hull, shift.clone().multiply(hull.matrixWorld)]));
+    }
     const past = new THREE.Matrix4().compose(before.at, facing.clone().slerp(before.turn, turn / move), one);
     this.rush.uniforms.uBack.value.multiplyMatrices(camera.projectionMatrix, past.invert()).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
     const { uHull, uHullBack, uHulls } = this.rush.uniforms;
@@ -284,7 +298,7 @@ export class Post {
     }
     before.stood = new Map(hulls.map((hull) => [hull, hull.matrixWorld.clone()]));
     before.at.copy(at); before.turn.copy(facing);
-    this.rush.uniforms.uOpen.value = this.isCut ? 0 : move / Math.max(dt, 0.004);
+    this.rush.uniforms.uOpen.value = pan ? 1 : this.isCut ? 0 : move / Math.max(dt, 0.004);
     this.isCut = false;
     this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 10;
     this.rush.uniforms.uNear.value = body ? 0.0055 : 0.0025;

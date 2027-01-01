@@ -56,7 +56,7 @@ export function streetLight(parts: Parts, road: Road, p: Sample, lamp: Batch, gl
   mound(parts.snow, head, side * 0.071, 0.118, 0, 0.464, 0.104, 0.19, frost, 13);
   const halo = new THREE.Sprite(glow);
   halo.position.copy(head(0, -0.239));
-  halo.scale.setScalar(11);
+  halo.scale.setScalar(8);
   group.add(halo);
 }
 
