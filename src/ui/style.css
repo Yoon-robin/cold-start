@@ -2,7 +2,7 @@
 /* 색은 창밖에 있는 것에서 가져왔어요: 눈, 밤, 나트륨 가로등, 미등, 얼음 */
 /* 크기는 모두 rem이에요. 브라우저에서 글씨를 크게 해 둔 사람에게는 다 같이 커지고, 큰 모니터에서도 깨알 같아지지 않아요.
    화면 크기는 반만 따라가요. 다 따라가면 Ctrl+로 확대해도 글씨가 안 커져요. */
-html { font-size: max(100%, 50% + min(.89vh, .5vw)); }
+html { font-size: max(100%, 50% + min(1vh, .5625vw)); }
 /* 작은 화면에서는 단추와 표지판이 화면에 다 들어가는 만큼만 커져요. 보통 글씨(16px)는 320px 폭에서도 줄지 않아요. */
 @media (max-width: 47.5em) { html { font-size: min(100%, 5vw); } }
 @media (max-height: 35em) and (orientation: landscape) { html { font-size: min(100%, 4.5vh); } }
@@ -101,7 +101,7 @@ h1 { font-size: min(4.5rem, (100vw - 2.5rem) / 7); }
 .route { flex: none; background: #f4bd17; color: #12326b; border-radius: 4px; box-shadow: inset 0 0 0 2px #f4bd17, inset 0 0 0 4px #12326b; padding: .5625rem .8125rem .5rem; text-align: center; line-height: 1; }
 .route small { display: block; font-weight: 700; font-size: .6875rem; margin-bottom: .25rem; }
 .route b { font-size: 1.1875rem; font-weight: 400; }
-#week i { width: 1.875rem; height: .25rem; border-radius: 1px; background: linear-gradient(90deg, currentColor var(--had), color-mix(in srgb, currentColor 28%, transparent) 0); } #week .full i { background: var(--lamp); }
+#week .pips { gap: .125rem; } #week .pips i { width: .3125rem; height: .3125rem; box-shadow: inset 0 0 0 .0625rem currentColor; } #week [aria-current=true] .pips { color: #9a5200; }
 .keys { display: flex; flex-wrap: wrap; gap: .5625rem 1.125rem; margin-top: .5rem; font-size: .8125rem; font-weight: 500; color: #b9c6d3; } .keys span { white-space: nowrap; }
 :root:not(.pad) .forPad, .pad :is(.keys:not(.forPad), .forKeys) { display: none; }
 
@@ -242,7 +242,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 #resultWhy { margin-top: .5rem; font-weight: 600; line-height: 1.45; } #resultWhy span { display: inline-block; }
 #resultMore { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; }
 #resultMore div { border-top: .0625rem solid #eef3f733; padding: .5rem 0 .625rem; line-height: 1.35; font-weight: 600; }
-#resultMore div:only-child { grid-column: 1 / -1; }
+#resultMore div:only-child { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; }
 #resultMore dd { font-size: 1.25rem; font-weight: 700; }
 #resultMore button { background: var(--slate); padding-inline: .75rem; border-radius: .25rem; font: 700 1rem var(--korean); }
 #board { display: grid; gap: .25rem; margin: 0 0 .75rem; padding: 0; list-style: none; }
@@ -257,8 +257,8 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 .panel .row { margin-top: 1.125rem; }
 #party .row button { white-space: nowrap; }
 #result .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: .5rem; align-items: stretch; }
-#result .row:not(:has(:nth-child(4 of :not([hidden])))) { grid-template-columns: 1fr 1fr; }
-#result .row:not(:has(:nth-child(3 of :not([hidden])))) { grid-template-columns: 1fr; }
+#result .row:not(:has(> :nth-child(4 of :not([hidden])))) { grid-template-columns: 1fr 1fr; }
+#result .row:not(:has(> :nth-child(3 of :not([hidden])))) { grid-template-columns: 1fr; }
 #result .go { grid-column: 1 / -1; }
 #result .row button { margin: 0; padding: .5rem; min-height: 3rem; line-height: 1.25; }
 .panel button { min-height: 2.75rem; min-width: 2.75rem; }
@@ -504,7 +504,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   /* 결과가 길어도 다시 보는 차가 위에 남고, 단추는 넘겨 보는 동안에도 아래에 있어요. */
   #result { max-height: 88dvh; padding-top: min(var(--fade), 2.75rem); }
   #result .row { position: sticky; bottom: calc(-1 * var(--foot)); margin: .5rem 0 calc(-1 * var(--foot)); padding: .5rem 0 var(--foot); background: #0a101a; }
-  #board li { padding-block: .3125rem .25rem; } #bends { margin-top: .5rem; }
+  #board li { padding-block: .3125rem .25rem; } #bends { margin-top: .375rem; } #bends svg { max-height: 3.25rem; }
 }
 @media (min-width: 56.01em) {
   #rank b { font-size: 2.875rem; }
@@ -565,7 +565,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   dialog { width: min(48rem, 66vw); } dialog:has(#pauseRow[hidden]) h2 { font-size: 2.25rem; } .tabs button { font-size: 1.25rem; } #closeSettings, dialog .row button:not(.go) { font-size: 1.125rem; }
   form > .pages > section > label, .pick, .music { font-size: 1.1875rem; } form small, #homeNote { font-size: 1rem; } input[type=range] { width: 15rem; }
   dialog:has(#pauseRow[hidden]) :is(.pages > section > label) { padding-block: 1.125rem; } dialog:has(#pauseRow[hidden]) .pick { padding-block: .875rem; }
-  .panel h2 { font-size: 1.875rem; } #bends small, #board li { font-size: 1.0625rem; } .go { font-size: 1.1875rem; }
+  .panel h2 { font-size: 1.875rem; } #bends small, #board li, #resultMore dt { font-size: 1.0625rem; } #resultMore dd { font-size: 1.375rem; } .go, #result .row button { font-size: 1.1875rem; }
 }
 @media (max-height: 50em) and (orientation: landscape) { dialog { padding-block: 1.25rem; } }
 /* 낮은 노트북 창에서도 순위표부터 단추까지 한 번에 보여요. */

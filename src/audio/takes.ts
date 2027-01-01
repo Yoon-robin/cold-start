@@ -1,7 +1,7 @@
 import list from './takes.json' with { type: 'json' };
 
 /** 진짜 녹음에서 잘라 온 소리들(public/sounds.mp3). tools/takes.mjs가 만들어요. 파일을 두 번 눌러 연 경우(file://)에는 못 받아서, 계산해 낸 엔진 소리를 그대로 써요. */
-export interface Take { kind: string; marks: Float64Array; hz: Float64Array }
+interface Take { kind: string; marks: Float64Array; hz: Float64Array }
 export interface Takes { buffer: AudioBuffer; engine: { data: Float32Array; takes: Take[] }; clip(name: keyof typeof list.clips): { from: number; length: number } }
 
 const SOUNDS = `./sounds.mp3?v=${list.tag}`;

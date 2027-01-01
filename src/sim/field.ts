@@ -8,7 +8,7 @@ export interface Row { place: number; number: number; name: string; time: number
 const RUNNERS: readonly (readonly [number: number, name: string])[] = [
   [4, 'M. Laaksonen'], [18, 'E. Sandberg'], [7, 'T. Kaneda'], [33, 'P. Novotny'], [12, 'L. Ferrand'], [21, 'J. Virta'], [9, 'R. Castell'], [40, 'S. Brandt'], [16, 'K. Ohara'],
 ];
-export const MY_CAR = 27;
+const MY_CAR = 27;
 
 /** 빠른 차례로 선 선수들의 기록. 목표 다섯에 한 명씩, 그 사이마다 한 명씩이라 목표를 하나 넘을 때마다 두 자리쯤 올라가요. */
 export function buildField(goals: readonly Goal[], code: number): Row[] {

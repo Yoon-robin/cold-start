@@ -24,7 +24,7 @@ export interface Person extends Site {
 }
 export interface Tape { from: number; to: number; side: Side; lat: number }
 export interface Board { s: number; side: Side; kind: 'arrow' | 'bales' | 'warning' | 'finish' | 'stop' | 'clock' }
-export interface Knot { s: number; people: Person[]; fire?: Site }
+interface Knot { s: number; people: Person[]; fire?: Site }
 export interface Stage {
   crowds: Knot[]; marshals: Person[]; tapes: Tape[]; boards: Board[];
   start: number; finish: number;

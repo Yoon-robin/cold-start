@@ -6,8 +6,8 @@ import { LAMPS, SHINE, TRAIL, type SnowLight } from './snowfall.ts';
 const REACH = 6.5;
 /** 눈송이 한 겹마다 등에서 떨어진 깊이와 칸의 크기(m). 칸마다 한 송이예요. */
 const LAYERS = [[0, 0.17], [-0.9, 0.23], [1, 0.26], [-2.3, 0.33], [2.5, 0.38]] as const;
-/** 등 가까이서 하얗게 타 보이는 눈송이의 반지름(m) */
-const SIZE = 0.011;
+/** 가장 큰 눈송이의 반지름(m). 거의 다 이보다 훨씬 작아요. 크기가 고르면 유리구슬 속의 눈처럼 보여요. */
+const SIZE = 0.014;
 /** 등의 세기(칸델라)에서 눈송이의 밝기로 옮기는 값 */
 const SPARKLE = 0.3;
 
@@ -63,12 +63,12 @@ export class Swarm {
           vec2 at = .22 + .56 * vec2(hash(id + 7.7 + seed), hash(id.yx + 3.3 + seed)), e = (fract(g) - at) * cell;
           float streak = length(vStreak), run = min(streak, cell * .36);
           if (streak > 1e-4) { vec2 way = vStreak / streak; e -= way * clamp(dot(e, way), -run * .5, run * .5); }
-          float size = ${SIZE} * (.55 + .9 * own), wide = max(size, pixel);
+          float much = hash(id + seed * 9.7), size = ${SIZE} * (.3 + .7 * much * much * much), wide = max(size, pixel);
           // 화소보다 작거나 줄로 늘어난 눈은 그만큼 옅어요.
           float seen = exp(-dot(e, e) / (wide * wide)) * size * size / (wide * (wide + streak * .35));
           // 갓이 위를 막아요.
           float under = mix(1., mix(.1, 1.25, smoothstep(-.45, .6, -q.y / sqrt(far))), vKind.y);
-          return seen * (kind * kind * kind * 9.) * under / (.35 + far);
+          return seen * (kind * kind * 11.) * under / (.35 + far);
         }
         void main() {
           float sum = 0., pixel = length(vec2(dFdx(vSpot.x), dFdy(vSpot.x))) * .8, edge = length(vSpot) / ${REACH.toFixed(1)};

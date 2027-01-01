@@ -31,8 +31,18 @@ test('문서에 적힌 파일과 명령이 있다', () => {
   assert.deepEqual(missing, []);
 });
 
-test('도구마다 맨 위에 쓰는 법이 있다', () => {
-  assert.deepEqual(readdirSync('tools').filter((name) => !/^(?:#!.*\n)?(?:\/\/|#) ?\S/.test(read(`tools/${name}`))), []);
+test('문서가 "그 파일의 무엇"이라고 적은 이름이 그 파일에 있다', () => {
+  const missing = CURRENT.flatMap((path) => [...read(path).matchAll(/`([\w/.-]+\.ts)`의 ((?:`\w+`[·, ]*(?:과 |와 )?)+)/g)].flatMap(([, file, list]) => {
+    const code = read(CODE.find((one) => one.replaceAll('\\', '/').endsWith(`/${file.replace(/^src\//, '')}`))!);
+    return [...list.matchAll(/\w+/g)].filter(([name]) => !new RegExp(`\\b${name}\\b`).test(code)).map(([name]) => `${path}: ${file}의 ${name}`);
+  }));
+  assert.deepEqual(missing, []);
+});
+
+test('도구마다 맨 위에 쓰는 법이 있고, 문서나 코드 어딘가에서 가리킨다', () => {
+  const tools = readdirSync('tools'), texts = [...CURRENT, ...CODE.filter((path) => /\.(?:ts|mjs|js|py|sh|yml)$/.test(path)), 'package.json'].map((path) => ({ name: basename(path), text: read(path) }));
+  assert.deepEqual(tools.filter((name) => !/^(?:#!.*\n)?(?:\/\/|#) ?\S/.test(read(`tools/${name}`))), []);
+  assert.deepEqual(tools.filter((tool) => !texts.some(({ name, text }) => name !== tool && text.includes(tool))), [], '아무도 안 쓰는 도구는 지우거나, 언제 쓰는지 문서에 적어요');
 });
 
 test('차례 번호가 문서끼리 이어진다', () => {

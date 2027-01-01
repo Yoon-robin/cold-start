@@ -29,7 +29,7 @@ const ORDERS: readonly (readonly LandKind[])[] = [
 export const landIndex = (s: number) => Math.max(-1, Math.floor((s - FIRST) / LONG));
 
 /** 땅을 정할 때 이미 알고 있는 길: 앞으로 갈 높이, 터널이 없는 자리(m), 같은 묶음에서 이미 나온 땅 */
-export interface Ahead { heightAt: (s: number) => number; open: readonly [number, number]; past: readonly LandKind[] }
+interface Ahead { heightAt: (s: number) => number; open: readonly [number, number]; past: readonly LandKind[] }
 
 /** n번째 땅. 네 번째마다 숲이고 그 사이의 셋은 서로 달라요. 정상 휴게소(3 km)도 늘 숲이에요. 호수는 놓을 자리가 있을 때만 나와요. */
 export function buildLand(seed: number, n: number, { heightAt, open, past }: Ahead): Land {
@@ -75,11 +75,11 @@ export const acrossOf = (seed: number, s: number) => ACROSS + noise1(s / 46, see
 /** 나무 자리마다 정해진 값 0..1. 숲을 솎을 때 써요. */
 export const thin = (x: number, z: number, seed: number) => hash(Math.round(x * 10), Math.round(z * 10), seed + 12);
 
-export type HouseKind = 'house' | 'block' | 'shop' | 'church';
+type HouseKind = 'house' | 'block' | 'shop' | 'church';
 /** 마을의 집 한 채. psi는 길 쪽을 보는 앞면의 방향이고, 바닥이 y예요. */
 export interface House { kind: HouseKind; s: number; side: Side; x: number; y: number; z: number; psi: number; variant: number }
 /** 집을 놓을 때 비우는 앞뒤와 옆의 절반(m), 길 가운데에서 떨어지는 거리(m) */
-export const HOUSE = { wide: 5.6, deep: 4.2, near: 15.5, spread: 5, church: 32 } as const;
+const HOUSE = { wide: 5.6, deep: 4.2, near: 15.5, spread: 5, church: 32 } as const;
 /** 집 둘레에 나무를 심지 않는 거리(m) */
 export const HOUSE_CLEAR = 9;
 

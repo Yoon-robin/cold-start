@@ -133,6 +133,8 @@ const jobs = {
         const check = async (label) => {
           const hidden = INSETS[size] && await run(BLOCKED(INSETS[size]));
           if (hidden) blocked.push(`${label}: ${hidden}`);
+          // 표지가 바뀌는 0.3초 동안에는 나가는 것과 들어오는 것이 일부러 겹쳐요. 다 걷힌 뒤에 재요.
+          for (let i = 0; i < 20 && await run(`Boolean(document.querySelector('.note.gone'))`); i++) await sleep(50);
           const overlap = [await run(OVERLAP), await run(CUT)].filter(Boolean).join(', ');
           if (overlap) crowded.push(`${label}: ${overlap}`);
         };

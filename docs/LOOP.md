@@ -69,7 +69,8 @@ robin이 말한 취향이 다른 모든 판단보다 앞서요.
 고치기 전에 재요. "무엇이 얼마가 되면 성공"을 한 줄로 적어요.
 
 - 보이는 것: REALISM의 "재는 법".
-- 조작감: 원작의 `stepCar`에 같은 키를 넣어 숫자로. 우리 쪽은 `tools/edge.ts`, `tools/drivers.ts`, `tools/newcomer.ts`.
+- 조작감: 원작의 `stepCar`에 같은 키를 넣어 숫자로. 우리 쪽은 `tools/edge.ts`, `tools/drivers.ts`, `tools/newcomer.ts`, 휴대폰의 엄지는 `tools/thumb.ts`.
+- 자글거림: 길의 무늬나 나뭇가지를 바꿨으면 `tools/shimmer.mjs`.
 - 지난 버전은 `node tools/old.mjs`로 켜요. 앞뒤를 찍은 뒤에는 도구가 적은 자리와 빠르기가 같은지부터 봐요.
 
 ### 3. 뿌리부터 고치기

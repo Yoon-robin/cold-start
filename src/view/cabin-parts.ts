@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export type Point = [number, number, number];
-export type Geometry = THREE.BufferGeometry;
+type Geometry = THREE.BufferGeometry;
 export const TAU = 2 * Math.PI;
 export const range = (n: number) => Array.from({ length: n + 1 }, (_, i) => i / n);
 

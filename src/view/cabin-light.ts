@@ -10,7 +10,7 @@ const corner = (at: string, x: number) => at.replace('%', f(x));
  * 차 안에 드는 빛. 앞유리와 두 옆 창을 네모난 등으로 보고, 그 자리에서 창이 얼마나 크게 보이는지를 셈해요.
  * 면의 방향만 보면 창 바로 밑과 발치가 같은 밝기가 돼요. cabP는 차에서 본 자리(m), cabV는 눈 쪽이에요.
  */
-export const WINDOWS = /* glsl */ `
+const WINDOWS = /* glsl */ `
   uniform vec3 outside, sky; uniform float beam;
   varying vec3 cabP, cabN, cabV;
   vec3 rim(vec3 a, vec3 b) {

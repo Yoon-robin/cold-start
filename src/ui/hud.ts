@@ -47,11 +47,13 @@ export function describeFarthest(distance: number, before: number): [string, str
 const ZONES: readonly [Zone, string][] = [['front', '앞쪽'], ['rear', '뒤쪽'], ['left', '왼쪽'], ['right', '오른쪽']];
 /** 그보다 덜 망가졌으면 알리지 않는 정도와, 심하다고 하는 정도 */
 const HURT = { from: 0.08, badly: 0.55 } as const;
-/** 가장 많이 망가진 쪽부터 둘까지. 셋이 넘으면 수만 적어야 좁은 화면에서 한 줄이에요. 멀쩡하면 빈 글이에요. */
+/** 심한 쪽을 앞에 놓고 정도가 같은 쪽끼리 묶어요. 네 쪽이 다 상했으면 뒤의 묶음은 "나머지"예요. 멀쩡하면 빈 글이에요. */
 export function describeDamage(damage: Damage): string {
-  const [worst, ...rest] = ZONES.map(([zone, name]) => ({ name, wear: wearOf(damage, zone) })).filter(({ wear }) => wear > HURT.from).sort((a, b) => b.wear - a.wear)
-    .map(({ name, wear }) => `${name} ${wear > HURT.badly ? '심함' : '약함'}`);
-  return rest.length > 1 ? `${worst} 외 ${rest.length}곳` : [worst, ...rest].join(', ');
+  const hurt = ZONES.map(([zone, name]) => ({ name, wear: wearOf(damage, zone) })).filter(({ wear }) => wear > HURT.from).sort((a, b) => b.wear - a.wear);
+  const name = (rows: typeof hurt) => rows.length === ZONES.length ? '전체' : rows.map((row) => row.name).join('·').replaceAll('쪽·', '·');
+  const badly = hurt.filter(({ wear }) => wear > HURT.badly), rest = hurt.slice(badly.length);
+  const isAll = hurt.length === ZONES.length && badly.length > 0;
+  return [badly.length && `${name(badly)} 심함`, rest.length && `${isAll ? '나머지' : name(rest)} 약함`].filter(Boolean).join(', ');
 }
 
 /** "무한 주행"의 결과 한 줄: 최고 기록과 얼마나 차이 나는지 [이름, 값] */
@@ -145,7 +147,7 @@ function describeRival(target: Target | undefined, goal: Goal | undefined, isNew
 const CLOSING = 500;
 
 /** 소리로도 알릴 일: 드리프트를 잡음, 가장 길게 잡음, 견주는 기록보다 빠르거나 느림, 최고 기록을 넘음 */
-export type News = 'caught' | 'beaten' | 'ahead' | 'behind' | 'best';
+type News = 'caught' | 'beaten' | 'ahead' | 'behind' | 'best';
 /** 이보다 짧게 잡은 드리프트(m)는 소리로 알리지 않아요. 눈길에서는 굽이마다 나서 시끄러워요. */
 const PROUD = 30;
 

@@ -104,7 +104,7 @@ export function coverHeight(road: Road, s: number, lat: number): number {
 
 /** 정상 휴게소의 빈터: 산비탈을 깎아 길 높이로 고른 곳. 길 가운데에서 wall(m)부터는 건물이 서 있어요. 결승선(3000 m) 앞의 땅은 기록과 자취가 달라지지 않게 건드리지 않아요. */
 export const YARD = { from: 3012, to: 3090, long: 34, blend: 8, near: 6, deep: 23, back: 34, wall: 13 } as const;
-export interface Yard { from: number; to: number; side: Side }
+interface Yard { from: number; to: number; side: Side }
 
 /** 가로등은 난간 맞은편에 서요. */
 export const lampSide = (p: Sample): Side => (p.rail ? (-p.rail as Side) : 1);

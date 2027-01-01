@@ -129,4 +129,4 @@ npm run party    # 같이 달리는 방의 서버(5186). 개발 서버의 게임
 
 일하는 규칙, 도구, 잰 값, 개선 기록이 어디에 있는지는 [AGENTS.md](AGENTS.md)에 있어요. 다른 레이싱 게임과 견줘 모자란 것은 [docs/COMPARE.md](docs/COMPARE.md)에 모아 둬요.
 
-손맛은 `src/sim/car.ts`의 `steeringAngle`·`CAR`·`lateral`, 길의 난이도는 `src/sim/road.ts`의 `GRADE_RADIUS`·`addPiece`, 목표 시간은 `src/sim/goal.ts`의 `GRIPS`에서 바꿔요.
+손맛은 `src/sim/car.ts`의 `HELP`·`HANDS`(운전 보조), `LINE`·`BRAKE`·`STEER`(차), 길의 난이도는 `src/sim/road.ts`의 `GRADE_RADIUS`·`addPiece`, 목표 시간은 `src/sim/goal.ts`의 `GRIPS`에서 바꿔요.

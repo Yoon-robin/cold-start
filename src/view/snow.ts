@@ -363,13 +363,15 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           float drift = smoothstep(.53,.77,wind.r+.38*(wind.g-.5)+.11*(chunk.a-.4))*(.34+.66*detail);
           float dirt = .24*grit.r+.19*streak.r+detail*(dot(grit.gb,vec2(.14,.06))+dot(streak.gb,vec2(.11,.07))+.17*(chunk.a-.4)+.12*(crumb.a-.4));
           float wear = flow.z*.54+tire.x*.46;
+          // 다져진 눈은 바퀴를 따라 매끈하게 닳지 않고 한 뼘씩 덩어리로 뜯겨 나가요. 길 쪽으로만 늘어난 결로는 붓으로 그은 띠처럼 보여요.
+          float torn = (soft(vec2(lat*2.4+7.,along*1.7))-.5)*.8+((soft(vec2(lat*6.3,along*4.7)+3.)-.5)*.6+(crumb.a-.4)*.55)*detail;
           // 자국은 어디서나 이어지지 않아요. 바퀴마다 몇 미터씩 새 눈에 덮이고, 몇십 미터에 한 번은 통째로 묻혀요. 끊기지 않으면 길을 자로 그은 것 같아요.
           float bury = smoothstep(.42,.66,soft(vec2(along*.045,lane*9.+40.))*.5+soft(vec2(along*.31,wheel*5.+lane*11.))*(.2+.16*detail)+wind.r*.22);
           // 하룻밤에 지나간 여러 대는 저마다 조금씩 다른 데를 밟아요. 옅은 줄이 겹쳐서 길을 따라 뻗은 결이 돼요.
           float trail = min(.2,wide.x+wide.y*.05), passed = 0.;
           if (indoor < 1.) for (float i = 0.; i < 4.; i++) {
             vec3 went = traffic(along*(.021+.006*i)+i*7.3,lane*(5.+i*3.)+i);
-            passed += (1.-smoothstep(.03,.12+.1*went.z+trail,abs(abs(lat-lane*1.56-(went.x-.5)*1.7)-.72)+dirt*.3))*went.y*(.3+went.y);
+            passed += (1.-smoothstep(.03,.12+.1*went.z+trail,abs(abs(lat-lane*1.56-(went.x-.5)*1.7)-.72)+dirt*.2+torn*.16))*went.y*(.3+went.y);
           }
           passed *= smoothstep(0.,.3,abs(lat));
           // 바퀴가 끌고 간 가는 결은 차를 따라 옆으로 흐르고 바퀴가 지난 데에만 또렷해요. 길을 다 덮으면 부챗살처럼 한 점으로 모여 보여요.
@@ -378,10 +380,10 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           comb *= (.16+1.3*min(1.,passed))*(.4+1.2*soft(vec2(swept*.7,along*.09)));
           float trod = 1.-smoothstep(2.2,3.3,abs(lat)+dirt*.8);
           float bound = (1.-smoothstep(.51,.71,abs(off)))*smoothstep(0.,.18,abs(lat));
-          float rim = abs(off)-.135-.23*tire.y-.16*wear+dirt*.81+drift*.22;
-          float blur = .052+min(.25,wide.x+wide.y*.09);
-          float rut = bound*(1.-smoothstep(-blur,.14+blur,rim));
-          float ridge = bound*smoothstep(-.12-blur,.06,rim)*(1.-smoothstep(.06,.27+blur,rim));
+          float rim = abs(off)-.135-.23*tire.y-.16*wear+dirt*.5+torn*.34+drift*.22;
+          float blur = .03+min(.25,wide.x+wide.y*.06);
+          float rut = bound*(1.-smoothstep(-blur,.05+blur,rim));
+          float ridge = bound*smoothstep(-.05-blur,.05,rim)*(1.-smoothstep(.05,.24+blur,rim));
           float slip = center+lane*(pass.x-.6)*1.18;
           float trace = abs(lat-slip)-.72;
           float fade = smoothstep(0.,.17,abs(lat))*detail;
@@ -391,7 +393,7 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           vec3 brake = traffic(along*.074,51.);
           float crossRut = abs(lat-(brake.x-.5)*1.71);
           cut = max(cut,detail*smoothstep(.52,.87,brake.z)*(1.-smoothstep(.07,.15+blur,crossRut+grit.r*.11))*.83);
-          float pack = max(rut*(1.-bury*.75),cut)*(1.-drift*.75);
+          float pack = max(rut*(1.-bury*.75),cut)*(1.-drift*.75)*(1.-.75*smoothstep(.1,.34,torn-.35*wear));
           // 아스팔트는 많이 닳은 데의 가운데만 드러나고, 끝이 결을 따라 갉아먹힌 듯 끊겨요.
           bare = (1.-smoothstep(-blur,blur*1.6,rim+.55-.64*wear+dirt*.5-comb*.7+drift*.41))*rut*open*.8*(1.-bury);
           vec3 snow = vec3(.79,.84,.91)*(.95+dirt*.42+.19*(wind.g-.5)*detail);
@@ -407,7 +409,7 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           worn.rgb = mix(worn.rgb,snow,heap*chips*.8);
           diffuseColor.rgb *= mix(worn.rgb,asphalt,bare);
           // 3.5 cm 깊이의 홈과 그 옆에 밀린 눈의 기울기를 같은 경계에서 구해요.
-          float slope = .035*steep(-blur,.14+blur,rim)+.022*(steep(-.12-blur,.06,rim)-steep(.06,.27+blur,rim));
+          float slope = .028*steep(-blur,.05+blur,rim)+.022*(steep(-.05-blur,.05,rim)-steep(.05,.24+blur,rim));
           press.zw *= .002*fine;
           press.zw += open*fine*detail*(1.-shoulder)*(vec2(sign(off)*slope*bound,0.)-(pile.xy*2.-1.)*(.08*(1.-bare)+heap*.78)-.24*(chunk.xy*2.-1.)*heap);
           if (vSurface.x > 0.) {

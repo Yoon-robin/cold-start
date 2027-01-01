@@ -47,7 +47,7 @@ export const LAMP_HAZE = /* glsl */ `
 /** 해 뜰 쪽의 공기에 더해지는 빛. three는 셰이더마다 값을 베껴 두지만 맨 배열은 그대로 나눠 써서, 여기 한 번 적으면 모든 재질에 닿아요. */
 export const sunward = new Float32Array(3);
 /** 세계에서 잰 방향이 해 뜰 쪽(북에서 서로 29도)을 보는 정도 */
-export const EASTWARD = (x: string, z: string) => `exp(2.6 * (dot(vec2(${x}, ${z}), vec2(-.479, -.878)) - 1.))`;
+const EASTWARD = (x: string, z: string) => `exp(2.6 * (dot(vec2(${x}, ${z}), vec2(-.479, -.878)) - 1.))`;
 for (const { uniforms } of [THREE.ShaderLib.physical, THREE.ShaderLib.lambert]) uniforms.sunward = { value: sunward };
 THREE.ShaderChunk.fog_pars_fragment += `\nuniform vec3 sunward;${LAMP_HAZE}`;
 

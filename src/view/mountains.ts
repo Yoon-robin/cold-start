@@ -15,7 +15,7 @@ export const TOWN = 'smoothstep(.52, .78, drift(vec2(turn * 1.7 + 3.1, 2.)))';
 const NEAR = 850, FAR = 7200;
 
 /** 눈을 지고 선 산의 높이(m). 산등성이가 갈라질수록 작은 줄기가 붙고, 골짜기는 매끈하게 남아요. */
-export function mountainHeight(x: number, z: number): number {
+function mountainHeight(x: number, z: number): number {
   const px = x + 340 * noise2(x / 1100, z / 1100, 611) + 90 * noise2(x / 310, z / 310, 613), pz = z + 340 * noise2(x / 1100, z / 1100, 612) + 90 * noise2(x / 310, z / 310, 614);
   let sum = 0, tall = 1, wide = 1 / 2300, weight = 1;
   for (let i = 0; i < 6; i++) {

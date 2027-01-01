@@ -4,7 +4,7 @@ import { cast } from './shadows.ts';
 import { createRng, lerp, smoothstep as ease } from '../sim/random.ts';
 
 /** 눈의 자리와 바라보는 쪽(head의 눈금) */
-export interface Eye { readonly at: THREE.Vector3; readonly way: THREE.Vector3 }
+interface Eye { readonly at: THREE.Vector3; readonly way: THREE.Vector3 }
 export interface DeerModel {
   readonly group: THREE.Group;
   readonly head: THREE.Object3D;

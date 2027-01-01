@@ -135,16 +135,19 @@ function paintWeek(): void {
   get('today').hidden = !isNew;
   if (isNew) return;
   week.replaceChildren(...days.map((day) => {
-    const button = document.createElement('button'), bar = document.createElement('i'), isChosen = day.code === code;
-    const time = loadBest(day.code).sprint?.at(-1);
-    const count = time ? buildSteps(goalsOf(day.code), time).filter((step) => step === 'had').length : 0;
-    bar.style.setProperty('--had', `${(count / goals.length) * 100}%`);
-    button.classList.toggle('full', count === goals.length);
+    const button = document.createElement('button'), isChosen = day.code === code;
+    const time = loadBest(day.code).sprint?.at(-1), pips = time ? buildPips(goalsOf(day.code), time) : [], count = pips.filter((pip) => pip.className === 'had').length;
     button.dataset.cue = isChosen ? 'press' : 'road';
     button.ariaCurrent = String(isChosen);
     button.ariaLabel = `${day.name === '오늘' ? day.name : `${day.name}요일`} 길, 목표 ${goals.length}개 중 ${count}개 달성`;
     button.tabIndex = isChosen || (!hasDay && day.name === '오늘') ? 0 : -1;
-    button.append(day.name, bar);
+    button.append(day.name);
+    // 완주한 날에만 "정상까지" 타일과 같은 목표 칸이 붙어요. 빈 줄만 있으면 무엇을 세는지 알 수 없어요.
+    if (pips.length) {
+      const row = Object.assign(document.createElement('span'), { className: 'pips' });
+      row.append(...pips);
+      button.append(row);
+    }
     button.onclick = () => {
       // 메뉴를 켜 둔 채 자정을 넘기면 "오늘"은 새 날의 길이에요.
       const chosen = day.name === '오늘' ? dayCode(new Date()) : day.code;
