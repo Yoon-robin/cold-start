@@ -41,6 +41,7 @@ import { LAMPS, Snowfall } from './snowfall.ts';
 import { Stormfront } from './stormfront.ts';
 import { Terrain } from './terrain.ts';
 import { BEAM_REACH, paintBeam } from './textures.ts';
+import { fetchPeople } from './people.ts';
 import { Trees, fetchEvergreens } from './trees.ts';
 import { CURB } from './tunnel.ts';
 import { weatherOf, type Weather } from './weather.ts';
@@ -226,7 +227,7 @@ export class World {
     // 자리 셈은 그리기 전에 한 번만 해요. 맡겨 두면 거울과 본 장면을 그릴 때마다 다시 해요.
     this.scene.matrixAutoUpdate = this.scene.matrixWorldAutoUpdate = false;
     ({ rearTarget: this.rearTarget, snowfall: this.snowfall, shore: this.shore, ruts: this.ruts, cabin: this.cabin, terrain: this.terrain, roadside: this.roadside, trees: this.trees } = made);
-    this.dressed = fetchEvergreens().then((got) => { if (got) this.trees.grow(got); });
+    this.dressed = Promise.all([fetchEvergreens().then((got) => { if (got) this.trees.grow(got); }), fetchPeople().then((got) => { if (got) this.stage.seat(got); })]).then(() => {});
     this.body.add(this.cabin.group);
     this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, THROW.seat, Math.atan(BEAM_REACH.x), 0.25, 1.45);
     this.headlight.map = made.beam;

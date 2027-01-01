@@ -3,6 +3,7 @@ import { SPRINT, type Drive } from '../sim/drive.ts';
 import { START, STEP, type Road } from '../sim/road.ts';
 import { buildStage, hearFans, type Board, type Fans, type Stage, type Tape } from '../sim/stage.ts';
 import { Crowd } from './crowd.ts';
+import type { People } from './people.ts';
 import { Batch, frame, frost, iron, mound, rubber, sides, steel, V, type Frame } from './fixtures.ts';
 import { paint } from './textures.ts';
 import type { Crew } from './friends.ts';
@@ -199,6 +200,9 @@ export class Stageworks {
     }
     this.clock.needsUpdate = true;
   }
+
+  /** 코드로 그린 관중을 받은 사람 모델로 바꿔요. */
+  seat(people: People) { this.crowd.seat(people); }
 
   /** 지금 자리에서 들리는 관중. 관중이 없는 주행이면 null */
   hear(drive: Drive): Fans | null { return drive.mode === 'sprint' && this.stage ? hearFans(this.stage, drive) : null; }

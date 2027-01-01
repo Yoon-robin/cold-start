@@ -98,7 +98,7 @@ export function spectator(pose: number) {
       b.box(local, black, -.132, 1.335, .148, .074, .123, .045);
       b.rod(local(-.143, 1.382, .15), local(-.16, 1.526, .15), .009, black, 4); mark(13);
     } else if (pose === 4) {
-      b.rod(local(x, y - .11, z), local(x, y + .202, z), .026, wool, 6, .024, true); mark();
+      b.rod(local(x, y - .11, z), local(x, y + .202, z), .026, wool, 6, .024, true); mark(23);
       b.rod(local(x, y + .126, z), local(x, y + .148, z + .245), .027, 0xffcb26, 7, .102, false);
       b.disc(local(x, y + .148, z + .238), local(x, y + .148, z + .26), .089, 0x6b310f, 7); mark(14);
     }

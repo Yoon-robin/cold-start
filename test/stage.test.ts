@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { Texture, Vector2, Vector3, type InstancedMesh } from 'three';
 import { Course, Drive, SPRINT } from '../src/sim/drive.ts';
 import { CELL } from '../src/sim/forest.ts';
 import { housesOf } from '../src/sim/land.ts';
@@ -11,6 +13,7 @@ import { banks } from '../src/view/banks.ts';
 import { Batch } from '../src/view/fixtures.ts';
 import { stepAt } from '../src/view/ledge.ts';
 import { LENGTH } from '../src/view/roadbed.ts';
+import { readPeople } from '../src/view/people.ts';
 import { spectator } from '../src/view/spectator.ts';
 import { placeAt } from './place.ts';
 
@@ -126,6 +129,49 @@ test('관중은 정상까지에서만 보이고 여섯 묶음 안에 들어간�
   for (const mode of ['sprint', 'free', 'endless', 'sprint'] as const) {
     crowd.update(.016, 0, new Drive(mode, course));
     assert.equal(crowd.group.visible, mode === 'sprint');
+  }
+});
+
+const walkers = () => { const { buffer, byteOffset, byteLength } = readFileSync(new URL('../public/people.bin', import.meta.url)); return readPeople(buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer); };
+
+test('받은 관중이 코드로 그린 관중의 자리를 이어받고, 아홉 묶음 안에서 모두 그려진다', () => {
+  assert.throws(() => readPeople(new ArrayBuffer(8)));
+  const crowd = new Crowd(), course = new Course(1234), stage = buildStage(course.road, course.forest), before = new Drive('sprint', course), count = (from: number) => crowd.group.children.slice(from).reduce((n, mesh) => n + (mesh as InstancedMesh).count, 0);
+  crowd.reset(course.road, stage);
+  crowd.update(.016, 0, before);
+  // 맨 끝의 하나는 불꽃과 플래시예요.
+  const [fire] = crowd.group.children.slice(-1) as InstancedMesh[], standing = count(0) - fire.count;
+  crowd.seat({ map: new Texture(), ...walkers() });
+  crowd.update(.016, 0, before);
+  const bodies = crowd.group.children.filter((mesh) => mesh !== fire).slice(0, 7) as InstancedMesh[];
+  assert.ok(crowd.group.children.length <= 9 && standing > 40);
+  assert.equal(bodies.reduce((n, mesh) => n + mesh.count, 0), standing);
+  // 한 사람만 되풀이해 서면 복제한 인형으로 보여요.
+  assert.ok(bodies.every((mesh) => mesh.count > standing * .08 && mesh.count < standing * .22), `${bodies.map((mesh) => mesh.count)}`);
+  crowd.update(.016, 0, new Drive('free', course));
+  assert.equal(crowd.group.visible, false);
+});
+
+test('받은 관중은 사람 크기이고, 손이 쥔 것에 닿아 있다', () => {
+  const { poses, movers, bodies } = walkers(), at = poses.image.data as Float32Array, crowd = new Crowd();
+  crowd.seat({ map: new Texture(), ...walkers() });
+  const held = crowd.group.children.at(-1) as InstancedMesh, thing = (kind: number) => { const { part, position } = held.geometry.attributes; return Array.from({ length: part.count }, (_, i) => i).filter((i) => part.getX(i) === kind).map((i) => new Vector3().fromBufferAttribute(position, i)); };
+  // 줄 6은 찍는 자세, 7은 쥔 자세예요. 손(19)에서 물건까지 가장 가까운 거리를 봐요.
+  const grips = [[6, 9, 1], [6, 9, -1], [7, 15, 1], [7, 23, 1], [7, 12, 1]] as const;
+  for (const [n, body] of bodies.entries()) {
+    const { part } = body.attributes;
+    body.computeBoundingBox();
+    const { min, max } = body.boundingBox!;
+    assert.ok(max.y > 1.6 && max.y < 1.9 && min.y > -.06 && min.y < .02 && Math.max(max.x, -min.x) < .4, `${n}번 ${min.y}~${max.y}`);
+    for (const [row, kind, side] of grips) {
+      const hand = Array.from({ length: part.count }, (_, i) => i).filter((i) => part.getX(i) === 19 && part.getY(i) * side > 0 && part.getZ(i) >= 0).map((i) => new Vector3().fromArray(at, (row * movers + part.getZ(i)) * 4));
+      // 막대는 위아래 끝에만 정점이 있어서, 깃대와 손잡이는 높이를 빼고 견줘요.
+      const flat = ({ x, z }: Vector3) => new Vector2(x, z), box = thing(kind).filter(({ x }) => kind === 9 || Math.abs(x - .418) < .03);
+      const gap = Math.min(...hand.map((p) => Math.min(...box.map((q) => kind === 9 ? p.distanceTo(q) : flat(p).distanceTo(flat(q))))));
+      assert.ok(hand.length > 20 && box.length && gap < (kind === 9 ? .06 : .03), `${n}번의 손에서 ${kind}까지 ${(gap * 100).toFixed(0)} cm`);
+      const mid = hand.reduce((sum, { y }) => sum + y, 0) / hand.length, ys = box.map(({ y }) => y);
+      assert.ok(mid > Math.min(...ys) - .03 && mid < Math.max(...ys) + .03, `${n}번의 손이 ${kind}보다 높거나 낮아요`);
+    }
   }
 });
 

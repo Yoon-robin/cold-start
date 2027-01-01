@@ -196,9 +196,9 @@ test('게임 화면이 부르는 그림을 서버가 모두 내준다', () => {
   assert.deepEqual(called.filter((path) => !files.has(path)), []);
 });
 
-test('게임이 따로 받는 소리와 나무를 서버가 내주고, 적어 둔 표가 그 파일의 것이다', async (t) => {
+test('게임이 따로 받는 소리와 나무, 관중을 서버가 내주고, 적어 둔 표가 그 파일의 것이다', async (t) => {
   const files = loadBeside('public/index.html'), at = `http://127.0.0.1:${await listen(t, files)}`;
-  for (const [table, kinds] of [['src/audio/takes.json', { 'sounds.mp3': 'audio/mpeg' }], ['src/view/trees.json', { 'trees.webp': 'image/webp', 'trees.bin': 'application/octet-stream' }]] as const) {
+  for (const [table, kinds] of [['src/audio/takes.json', { 'sounds.mp3': 'audio/mpeg' }], ['src/view/trees.json', { 'trees.webp': 'image/webp', 'trees.bin': 'application/octet-stream' }], ['src/view/people.json', { 'people.webp': 'image/webp', 'people.bin': 'application/octet-stream' }]] as const) {
     const { tag } = JSON.parse(readFileSync(table, 'utf8')) as { tag: string }, hash = createHash('sha256');
     for (const [name, kind] of Object.entries(kinds)) {
       const data = readFileSync(`public/${name}`), reply = await fetch(`${at}/${name}?v=${tag}`);

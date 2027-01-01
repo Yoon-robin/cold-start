@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CELL, type Forest, type Tree } from '../sim/forest.ts';
 import { createRng, hash, noise2, type Rng } from '../sim/random.ts';
+import { fetchModel } from './models.ts';
 import { TALL, WIDE, birch, brush, grass, paintForest, pine, powder, twigs, type Tile } from './treeTextures.ts';
 import list from './trees.json' with { type: 'json' };
 
@@ -296,20 +297,8 @@ export function readShapes(bytes: ArrayBuffer): Map<string, THREE.BufferGeometry
   }));
 }
 
-let evergreens: Promise<Evergreens | null> | null = null;
-/** 상록수를 받아요. 못 받으면 null이고, 다음에 다시 받아 봐요. 파일을 두 번 눌러 연 경우(file://)에도 null이에요. 그동안은 잎 진 나무가 대신 서요. */
-export function fetchEvergreens(): Promise<Evergreens | null> {
-  const load = async () => {
-    const map = new THREE.Texture(new Image());
-    map.image.src = `./trees.webp?v=${list.tag}`;
-    const [reply] = await Promise.all([fetch(`./trees.bin?v=${list.tag}`), map.image.decode()]);
-    if (!reply.ok) throw new Error(`${reply.status}`);
-    Object.assign(map, { flipY: false, premultiplyAlpha: true, colorSpace: THREE.SRGBColorSpace, anisotropy: 4, needsUpdate: true });
-    return { map, shapes: readShapes(await reply.arrayBuffer()) };
-  };
-  return evergreens ??= (location.protocol === 'file:' ? Promise.resolve(null) : load())
-    .catch((error: unknown) => { evergreens = null; console.warn('나무를 받지 못했어요', error); return null; });
-}
+/** 상록수를 받아요. 못 받으면 null이고, 그동안은 잎 진 나무가 대신 서요. */
+export const fetchEvergreens = (): Promise<Evergreens | null> => fetchModel('trees', list.tag, (map, bytes) => ({ map, shapes: readShapes(bytes) }));
 
 /** 전나무 숲에도 낙엽송과 참나무가 무리 지어 섞여 있어요. 한 가지만 서 있으면 같은 원뿔이 줄지어 보여요. */
 const isLeafless = ({ species, x, z }: Tree, choice: number) => species === 'fir' && choice * 1.3 + noise2(x / 34, z / 34, 207) * .9 > 1.12;
