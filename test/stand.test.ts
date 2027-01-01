@@ -12,10 +12,10 @@ function spot(room: { x: number; y: number; w: number; h: number }, width: numbe
 
 const NOSE = new THREE.Vector3(0, 0.6, -2), TAIL = new THREE.Vector3(0, 0.6, 2.3);
 const SCREENS = [
-  { name: 'PC', width: 1440, height: 810, room: { x: 0.43, y: 0, w: 0.57, h: 1 }, picture: NIGHT.wide },
-  { name: '큰 화면', width: 1920, height: 1080, room: { x: 0.42, y: 0, w: 0.58, h: 1 }, picture: NIGHT.wide },
-  { name: '휴대폰', width: 393, height: 740, room: { x: 0, y: 0.09, w: 1, h: 0.5 }, picture: NIGHT.tall },
-  { name: '긴 휴대폰', width: 390, height: 844, room: { x: 0, y: 0.1, w: 1, h: 0.52 }, picture: NIGHT.tall },
+  { name: 'PC', width: 1440, height: 810, room: { x: 0, y: 0.12, w: 1, h: 0.49 }, picture: NIGHT.wide },
+  { name: '큰 화면', width: 1920, height: 1080, room: { x: 0, y: 0.11, w: 1, h: 0.51 }, picture: NIGHT.wide },
+  { name: '휴대폰', width: 393, height: 740, room: { x: 0, y: 0.08, w: 1, h: 0.55 }, picture: NIGHT.tall },
+  { name: '긴 휴대폰', width: 390, height: 844, room: { x: 0, y: 0.07, w: 1, h: 0.58 }, picture: NIGHT.tall },
 ];
 
 for (const { name, width, height, room, picture } of SCREENS) test(`${name}: 불 꺼진 차의 사진이 진짜 차가 나타날 자리에 겹쳐요`, () => {

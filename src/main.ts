@@ -94,11 +94,15 @@ function show(next: Screen): void {
 const nextGoal = () => findGoal(goals, best.sprint?.at(-1));
 
 function paintMenu(): void {
+  for (const img of document.querySelectorAll<HTMLImageElement>('.way img:not([src])')) {
+    img.onerror = () => { img.hidden = true; };
+    img.src = img.dataset.src!;
+  }
   const goal = nextGoal(), rival = chooseTarget(best, goals, friend);
   const next = rival?.name === '친구' ? `친구 기록 ${formatTime(rival.time)}` : '';
   get('code').textContent = String(code);
   get('sky').textContent = weatherOf(code).name;
-  get('facts').textContent = describeRoad(course.road);
+  get('facts').textContent = `${describeRoad(course.road)[0]} km`;
   get('map').innerHTML = drawMap(course.road);
   get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint.at(-1)!)}, ${next || (goal ? `다음 목표 ${formatGoal(goal)}` : '목표 모두 달성')}` : next || `목표 ${formatGoal(goals[0])}`;
   get('pips').hidden = !best.sprint;
@@ -361,9 +365,10 @@ function showDrive(isBoarding = false): void {
 
 /** 출발선을 보여 주는 동안 어느 스테이지인지 알려 줘요. */
 function openSlate(): void {
-  const [where, what] = get('slate').querySelectorAll('span');
-  where.textContent = `길 ${course.code}, ${weatherOf(course.code).name}`;
-  what.textContent = describeRoad(course.road);
+  const slate = get('slate'), facts = describeRoad(course.road);
+  slate.querySelector('span')!.textContent = `길 ${course.code}, ${weatherOf(course.code).name}`;
+  slate.querySelector('svg')!.innerHTML = drawMap(course.road);
+  slate.querySelectorAll('strong').forEach((value, i) => { value.textContent = String(facts[i]); });
 }
 
 /** 사고 난 굽이만 다시 돌아 봐요. 연습을 마친 뒤에 누르면 한 번 더 돌아요. */
@@ -531,9 +536,9 @@ function openPause(): void {
   // 친구와 달리는 판은 창을 열어도 멈추지 않아요.
   get('pauseTitle').textContent = screen === 'menu' || lobby.isRacing ? '설정' : '일시정지';
   get('pauseRow').hidden = screen === 'menu';
-  get('restart').textContent = drive.mode === 'free' ? '길로 돌아가기' : '다시 시작';
+  get('restart').lastChild!.textContent = drive.mode === 'free' ? '길로 돌아가기' : '다시 시작';
   get('restart').hidden = lobby.isIn;
-  get('quit').textContent = lobby.isIn ? '방 나가기' : '메뉴로';
+  get('quit').lastChild!.textContent = lobby.isIn ? '방 나가기' : '메뉴로';
   get('closeSettings').hidden = screen !== 'menu';
   if (screen === 'driving') show('paused');
   get('voiceNote').textContent = voice.isAvailable ? '기기에 있는 음성으로 코너를 미리 알려 줘요' : '이 기기에는 한국어 음성이 없어요';
@@ -873,18 +878,30 @@ function choices(): (HTMLButtonElement | HTMLInputElement)[] {
   return box ? [...box.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')].filter((c) => !c.disabled && !(c.type === 'radio' && !(c as HTMLInputElement).checked) && c.tabIndex >= 0 && c.checkVisibility({ visibilityProperty: true })) : [];
 }
 
-function moveFocus(step: 1 | -1): boolean {
-  const list = choices();
+function onTileKey(e: KeyboardEvent): void {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') turnTile(e.key === 'ArrowRight' ? 1 : -1);
+}
+
+function turnTile(step: 1 | -1): boolean {
+  if (screen !== 'menu' || pauseBox.open) return false;
+  const chosen = document.activeElement;
+  if (chosen !== document.body && !chosen?.matches('.way')) return false;
+  const tiles = choices().filter((c) => c.matches('.way'));
+  return moveFocus(step, tiles, chosen === document.body ? tiles[0] : chosen);
+}
+
+function moveFocus(step: 1 | -1, list = choices(), chosen = document.activeElement): boolean {
   if (!list.length) return false;
   sound?.notch();
-  const at = list.findIndex((c) => c === document.activeElement);
+  const at = list.findIndex((c) => c === chosen);
   list[at < 0 ? (step > 0 ? 0 : list.length - 1) : (at + step + list.length) % list.length].focus({ focusVisible: true } as FocusOptions);
   return true;
 }
 
 /** 게임패드로 탭·막대·둘 가운데 하나를 한 칸 바꿔요. */
 function adjust(step: 1 | -1): boolean {
-  if (turnTab(step) || turnDay(step)) return true;
+  if (turnTab(step) || turnDay(step) || turnTile(step)) return true;
   const chosen = document.activeElement;
   if (!(chosen instanceof HTMLInputElement)) return false;
   if (chosen.type === 'radio') {
@@ -955,6 +972,7 @@ function act(action: Action): boolean {
 }
 
 function bind(): void {
+  addEventListener('keydown', onTileKey);
   input.onAction = act;
   // 타는 동안의 기다림(style.css의 --wait)은 처음 뜨는 표시에만 필요해요. 남아 있으면 급한 말까지 늦어져요.
   get('hud').addEventListener('animationend', (e) => { if (e.animationName === 'settle') document.documentElement.classList.remove('boarding'); });
@@ -970,7 +988,7 @@ function bind(): void {
   bindTaps(get('party'), () => resultAt);
   get('today').onclick = () => setCode(dayCode(new Date()));
   get('another').onclick = () => setCode(1000 + Math.floor(Math.random() * 8999));
-  if (isFile) get('share').textContent = '길 번호 복사';
+  if (isFile) get('share').lastChild!.textContent = '길 번호 복사';
   get('share').onclick = () => void copyLink();
   get('send').onclick = () => void sendRecord();
   get('photo').onclick = get('partyPhoto').onclick = () => void openPhoto();
@@ -1108,7 +1126,7 @@ function advance(dt: number): void {
     const wait = Math.ceil(-lobby.clock);
     if (wait !== countdown) { countdown = wait; if (wait >= 0 && wait < 4) sound?.notch(0, wait ? 0.6 : 1); }
     advanceRace(screen === 'driving' ? controls : COAST, dt);
-    hud.update(drive, best, undefined, undefined, dt, lobby.stand(drive));
+    hud.update(drive, best, undefined, undefined, dt, { ...lobby.stand(drive), friends: lobby.friends, clock: lobby.clock });
   } else if (screen === 'driving') {
     if (world.isOpening && (controls.throttle > 0.5 || controls.brake > 0.5)) skipOpening();
     countDown(drive.wait);
@@ -1132,7 +1150,7 @@ function advance(dt: number): void {
         else finish();
       }
     }
-    hud.update(drive, best, target, nextGoal(), dt);
+    hud.update(drive, best, target, nextGoal(), dt, null, goals[GUIDE].trace);
   } else drive.step(COAST, dt);
 }
 

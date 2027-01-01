@@ -49,12 +49,13 @@
     <div class="notes">
       <div id="note" class="note" hidden><svg viewBox="0 0 64 64" aria-hidden="true"></svg><div><b class="word"></b><span class="gap"></span><span class="pace"></span></div></div>
       <div id="after" class="note small" hidden><svg viewBox="0 0 64 64" aria-hidden="true"></svg><b class="word"></b><span class="pace"></span></div>
+      <div id="slide" hidden>드리프트 <b></b> m <span></span><div><i></i><small></small></div></div>
     </div>
-    <div class="speed">
-      <i id="rev"></i>
-      <b id="kmh">0</b><div class="unit"><b id="gear">1</b><span>km/h</span></div>
+    <div class="radar"><canvas id="radar" aria-hidden="true"></canvas></div>
+    <div class="speed" id="rev">
+      <div aria-hidden="true"></div><i id="needle" aria-hidden="true"></i>
+      <b id="gear">1</b><div class="unit"><b id="kmh">0</b><span>km/h</span></div>
       <svg id="state" viewBox="0 0 26 42" role="img" hidden><path d="M2.5 8.5v4.5M23.5 8.5v4.5M2.5 29.5v4.5M23.5 29.5v4.5"/><path class="glass" d="M8.5 16.5q4.5-2.5 9 0l-1.5 4.5h-6zM10 30h6l1 2.5h-8z"/><path data-zone="front" d="M7 9.5C7 4.5 9 3 13 3s6 1.5 6 6.5"/><path data-zone="rear" d="M7 33.5C7 37.5 9 39 13 39s6-1.5 6-5.5"/><path data-zone="left" d="M6.5 14v15"/><path data-zone="right" d="M19.5 14v15"/></svg>
-      <span id="slide" hidden><b></b><i></i><small></small></span>
     </div>
     <p id="count" role="timer" aria-label="출발까지" hidden></p>
     <p id="hint" role="status" hidden></p>
@@ -63,7 +64,11 @@
 
   <p id="recording" hidden>녹화 중</p>
 
-  <div id="slate" hidden><b>스페셜 스테이지</b><span></span><span></span></div>
+  <div id="slate" hidden>
+    <b>스페셜 스테이지</b><span></span>
+    <svg viewBox="0 0 460 96" aria-hidden="true"></svg>
+    <dl><div><dt>길이</dt><dd><strong></strong> km</dd></div><div><dt>오르막</dt><dd><strong></strong> m</dd></div><div><dt>코너</dt><dd><strong></strong></dd></div></dl>
+  </div>
 
   <div id="touch" aria-hidden="true">
     <div><p><i></i><small>밀어서 조절</small></p><button data-pedal="left" tabindex="-1"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><button data-pedal="right" tabindex="-1"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
@@ -73,18 +78,23 @@
   <main id="menu" hidden>
     <h1>Cold Start</h1>
     <div class="choose">
-      <div class="road">
-        <div class="route" title="번호가 같으면 길도 같아요"><small>길 번호</small><b id="code"></b></div>
-        <div class="about"><b id="sky"></b><span id="facts"></span></div>
-        <svg id="map" viewBox="0 0 460 96" role="img" aria-label="출발부터 정상까지의 길 모양"></svg>
-      </div>
       <nav id="week" aria-label="최근 7일의 길" hidden></nav>
-      <button class="way choice" data-mode="sprint"><span class="to">정상까지</span><span class="pips" id="pips" hidden></span><small id="bestSprint"></small></button>
-      <button class="way choice" data-mode="endless"><span class="to">무한 주행</span><small id="bestEndless"></small></button>
-      <button class="way choice" data-mode="free"><span class="to">자유 주행</span><small>시간도 눈보라도 없이</small></button>
-      <button class="way choice" id="openParty" hidden><span class="to">친구와 달리기</span><small>최대 8명</small></button>
+      <div class="tiles">
+        <button class="way choice" data-mode="sprint">
+          <img alt="" decoding="async" fetchpriority="low" data-src="./tile-sprint.webp">
+          <span class="road">
+            <span class="route" title="번호가 같으면 길도 같아요"><small>길 번호</small><b id="code"></b></span>
+            <span class="about"><b id="sky"></b><span id="facts"></span></span>
+            <svg id="map" viewBox="0 0 460 96" role="img" aria-label="출발부터 정상까지의 길 모양"></svg>
+          </span>
+          <span class="to">정상까지<span class="pips" id="pips" hidden></span></span><small id="bestSprint"></small>
+        </button>
+        <button class="way choice" data-mode="endless"><img alt="" decoding="async" fetchpriority="low" data-src="./tile-endless.webp"><span class="to">무한 주행</span><small id="bestEndless"></small></button>
+        <button class="way choice" data-mode="free"><img alt="" decoding="async" fetchpriority="low" data-src="./tile-free.webp"><span class="to">자유 주행</span><small>시간도 눈보라도 없이</small></button>
+        <button class="way choice" id="openParty" hidden><img alt="" decoding="async" fetchpriority="low" data-src="./tile-party.webp"><span class="to">친구와 달리기</span><small>최대 8명</small></button>
+      </div>
       <nav class="under">
-        <button id="today">오늘의 길</button><button id="another">다른 길</button><button id="share">링크 복사</button><button id="openSettings">설정</button>
+        <button id="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M9 15l2 2 4-4"/></svg>오늘의 길</button><button id="another"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3"/></svg>다른 길</button><button id="share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 6a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>링크 복사</button><button id="openSettings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z"/></svg>설정</button>
       </nav>
       <p class="keys">
         <span><kbd>W</kbd><kbd>S</kbd> 가속 / 브레이크</span> <span><kbd>A</kbd><kbd>D</kbd> 핸들</span>
@@ -144,7 +154,7 @@
 
   <dialog id="pause" aria-labelledby="pauseTitle">
     <header><h2 id="pauseTitle">일시정지</h2><button id="closeSettings">닫기</button></header>
-    <div class="row" id="pauseRow"><button id="resume" class="choice">계속하기</button><button id="restart" class="choice">다시 시작</button><button id="quit" class="choice">메뉴로</button></div>
+    <div class="row" id="pauseRow"><button id="resume" class="choice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l14-9z"/></svg>계속하기</button><button id="restart" class="choice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>다시 시작</button><button id="quit" class="choice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>메뉴로</button></div>
     <form id="settings">
       <div class="tabs" role="tablist" aria-label="설정">
         <button type="button" role="tab" id="tabScreen" aria-controls="setScreen" aria-selected="true">화면</button><button type="button" role="tab" id="tabSound" aria-controls="setSound" aria-selected="false" tabindex="-1">소리</button><button type="button" role="tab" id="tabDrive" aria-controls="setDrive" aria-selected="false" tabindex="-1">운전</button>

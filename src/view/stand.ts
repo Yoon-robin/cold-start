@@ -33,8 +33,8 @@ function fit(room: Room, aspect: number): { far: number; tan: number } {
 
 /** 여는 동안 보이는 불 꺼진 차의 사진(public/night.webp, night-tall.webp)을 찍은 구도. 메뉴의 구도보다 조금 넓어서, 메뉴가 열릴 때 다가가며 맞아요. tools/cover.mjs도 이 값으로 찍어요. */
 export const NIGHT = {
-  wide: { width: 1600, height: 900, room: { x: 0.44, y: 0, w: 0.54, h: 1 } },
-  tall: { width: 412, height: 892, room: { x: 0.03, y: 0.1, w: 0.94, h: 0.52 } },
+  wide: { width: 1600, height: 900, room: { x: 0, y: 0.14, w: 1, h: 0.46 } },
+  tall: { width: 412, height: 892, room: { x: 0.03, y: 0.09, w: 0.94, h: 0.55 } },
 } as const;
 type Picture = { width: number; height: number; room: Room };
 

@@ -1,6 +1,6 @@
 // 진짜 밤길 사진과 견주는 장면. 늘 같은 길, 자리, 빠르기, 우연으로 찍고 밝기를 적어요. 옛것과 새것의 자리와 빠르기가 같아야 견줄 수 있어요. 진짜 쪽 숫자와 묻는 법은 docs/REALISM.md에 있어요.
 //   node tools/real.mjs 이름 [묶음 road] [장면,…]      → shots/real/이름/장면.jpg. 한 묶음에 75초쯤. URL=…로 다른 버전도 찍어요
-//   묶음: road(버전끼리 견주는 자), woods(숲과 절개지), village(마을), mixed(나무와 창), crowd(관중 바로 앞), rocks(절개지를 천천히 지날 때), replay(밖에서 본 차)
+//   묶음: road(버전끼리 견주는 자), woods(숲과 절개지), village(마을), mixed(나무와 창), crowd(관중 바로 앞), rocks(절개지를 천천히 지날 때), replay(밖에서 본 차), tiles(메뉴 타일 사진. 찍은 뒤 ffmpeg -i 장면.jpg -vf scale=960:540 -quality 62 public/tile-장면.webp)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { sleep, visit } from './browser.mjs';
 
@@ -35,6 +35,8 @@ const SETS = {
     start: { code: 1234, s: 1100, speed: 18, at: 1 }, lamp: { code: 1234, s: 1100, speed: 18, at: 3.3 }, dark: { code: 1234, s: 1100, speed: 18, at: 5.5 }, bend: { code: 270101, s: 1800, speed: 14, at: 1.7 },
     plain: { code: 261231, s: 300, speed: 18, at: 2.5 }, tunnel: { code: 270101, s: 1800, speed: 14, at: 5.3 }, hood: { code: 261230, s: 440, speed: 16, at: 5 }, replay: { code: 261231, s: 300, speed: 18, at: 6.7 },
   },
+  // 메뉴의 네 타일에 까는 사진(public/tile-*.webp). lead는 뒤쫓는 눈보라까지의 거리(m)예요.
+  tiles: { sprint: { code: 1234, s: 1100, speed: 18, at: 1 }, endless: { code: 270101, s: 1800, speed: 14, at: 1.7, lead: 14 }, free: { code: 261230, s: 440, speed: 16, at: 5 }, party: { code: 1234, s: 1100, speed: 18, at: 3.3 } },
 };
 /** 운전석에서 본 화면의 자리(0..1): 왼쪽, 위, 오른쪽, 아래 */
 const PLACES = { '하늘과 숲': [0.36, 0.05, 0.62, 0.33], '비춘 길': [0.42, 0.47, 0.72, 0.56], '대시보드 위': [0.69, 0.61, 0.96, 0.68], '문': [0.17, 0.72, 0.28, 0.95] };
@@ -56,11 +58,11 @@ for (const code of new Set(wanted.map((key) => SCENES[key].code))) {
     await run(`window.requestAnimationFrame = () => 0; document.head.append(Object.assign(document.createElement('style'), { textContent: '#hud,#menu,#result,#toast,#touch,#last,#result *,#menu *{visibility:hidden!important}' }));
       window.seed = () => { let a = 7; Math.random = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }; 1`);
     for (const key of wanted.filter((k) => SCENES[k].code === code)) {
-      const { s, speed, view = 'cabin', at = 5 } = SCENES[key], isReplay = key === 'replay' || set === 'replay';
+      const { s, speed, view = 'cabin', at = 5, lead = 0 } = SCENES[key], isReplay = key === 'replay' || set === 'replay' || set === 'tiles';
       if (isReplay) {
         // 테이프는 그리지 않고 달려서 담고, 눈가루가 자리를 잡게 찍기 0.8초 앞에서부터만 그려요.
         await run(`(async () => { seed(); const { Tape } = await import('/src/sim/tape.ts'), { botInput } = await import('/test/bot.ts'); rally.start('sprint'); rally.world.stand = null; for (let i = 0; i < 5; i++) rally.frame(1 / 60); rally.place(${s}, ${speed}, 0); const tape = new Tape(), { drive } = rally;
-          drive.started = true; for (let i = 0; i < 60 * 12; i++) { drive.step(botInput(drive, .5), 1 / 60); tape.record(drive, 1 / 60); } rally.world.play(tape); rally.world.replay.at = ${at} - .8; for (let i = 0; i < 48; i++) rally.world.render(1 / 60); return 1; })()`);
+          drive.started = true; for (let i = 0; i < 60 * 12; i++) { drive.step(botInput(drive, .5), 1 / 60); tape.record(drive, 1 / 60); } rally.world.play(tape); rally.world.replay.at = ${at} - .8; if (${lead}) { const { front } = rally.world, update = front.update.bind(front); front.update = (dt, road, at, show, ...rest) => update(dt, road, rally.world.seen.spot.s - ${lead}, 1, ...rest); } for (let i = 0; i < 48; i++) { if (${lead}) rally.world.blow = .55; rally.world.render(1 / 60); } return 1; })()`);
       } else await run(`seed(); rally.start('sprint'); rally.drive.hold?.(0); rally.world.view = '${view}'; rally.world.skipOpening?.(); rally.place(${s}, ${speed}); rally.ride(.6); for (let i = 0; i < 80; i++) rally.frame(1 / 60); 1`);
       await sleep(500);
       const picture = await capture();

@@ -64,20 +64,20 @@ test('받은 나무는 모양마다 키가 12 m쯤이고 밑동이 땅속까지 
   assert.ok(before > 500 && planted() === before, `${before} → ${planted()}`);
 });
 
-test('직선 난간의 눈은 30 cm에서 3 m 사이로 끊기고 철판이 드러난다', () => {
+/** 곧은 난간 64 m에 얹힌 눈을, 붙어 있는 삼각형끼리 모은 덩이 */
+function snowOnRail() {
   const road = new Road(1234), parts = batches();
   road.extend(200);
   const p = road.at(80);
   road.at = s => ({ ...p, s, x: 0, y: 0, z: -s, psi: 0, bank: 0, k: 0, tunnel: 0, ease: 0, rail: 1, railFrom: -100 });
   rails(parts, road, 0, 64);
   const g = parts.snow.geometry(), pos = g.attributes.position, index = g.index!;
-  // 붙어 있는 삼각형을 한 덩이로 모아 기둥 위의 눈과 둔덕을 구분해요.
   const links = Array.from({ length: pos.count }, () => new Set<number>());
   for (let i = 0; i < index.count; i += 3) {
     const ids = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
     for (const a of ids) for (const b of ids) links[a].add(b);
   }
-  const runs: [number, number][] = [], seen = new Set<number>();
+  const lumps: number[][] = [], seen = new Set<number>();
   for (let i = 0; i < pos.count; i++) {
     if (seen.has(i) || !links[i].size) continue;
     const group = new Set([i]);
@@ -85,9 +85,16 @@ test('직선 난간의 눈은 30 cm에서 3 m 사이로 끊기고 철판이 드�
       seen.add(j);
       for (const k of links[j]) group.add(k);
     }
-    const ids = [...group];
+    lumps.push([...group]);
+  }
+  return { pos, lumps };
+}
+
+test('직선 난간의 눈은 30 cm에서 3 m 사이로 끊기고 철판이 드러난다', () => {
+  const { pos, lumps } = snowOnRail(), runs: [number, number][] = [];
+  for (const ids of lumps) {
     const x = ids.reduce((sum, j) => sum + pos.getX(j), 0) / ids.length;
-    if (x > 4.92 || pos.getY(i) < .67 || pos.getY(i) > 1.04) continue;
+    if (x > 4.92 || pos.getY(ids[0]) < .67 || pos.getY(ids[0]) > 1.04) continue;
     const along = ids.map(j => -pos.getZ(j));
     runs.push([Math.min(...along), Math.max(...along)]);
   }
@@ -97,4 +104,17 @@ test('직선 난간의 눈은 30 cm에서 3 m 사이로 끊기고 철판이 드�
     assert.ok(a > end && b - a >= .299 && b - a <= 3.001, String(b - a));
     end = b;
   }
+});
+
+test('난간 기둥의 눈은 도장처럼 되풀이되지 않고, 밑동에 둔덕이 줄지어 서지 않는다', () => {
+  const { pos, lumps } = snowOnRail();
+  const posts = lumps.map((ids) => {
+    const x = ids.map((j) => pos.getX(j)), y = ids.map((j) => pos.getY(j)), z = ids.map((j) => pos.getZ(j));
+    return { x: x.reduce((a, b) => a + b) / x.length, top: Math.max(...y), high: Math.max(...y) - Math.min(...y), long: Math.max(...z) - Math.min(...z) };
+  }).filter(({ x }) => x > 4.92);
+  const heads = posts.filter(({ top, x }) => top > .7 && x > 4.95), feet = posts.filter(({ top }) => top <= .7);
+  assert.ok(heads.length >= 6 && heads.length <= 15, `열여섯 기둥 가운데 ${heads.length}개에 눈`);
+  const highs = heads.map(({ high }) => high);
+  assert.ok(Math.max(...highs) > Math.min(...highs) * 2.5, highs.map((h) => h.toFixed(3)).join(' '));
+  assert.ok(feet.length >= 12 && feet.every(({ long }) => long < .8), feet.map(({ long }) => long.toFixed(2)).join(' '));
 });

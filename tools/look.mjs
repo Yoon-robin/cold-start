@@ -57,7 +57,7 @@ const OUTSIDE = `[...document.querySelectorAll('body *')].filter((e) => { const 
 // 결과 창의 단추 줄은 넘겨 보는 동안 아래에 붙어서 글을 완전히 가려요. 가려져 안 보이는 데까지는 겹친 것으로 치지 않아요.
 const OVERLAP = `(() => { const bar = document.querySelector('#result .row'), isStuck = getComputedStyle(bar).position === 'sticky', lid = bar.getBoundingClientRect().top + parseFloat(getComputedStyle(bar).paddingTop);
   const boxOf = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom: isStuck && e.closest('#result') && !bar.contains(e) ? Math.min(bottom, lid) : bottom }; };
-  const seen = [...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button, .note, #toast, #delta, #lead, #hint, #kmh, #gear, #rev, #resultMore :is(dt, dd), #result :is(h2, p, svg), #menu h1')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ opacityProperty: true }) && !(e.matches('svg') && e.closest('button, .note')); });
+  const seen = [...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button, .note, #slide, .radar, #toast, #delta, #rank, #lead, #hint, #kmh, #gear, #rev, #resultMore :is(dt, dd), #result :is(h2, p, svg), #menu h1')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ opacityProperty: true }) && !(e.matches('svg') && e.closest('button, .note')); });
   return seen.flatMap((a, i) => seen.slice(i + 1).filter((b) => { const p = boxOf(a), q = boxOf(b); return !a.contains(b) && !b.contains(a) && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 8 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 8; }).map((b) => [a, b].map((e) => e.id || e.className || e.textContent.trim().slice(0, 8)).join('+'))).join(', '); })()`;
 /** 결과 창을 넘겨야 보이는 으뜸 단추와, 줄 밖으로 넘친 글 */
 const CUT = `[...document.querySelectorAll('#result:not([hidden]) #resultMore div')].filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent + ' 줄이 넘침').concat([...document.querySelectorAll('#result:not([hidden]) .go')].filter((e) => e.checkVisibility() && !document.querySelector('dialog[open]') && e.getBoundingClientRect().bottom > innerHeight - 4).map((e) => e.id + ' 단추가 아래로 잘림')).join()`;
@@ -130,11 +130,19 @@ const jobs = {
       await call('Page.setFontSizes', { fontSizes: { standard: Math.round(16 * scale), fixed: Math.round(13 * scale) } });
       const pictures = [], blocked = [], crowded = [], key = keyOn(call), take = async (label, wait = 0) => {
         await sleep(wait);
-        const hidden = INSETS[size] && await run(BLOCKED(INSETS[size]));
-        if (hidden) blocked.push(`${label}: ${hidden}`);
-        const overlap = [await run(OVERLAP), await run(CUT)].filter(Boolean).join(', ');
-        if (overlap) crowded.push(`${label}: ${overlap}`);
+        const check = async (label) => {
+          const hidden = INSETS[size] && await run(BLOCKED(INSETS[size]));
+          if (hidden) blocked.push(`${label}: ${hidden}`);
+          const overlap = [await run(OVERLAP), await run(CUT)].filter(Boolean).join(', ');
+          if (overlap) crowded.push(`${label}: ${overlap}`);
+        };
+        await check(label);
         pictures.push({ data: await capture(), name: label });
+        // 여기서는 키보드로 눌러 걸어요. 손가락으로 달릴 때는 단추가 떠서 계기판과 지도, 안내의 자리가 달라요.
+        if (size !== 'pc' && await run(`document.documentElement.classList.contains('driving')`)) {
+          const touch = (on) => run(`document.documentElement.classList.toggle('touch', ${on})`);
+          await touch(true); await check(`${label}, 손가락`); await touch(false);
+        }
       };
       const press = (selector) => run(`document.querySelector('${selector}').click()`);
       // 밖에서 물으면 바쁠 때 1초씩 밀려서 잠깐 떴다 사라지는 것을 놓쳐요. first를 하고 그 자리에서 매 장 지켜봐요.
@@ -146,7 +154,14 @@ const jobs = {
       const shown = `!document.getElementById('result').hidden`;
       // 네 쪽이 다 망가진 글이 가장 길어요.
       const crash = `rally.drive.damage = { dents: [[0, -2, 0, 1, .42], [0, 2, 0, -1, .1], [-.9, 0, 1, 0, .1], [.9, 0, -1, 0, .1]].map(([x, z, nx, nz, deep]) => ({ x, z, nx, nz, deep })), rubs: [0, 0] }; rally.drive.outcome = { kind: 'crash', cause: 'rail' }; 1`;
-      await take('메뉴', 900); await press('#openSettings');
+      await take('메뉴', 900);
+      if (size === 'pc') {
+        for (let i = 0; i < 2; i++) { await key('keyDown', 'ArrowRight', 'ArrowRight'); await key('keyUp', 'ArrowRight', 'ArrowRight'); }
+        const chosen = await run(`document.activeElement.dataset.mode`);
+        if (chosen !== 'free') crowded.push(`메뉴: 오른쪽 방향키 두 번에 ${chosen}`);
+        await run(`document.activeElement.blur()`);
+      }
+      await press('#openSettings');
       // 창이 미끄러져 들어오는 도중에 재면 섬에 걸친 것으로 나와요.
       const settled = (box) => until(`!document.querySelector('${box}').getAnimations({ subtree: true }).some((a) => a.playState === 'running')`);
       await settled('dialog[open]'); await take('설정', 400); await press('#tabDrive'); await press('[name=damage][value=full]'); await take('설정: 운전', 200); await press('#closeSettings');

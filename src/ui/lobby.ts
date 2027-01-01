@@ -78,6 +78,9 @@ export class Lobby {
   /** 출발한 지 몇 초. 출발 전에는 0보다 작아요. */
   get clock(): number { return this.race ? (performance.now() - this.race.goAt) / 1000 : 0; }
 
+  /** 지금 함께 달리는 친구들. 대기실에서는 비어 있어요. */
+  get friends(): readonly Friend[] { return this.race?.friends ?? []; }
+
   /** 방을 만들거나, room이 있으면 그 방에 들어갈 준비를 해요. */
   open(room: string | null, code: number): void {
     this.invited = room;
@@ -124,7 +127,7 @@ export class Lobby {
   /** 지금 몇 등인지와 바로 앞의 친구 */
   stand(drive: Drive): Standing {
     const { clock } = this, times = new Map(this.party?.view?.members.map((m) => [m.id, m.time]));
-    const spots = (this.race?.friends ?? []).flatMap((friend) => {
+    const spots = this.friends.flatMap((friend) => {
       const at = friend.follower.guess(clock);
       return at ? [{ name: friend.name, ahead: times.get(friend.id) != null ? Infinity : at.s - drive.spot.s }] : [];
     });

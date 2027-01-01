@@ -1,9 +1,10 @@
 import { INTACT, wearOf, type Damage, type Zone } from '../sim/damage.ts';
-import { SPRINT, type Drive, type Catch } from '../sim/drive.ts';
+import { SPLIT, SPRINT, type Drive, type Catch } from '../sim/drive.ts';
 import { gapOver, toHundredths, type Goal, type Target } from '../sim/goal.ts';
 import { callCorner, findFast, findNext, nameCorner, paceOf, STORM_NEAR } from '../sim/notes.ts';
 import { clamp } from '../sim/random.ts';
 import { GATE, type Note } from '../sim/road.ts';
+import { createMap, tint, type Field } from './minimap.ts';
 import { Coach } from './coach.ts';
 import { isNewcomer, type Best } from './store.ts';
 
@@ -70,7 +71,7 @@ export function toPlace(from: Box, to: Box): string {
 /** 길을 보는 눈의 가장자리에서도 표지가 바뀐 것을 알아채게 해요. 움직임을 줄인 사람에게는 바로 바꿔요. */
 function move(element: HTMLElement, from: Keyframe, duration: number, delay = 0): void {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  element.animate([from, {}], { duration, delay, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'backwards' });
+  element.animate([from, {}], { duration, delay, easing: 'cubic-bezier(.2, .8, .3, 1)', fill: 'backwards' });
 }
 
 const boxOf = (element: Element): DOMRect => {
@@ -152,10 +153,14 @@ export interface Race { wait: number; place: number; count: number; next?: { nam
 /** 출발 신호는 다섯부터 세고, 떨어지면 이만큼(초) "출발"을 보여 줘요. */
 const COUNT = 5, GO = 0.9;
 /** 글은 1초에 서른 번쯤만 고쳐요(초). 글이 바뀌는 장마다 브라우저가 화면의 자리를 다시 셈해요. */
-const REST = 0.03;
+const REST = 1 / 30;
+
+/** 회전계에서 빨간 데가 시작되는 곳. 변속은 저절로 돼요. */
+const RED = .8125;
 
 export class Hud {
   private readonly root = get('hud');
+  private readonly draw = createMap(get<HTMLCanvasElement>('radar'));
   private readonly time = get('time');
   private readonly far = get('far');
   private readonly lead = get('lead');
@@ -167,9 +172,11 @@ export class Hud {
   private readonly gear = get('gear');
   private readonly slide = get('slide');
   private readonly slideText = this.slide.querySelector('b')!;
+  private readonly slideAngle = this.slide.querySelector('span')!;
   private readonly slideLine = this.slide.querySelector('i')!;
   private readonly slideNote = this.slide.querySelector('small')!;
   private readonly rev = get('rev');
+  private readonly needle = get('needle');
   /** 성능까지 망가지는 설정에서, 망가진 쪽만 색이 드는 작은 차 그림 */
   private readonly state = document.getElementById('state') as unknown as SVGElement;
   private damage = INTACT;
@@ -191,9 +198,20 @@ export class Hud {
   /** 마지막으로 본 잡은 드리프트와, 이번 드리프트가 넘어야 할 길이(m) */
   private caught: Catch | null = null;
   private toBeat = 0;
-  private hasBeaten = false;
   private wasLong = false;
   private readonly coach = new Coach();
+
+  constructor() {
+    this.rev.style.setProperty('--red', RED * 250 + 'deg');
+    const scale = this.rev.firstElementChild!;
+    for (let i = 0; i <= 35; i++) {
+      const tick = document.createElement('span');
+      tick.style.setProperty('--angle', (i * 250 / 35 - 135) + 'deg');
+      if (i % 5 === 0) tick.append(Object.assign(document.createElement('b'), { textContent: String(i / 5) }));
+      scale.append(tick);
+    }
+    this.bar.parentElement!.style.setProperty('--step', SPLIT / SPRINT * 100 + '%');
+  }
 
   set isVisible(value: boolean) { this.root.hidden = !value; }
 
@@ -222,22 +240,18 @@ export class Hud {
     const last = lost && lost.time > (caught?.time ?? -1) ? lost : caught;
     const isLong = drive.slide >= SHORT, isRecent = !isLong && last !== null && last.length >= SHORT && drive.time < last.time + CATCH_TIME;
     const isLost = isRecent && last === lost, length = isRecent ? last.length : drive.slide;
-    if (caught !== this.caught) {
-      this.caught = caught;
-      if (caught && caught.length >= SHORT) move(this.slide, { transform: 'scale(1.2)' }, 280);
-    }
+    this.caught = caught;
     this.slide.hidden = (!isLong && !isRecent) || Boolean(drive.outcome);
     // 넘을 길이는 드리프트가 끝나 사라질 때까지 그대로 둬요.
-    if (this.slide.hidden || (isLong && !this.wasLong)) { this.toBeat = Math.max(best.slide, drive.longestSlide); this.hasBeaten = false; }
+    if (this.slide.hidden || (isLong && !this.wasLong)) this.toBeat = Math.max(best.slide, drive.longestSlide);
     this.wasLong = isLong;
     if (this.slide.hidden) return;
     const hasTarget = this.toBeat >= SHORT, isBeaten = hasTarget && length > this.toBeat && !isLost;
-    if (isBeaten && !this.hasBeaten) move(this.slide, { transform: 'scale(1.2)' }, 280);
-    this.hasBeaten = isBeaten;
     this.slide.classList.toggle('caught', isRecent && !isLost);
     this.slide.classList.toggle('lost', isLost);
     this.slide.classList.toggle('beaten', isBeaten);
-    write(this.slideText, `드리프트 ${!isRecent && drive.isSliding ? `${Math.round(drive.slideAngle * 57.3)}°  ` : ''}${Math.round(length)} m`);
+    write(this.slideText, String(Math.round(length)));
+    write(this.slideAngle, !isRecent && drive.isSliding ? `${Math.round(drive.slideAngle * 57.3)}°` : '');
     this.slideLine.hidden = !hasTarget;
     this.slideLine.style.setProperty('--full', Math.min(1, length / this.toBeat).toFixed(3));
     write(this.slideNote, isLost ? '실패' : isBeaten && isRecent ? (best.slide ? '새 기록' : '이번 주행 최고') : hasTarget ? `최고 ${Math.round(this.toBeat)} m` : '');
@@ -256,12 +270,15 @@ export class Hud {
   }
 
   /** target은 "정상까지"에서 함께 달리며 견주는 상대, goal은 다음에 넘을 목표예요. */
-  update(drive: Drive, best: Best, target: Target | undefined, goal: Goal | undefined, dt: number, race: Race | null = null): void {
+  update(drive: Drive, best: Best, target: Target | undefined, goal: Goal | undefined, dt: number, race: (Race & Field) | null, guide?: readonly number[]): void {
     this.waited += dt;
     if (this.waited < REST) return;
     const passed = this.waited;
     this.waited = 0;
     const { car, mode } = drive;
+    if (!this.root.hidden && !document.documentElement.classList.contains('bare')) {
+      this.draw(drive, passed, race, target?.trace, mode === 'sprint' && this.isNew && target?.name !== '친구' ? guide : undefined);
+    }
     const v = drive.speed;
     // "자유 주행"에서는 재촉하는 것 없이 온 거리만 보여요.
     const isFree = mode === 'free';
@@ -270,9 +287,10 @@ export class Hud {
     const isClosing = best.endless > 0 && left > 0 && left < CLOSING;
     write(this.far, drive.practice ? `${callCorner(drive.practice)} 연습` : isFree ? '' : drive.outcome?.kind === 'finish' ? '정상 도착' : mode === 'sprint' ? `정상까지 ${formatDistance(left)}` : isClosing ? `최고 기록까지 ${formatDistance(left)}` : formatDistance(drive.distance));
     this.bar.parentElement!.hidden = isFree;
+    this.bar.parentElement!.classList.toggle('stage', mode === 'sprint');
     this.bar.style.transform = `scaleX(${Math.min(1, drive.distance / whole)})`;
     this.lead.hidden = mode !== 'endless';
-    write(this.lead, `뒤쪽 눈보라 ${Math.max(0, Math.round(drive.lead / 10) * 10)} m`);
+    write(this.lead, `눈보라 ${Math.max(0, Math.round(drive.lead / 10) * 10)} m 뒤`);
     this.lead.classList.toggle('near', drive.lead < STORM_NEAR);
     this.showRace(race, drive);
     write(this.kmh, String(Math.round(v * 3.6)));
@@ -280,7 +298,8 @@ export class Hud {
     this.showSlide(drive, best);
     write(this.gear, car.gear < 0 ? 'R' : String(car.gear + 1));
     this.showState(drive);
-    this.rev.style.setProperty('--rev', Math.min(1, drive.rpm / 7000).toFixed(3));
+    // 값을 이름(--rev)으로 넘기면 바늘이 움직일 때마다 눈금 서른여섯의 모양까지 다시 셈해서, 느린 휴대폰이 눈에 띄게 느려져요.
+    this.needle.style.transform = `rotate(${(Math.min(1, drive.rpm / 7000) * 250 - 135).toFixed(1)}deg)`;
 
     // 끝난 뒤의 굽이는 달릴 일이 없으니 알리지 않아요. 출발 간판을 지나기 전에는 간판을 가려요.
     const [next, after] = drive.outcome || drive.spot.s < GATE ? [] : findNext(drive.road, drive.spot.s, 2, drive.end);
@@ -293,18 +312,18 @@ export class Hud {
     if (after !== this.shownAfter) {
       this.shownAfter = after;
       this.paint(this.after, after);
-      if (after) move(this.after, { opacity: 0 }, 200, 180);
+      if (after) move(this.after, { opacity: 0 }, 250, 180);
     }
     // 앞에 알릴 것이 없을 때 지난 굽이의 빨간 불이 남지 않게 해요. 빙판 바로 뒤의 굽이는 작은 표지가 빨개져요.
     const fast = findFast([next, after], drive.spot.s, v), isFast = fast !== undefined;
     for (const [sign, note] of [[this.note, next], [this.after, after]] as const) {
       sign.classList.toggle('fast', isFast && fast === note);
-      if (isFast && fast === note && fast !== this.warned) { this.warned = fast; move(sign, { transform: 'scale(1.12)' }, 360); }
+      if (isFast && fast === note && fast !== this.warned) { this.warned = fast; move(sign, { transform: 'scale(.94)' }, 360); }
     }
     write(this.after.querySelector('.pace')!, isFast && fast === after ? `${paceOf(fast)} km/h` : '');
     if (next) {
       const gap = next.s - drive.spot.s;
-      write(this.note.querySelector('.gap')!, gap > 5 ? `${Math.round(gap / 5) * 5} m` : '지금');
+      write(this.note.querySelector('.gap')!, gap > 5 ? `${Math.round(gap / 5) * 5} m` : '');
       write(this.note.querySelector('.pace')!, next.kind === 'corner' ? `${paceOf(next)} km/h` : '');
     }
 
@@ -326,7 +345,7 @@ export class Hud {
       this.isDone = true;
       const from = boxOf(this.time);
       this.root.classList.add('arrived');
-      move(this.time, { transform: toPlace(from, boxOf(this.time)) }, 460);
+      move(this.time, { transform: toPlace(from, boxOf(this.time)) }, 450);
     }
 
     // 길 밖에서는 바위에 걸려 조금씩 기는 동안에도 빼는 법을 알려요.
@@ -339,12 +358,11 @@ export class Hud {
       : classList.contains('touch') ? ['가속을 누르면', '브레이크를 길게 누르면 후진', '브레이크를 눌러'] : ['W나 ↑를 누르면', `S를 길게 누르면 후진 · R은 ${afresh}`, 'S를 눌러'];
     const go = hasAutoGas ? '핸들을 꺾으면' : press;
     const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, side: car.vy, isCaught: isNewCatch, speed: drive.speed, isOff: drive.isOff, isOver: Boolean(drive.outcome), hasCorner: next?.kind === 'corner' && next.grade > 0 }, slow) : '';
-    const text = drive.wait ? (this.isNew ? `신호가 떨어지면 출발이에요\n${hasAutoGas ? '가속은 저절로 돼요' : `${press} 달려요`}` : '') : race?.wait ? '' : race && drive.outcome?.kind === 'crash' ? '곧 길 위로 돌아가요' : !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n연습할 코너: ${callCorner(drive.practice).replace(' 코너', '')}, 권장 속도 ${paceOf(drive.practice)} km/h` : isFree ? `\n부딪혀도 끝나지 않아요${this.isNew || drive.assist !== 'normal' ? '' : `\n코너 앞에서 반대로 꺾었다가\n${hasAutoGas ? '브레이크를 밟으며' : '가속을 떼며'} 되꺾으면 크게 미끄러져요`}` : ''}${mode === 'endless' ? '\n눈보라에 따라잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n최고 기록 ${formatDistance(best.endless)}` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
+    const text = drive.wait ? (this.isNew ? `카운트다운이 끝나면 출발해요\n${hasAutoGas ? '가속은 저절로 돼요' : `${press} 달려요`}` : '') : race?.wait ? '' : race && drive.outcome?.kind === 'crash' ? '곧 길 위로 돌아가요' : !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n연습할 코너: ${callCorner(drive.practice).replace(' 코너', '')}, 권장 속도 ${paceOf(drive.practice)} km/h` : isFree ? `\n부딪혀도 끝나지 않아요${this.isNew || drive.assist !== 'normal' ? '' : `\n코너 앞에서 반대로 꺾었다가\n${hasAutoGas ? '브레이크를 밟으며' : '가속을 떼며'} 되꺾으면 크게 미끄러져요`}` : ''}${mode === 'endless' ? '\n눈보라에 따라잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n최고 기록 ${formatDistance(best.endless)}` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
       : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : drive.spot.s < 5 && drive.distance < 5 ? `${go} 출발해요` : isResting ? `${go} 이어서 달려요` : race ? back.split(' · ')[0] : back;
     write(this.hint, text);
     this.hint.hidden = !text;
-    // 세로 화면에서는 두 글이 같은 자리에 와요.
-    if (text) this.slide.hidden = true;
+    this.hint.classList.toggle('long', text.includes('\n'));
   }
 
   private showRace(race: Race | null, { outcome, started, time, wait, rescues, distance, mode }: Drive): void {
@@ -359,10 +377,10 @@ export class Hud {
     const { place, count, next } = race;
     const number = this.rank.querySelector('b')!, before = Number(number.textContent);
     if (wasVisible && !this.rank.hidden && place !== before) {
-      const up = place < before, color = up ? 'var(--lamp)' : '#ff9585', arrow = this.rank.querySelector('i')!;
+      const up = place < before, arrow = this.rank.querySelector('i')!;
       write(arrow, up ? '▲' : '▼');
-      move(arrow, { opacity: 1, color }, 1100);
-      move(number, { color, transform: `translateY(${up ? 6 : -6}px) scale(1.4)` }, 850);
+      move(arrow, { opacity: 1 }, 450);
+      move(number, { transform: `translateY(${up ? .25 : -.25}rem)` }, 350);
     }
     write(number, String(place));
     write(this.rank.querySelector('small')!, `/${count}위`);
@@ -387,5 +405,6 @@ export class Hud {
     const word = element.querySelector('.word')!;
     word.textContent = note.kind === 'corner' ? nameCorner(note) : note.kind === 'ice' ? '빙판' : '터널';
     element.dataset.kind = note.kind;
+    element.style.setProperty('--tint', `var(--${note.kind === 'corner' ? tint(note.grade) : note.kind === 'ice' ? 'ice' : 'snow'})`);
   }
 }

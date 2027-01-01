@@ -196,6 +196,13 @@ test('게임 화면이 부르는 그림을 서버가 모두 내준다', () => {
   assert.deepEqual(called.filter((path) => !files.has(path)), []);
 });
 
+test('메뉴 타일마다 사진이 있고, 서버가 내주며, 넷을 합쳐 100KB를 넘지 않는다', () => {
+  const tiles = [...readFileSync('index.html', 'utf8').matchAll(/<button class="way[^>]*>\s*(?:<img [^>]*data-src="\.\/([\w-]+\.webp)">)?/g)].map(([, name]) => name), files = loadBeside('public/index.html');
+  assert.equal(new Set(tiles).size, 4, tiles.join());
+  for (const name of tiles) assert.ok(files.has(`/${name}`), `${name} 사진이 없어요`);
+  assert.ok(tiles.reduce((sum, name) => sum + readFileSync(`public/${name}`).length, 0) < 100_000);
+});
+
 test('게임이 따로 받는 소리와 나무, 관중, 바위를 서버가 내주고, 적어 둔 표가 그 파일의 것이다', async (t) => {
   const files = loadBeside('public/index.html'), at = `http://127.0.0.1:${await listen(t, files)}`;
   for (const [table, kinds] of [['src/audio/takes.json', { 'sounds.mp3': 'audio/mpeg' }], ['src/view/trees.json', { 'trees.webp': 'image/webp', 'trees.bin': 'application/octet-stream' }], ['src/view/people.json', { 'people.webp': 'image/webp', 'people.bin': 'application/octet-stream' }], ['src/view/rocks.json', { 'rocks.webp': 'image/webp', 'rocks.bin': 'application/octet-stream' }]] as const) {

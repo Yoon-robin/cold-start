@@ -33,16 +33,28 @@ function reflector(parts: Parts, f: Frame, side: Side, radius: number, soft = fa
   parts.sign.disc(f(0, 0, 0.026), f(0, 0, 1), radius, side < 0 ? 0xff981d : 0xe4efff, 12, 1, 0.625, 0.75, 0.109);
 }
 
+/** 둘레와 꼭대기가 저마다 다른 눈 한 줌. 고른 반구는 줄지어 서면 도장을 찍은 것처럼 보여요. */
+function lump(parts: Parts, f: Frame, x: number, y: number, z: number, w: number, h: number, d: number, seed: number) {
+  const { snow } = parts, first = snow.size, n = 8, turn = hash(seed, 1, 31) * 6.3;
+  for (let j = 0; j < n; j++) {
+    const t = turn + j * Math.PI * 2 / n, r = .72 + .46 * hash(seed, j, 32), dx = Math.cos(t) * w * r, dz = Math.sin(t) * d * r;
+    snow.vertex(f(x + dx, y - h * .3, z + dz), frost, 0, 0, .55);
+    snow.vertex(f(x + dx * .78, y + h * (.34 + .42 * hash(seed, j, 33)), z + dz * .78), frost, 0, 1, .9);
+    const a = first + j * 2, b = first + (j + 1) % n * 2;
+    snow.join(a, a + 1, b + 1, b);
+    snow.triangle(a + 1, first + 2 * n, b + 1);
+  }
+  snow.vertex(f(x + w * .3 * (hash(seed, 2, 34) - .5), y + h, z + d * .5 * (hash(seed, 3, 34) - .5)), frost);
+}
+
 function post(parts: Parts, p: Sample, side: Side) {
-  const h = height(p, side), lat = latAt(p, side, p.railFrom), f = frame(p, lat, h);
-  const m = parts.metal;
-  // 판을 물린 자리는 고정하고 밑동 쪽으로 기울여요.
-  const tilt = (hash(p.s, 5, 7) - .5) * .19, rake = (hash(p.s, 3, 8) - .5) * .21;
-  const top = .11 + hash(p.s, 5, 11) * .071;
+  const h = height(p, side), lat = latAt(p, side, p.railFrom), f = frame(p, lat, h), m = parts.metal;
+  // 판을 물린 자리는 고정하고 밑동 쪽으로 기울여요. 여덟에 하나는 제설차가 밀어 눈에 띄게 누웠어요.
+  const shove = hash(p.s, 7, 13) < .13 ? 1.8 : 1, tilt = (hash(p.s, 5, 7) - .5) * .19 * shove, rake = (hash(p.s, 3, 8) - .5) * .21 * shove;
+  const top = .045 + hash(p.s, 5, 11) ** 2 * .16, thick = .064 + hash(p.s, 2, 9) * .015, zincy = hash(p.s, 6, 5) < .22 ? 0x75675a : 0x909699;
   const axis = (y: number) => f(side * .265 + y * tilt, y, y * rake);
-  m.rod(axis(-1.25), axis(top), .064 + hash(p.s, 2, 9) * .015, hash(p.s, 6, 5) < .22 ? 0x75675a : 0x909699, 8);
-  m.box(f, iron, side * 0.15, 0, 0, 0.154, 0.217, 0.116);
-  m.box(f, steel, side * 0.127, 0.098, 0, 0.126, 0.016, 0.15);
+  m.rod(axis(-1.25), axis(top), thick, zincy, 12);
+  m.box(f, 0x7b8285, side * .15, 0, 0, .154, .186, .07);
   for (const dz of [-0.086, 0.04]) for (const y of [-0.082, 0.082]) {
     m.disc(f(-side * 0.008, y, dz), f(-side, y, dz), 0.021, 0x594231, 6);
     const i = m.size;
@@ -53,27 +65,18 @@ function post(parts: Parts, p: Sample, side: Side) {
       m.triangle(i, i + 1 + j, i + 1 + (j + 1) % 6);
     }
   }
-  mound(parts.snow, f, side * .265 + top * tilt, top, top * rake, .098, .023 + hash(p.s, 8, 1) * .078, .11, frost, 6);
-  const pile = .025 + hash(p.s, 1, 4) ** 2 * .27;
-  const length = 0.57 + hash(p.s, 2, 1) * 0.52;
-  const snow = parts.snow, first = snow.size;
-  for (let j = 0; j < 10; j++) {
-    const t = j * Math.PI / 5, dx = Math.cos(t) * (0.33 + hash(p.s, j, 6) * 0.14), dz = Math.sin(t) * length;
-    for (const r of [1, 0.48, 0.069]) {
-      const x = 0.273 + r * dx;
-      const floor = crossSection(lat + side * x, p) - h;
-      const y = floor + pile * (1 - r * r) - 0.083 * r ** 3 + hash(j, p.s, 22) * 0.019;
-      snow.vertex(f(side * x, y, r * dz), frost, 0, 0, r < 0.2 ? 0.48 : r > 0.7 ? 0.54 : 0.83);
-    }
-    const a = first + j * 3, b = first + (j + 1) % 10 * 3;
-    snow.join(a, b, b + 1, a + 1);
-    snow.join(a + 1, b + 1, b + 2, a + 2);
-  }
-  if (p.s % 8 === 0) {
-    m.box(f, steel, side * 0.127, 0.219, 0, 0.042, 0.216, 0.035);
-    const lens = frame(p, lat + side * 0.126, h + 0.318, p.psi + side * 0.18);
+  // 셋에 하나는 바람이 눈을 쓸어 갔고, 셋에 하나는 기둥과 받침을 한 덩이로 덮었어요.
+  const load = hash(p.s, 8, 1);
+  if (load > .67) lump(parts, f, side * .235, Math.max(top, .093) - .01, top * rake, .15, .05 + (load - .67) * .2, .1, p.s);
+  else if (load > .3) lump(parts, f, side * .265 + top * tilt, top, top * rake, .085, .012 + (load - .3) * .16, .085, p.s);
+  // 눈을 뚫고 나온 자리에는 기둥을 타고 오른 눈이 한쪽에만 붙어 있어요.
+  const around = hash(p.s, 9, 2) * 6.3, x = .265 + Math.cos(around) * .07;
+  lump(parts, f, side * x, crossSection(lat + side * x, p) - h - .01, Math.sin(around) * .09, .13 + .1 * hash(p.s, 1, 4), .03 + .09 * hash(p.s, 2, 1) ** 2, .15 + .16 * hash(p.s, 3, 1), p.s + 2);
+  if (p.s % 8 === 0 && hash(p.s, 4, 21) > .12) {
+    m.box(f, steel, side * 0.127, 0.19, 0, 0.042, 0.216, 0.035);
+    const lens = frame(p, lat + side * 0.126, h + 0.3 + .03 * hash(p.s, 4, 22), p.psi + side * 0.18 + .3 * (hash(p.s, 4, 23) - .5));
     reflector(parts, lens, side, 0.059);
-    mound(parts.snow, lens, 0, 0.067, -0.008, 0.066, 0.023, 0.044);
+    lump(parts, lens, 0, 0.067, -0.008, 0.066, 0.023, 0.044, p.s + 1);
   }
 }
 
@@ -102,8 +105,8 @@ function cables(parts: Parts, road: Road, s: number, side: Side) {
   const at = (q: Sample, out: number) => frame(q, latAt(q, side, railFrom) + side * out, -side * RAIL_LAT * q.bank);
   const f = at(p, 0.085), lean = 0.014 * kink(s, 9);
   m.rod(f(0, -0.6), f(lean, 1), 0.057, 0xa4aaad, 8);
-  mound(parts.snow, f, lean, 0.995, 0, 0.074, 0.075, 0.078, frost, 6);
-  mound(parts.snow, f, 0, crossSection(latAt(p, side, railFrom), p) - sink - 0.02, 0, 0.3, 0.14 + hash(s, 1, 4) * 0.12, 0.5 + hash(s, 2, 1) * 0.3, frost, 8);
+  lump(parts, f, lean, 0.995, 0, 0.074, 0.02 + 0.07 * hash(s, 8, 1), 0.078, s);
+  lump(parts, f, 0, crossSection(latAt(p, side, railFrom), p) - sink - 0.02, 0, 0.22, 0.04 + hash(s, 1, 4) * 0.1, 0.24 + hash(s, 2, 1) * 0.3, s + 2);
   reflector(parts, frame(p, latAt(p, side, railFrom) - side * 0.01, sink + 0.82, p.psi + side * 0.18), side, 0.045);
   const steps = Math.abs(p.k) < 0.012 ? 1 : 2;
   for (const [i, y] of CABLES.entries()) {
