@@ -36,11 +36,13 @@ const REFLECTION = /* glsl */ `
   float margin = min(border.x, border.y);
   outgoingLight += air * diffuseColor.rgb * (.06 + .045 * dot(normal, viewMatrix[1].xyz));
   if (vGloss < 0.) {
-    float grainy = texture2D(grain, vBody.xz * .8).r;
-    float clump = texture2D(grain, vBody.xz * .047).r;
+    // 선 면에도 붙어요. 높이를 빼고 읽으면 위아래로 늘어난 줄이 돼요.
+    vec2 at = vec2(vBody.x + vBody.z, vBody.y * 1.3 + vBody.x * .4);
+    float grainy = texture2D(grain, at * .8).r;
+    float clump = mix(texture2D(grain, at * .047).r, texture2D(grain, at * .13).r, .5);
     float melt = smoothstep(.063, .15, margin + .24 * (clump - .53) + .16 * (grainy - .5));
     if (melt < .06) discard;
-    outgoingLight *= (.49 + .51 * melt) * (.65 + .47 * grainy + .23 * clump);
+    outgoingLight *= (.49 + .51 * melt) * (.65 + .47 * grainy + .23 * clump) * mix(.3, 1., smoothstep(.16, .6, vBody.y));
   }
   if (vGloss > 0.) {
     vec3 ray = reflect(-geometryViewDir, normal);
@@ -106,7 +108,7 @@ const REFLECTION = /* glsl */ `
       outgoingLight += (air * vec3(.024, .031, .04) + .27 * night) * frost * (.34 + ice);
       coat = 1.12 * (1. - .77 * frost) * smoothstep(0., .024, margin);
       diffuseColor.a *= (1. - frost) * smoothstep(.002, .022, margin);
-      if (vBody.z > 1.17 && abs(vBody.x) < .63) {
+      if (vBody.z > 1.45 && abs(vBody.x) < .63) {
         float line = abs(fract(vPanel.y * 12.) - .5);
         float heat = (1. - smoothstep(.01, .094, line)) * smoothstep(.021, .07, margin);
         night += vec3(.007, .009, .013) * high;
@@ -128,17 +130,21 @@ const REFLECTION = /* glsl */ `
       float trail = uv.x - (uv.x < 1.36 ? -.87 : 1.71);
       float wake = smoothstep(-.13, .035, trail) * (1. - smoothstep(.06, 1.22, trail));
       vec2 swept = vec2(uv.x, uv.y - .19 * trail + apart * .12);
-      float dust = texture2D(grain, swept * vec2(.022, .18)).r;
+      float dust = mix(texture2D(grain, swept * vec2(.031, .067)).r, texture2D(grain, swept * vec2(.11, .19)).r, .4);
       float speck = texture2D(grain, swept * vec2(.62, 1.2)).r;
       float drip = texture2D(grain, vec2(uv.x * .37 + uv.y * .009, uv.y * .027 + apart)).r;
       // 뒤로 갈수록 말려 든 눈안개가 높이까지 말라붙어요. 꽁무니는 뒷유리 아래까지 뿌예요.
       float tail_ = smoothstep(.62, 2.01, uv.x);
       float salt = smoothstep(.0, .3, .27 + wake * .25 + tail_ * .22 - uv.y + dust * .2 + speck * .133 + drip * .038);
-      float film = (.44 + .5 * tail_ + .5 * wake) * (1. - smoothstep(.42 + .2 * tail_, .92 + .3 * tail_, uv.y)) * (.18 + .82 * smoothstep(.28, .76, dust + .4 * (speck - .5)) + .3 * drip);
+      float film = (.38 + .34 * tail_ + .5 * wake) * (1. - smoothstep(.42 + .2 * tail_, .92 + .3 * tail_, uv.y)) * (.3 + .7 * smoothstep(.2, .85, dust + .3 * (speck - .5)) + .2 * drip);
       float crust = min(1., max(salt * (.34 + .36 * speck + .4 * dust), film * (.7 + .3 * speck)));
-      // 차 밑에서 올라오는 어둠. 옆면이 위에서 아래까지 같은 밝기면 종이로 접은 것 같아요.
-      outgoingLight *= (1. - .62 * crust) * mix(.4, 1., smoothstep(.2, .82, vBody.y));
-      outgoingLight += (air * vec3(.036, .038, .041) + lamps * .16) * crust;
+      // 차 밑에서 올라오는 어둠. 맨 아래는 눈에 가려 하늘도 등불도 못 받아요. 때까지 어두워져야 차가 눈에서 떨어져 보이지 않아요.
+      float up = smoothstep(.45, .85, dot(normal, viewMatrix[1].xyz));
+      float low = mix(mix(.2, 1., smoothstep(.13, .36, vBody.y)) * mix(.62, 1., smoothstep(.3, .82, vBody.y)), .8, up);
+      // 밑 날개처럼 위를 보는 턱에는 눈이 얹혀요.
+      if (vBody.y < .3) crust = max(crust, up * smoothstep(.3, .6, dust + .3 * speck));
+      outgoingLight *= (1. - .62 * crust) * low;
+      outgoingLight += (air * vec3(.036, .038, .041) + lamps * .16) * crust * low;
       coat *= 1. - .9 * max(salt, film);
     }
     outgoingLight += coat * (1. - .85 * vSpokes) * fresnel * (night + glint);
@@ -173,7 +179,7 @@ const SMEAR = /* glsl */ `
   float hub = length(position.yz), smear = position.x > .053 && position.x < .12 && hub > .023 && hub < .195 ? spin : 0.;
   vSpokes = smear;
   #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
-    vColor.rgb = mix(vColor.rgb, vec3(.24, .248, .25), vSpokes);
+    vColor.rgb = mix(vColor.rgb, vec3(.125, .134, .148), vSpokes);
   #endif`;
 
 /** 카메라가 차를 따라 돌 때 차까지 흐려지지 않게, 차 안처럼 투명도를 0으로 남겨요(post.ts). */

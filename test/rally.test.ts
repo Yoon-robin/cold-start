@@ -40,6 +40,21 @@ test('랠리카는 길이 4.10 m로 충돌 범위 안에 있고, 등은 차체�
   for (let i = 0; i < at.count; i += 11) assert.ok(reach(THREE.FrontSide, new THREE.Vector3(at.getX(i), at.getY(i), 9), new THREE.Vector3(0, 0, -1)) > 9 - at.getZ(i));
 });
 
+test('해치백이라 지붕이 뒷바퀴를 지나서 끝난다', () => {
+  const height = (z: number) => 5 - reach(THREE.FrontSide, new THREE.Vector3(0, 5, z), new THREE.Vector3(0, -1, 0));
+  assert.ok(height(CAR.rear + .1) > 1.28, String(height(CAR.rear + .1)));
+});
+
+test('차 밑 그늘은 범퍼와 문턱까지 짙고, 차에서 반 미터 떨어지면 옅고, 판의 끝에서 사라진다', () => {
+  const at = buildShade().getAttribute('position'), color = buildShade().getAttribute('color');
+  for (let i = 0; i < at.count; i++) {
+    const x = Math.abs(at.getX(i)), z = Math.abs(at.getZ(i)), away = Math.hypot(Math.max(0, x - .89), Math.max(0, z - 1.95)), dark = color.getW(i);
+    if (x < .8 && z < 1.9) assert.ok(dark > .8, `${x}, ${z}: ${dark}`);
+    else if (away > .5) assert.ok(dark < .35, `${x}, ${z}: ${dark}`);
+    if (away > 1.45) assert.ok(dark < .01);
+  }
+});
+
 test('앞차의 바퀴는 넷 다 앞으로 구르고, 앞바퀴만 꺾인다', () => {
   for (let i = 0; i < 4; i++) {
     const at = (steer: number, roll: number, x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(poseWheel(new THREE.Matrix4(), i, steer, roll));

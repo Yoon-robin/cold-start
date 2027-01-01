@@ -26,12 +26,12 @@ await visit({ size: 'pc', quality: process.argv[2] ?? 'high' }, async ({ run, ca
         mkdirSync('shots/eye/raw', { recursive: true });
         await ready();
         let last;
-        for (const { code, s, v = 14, lat = 0, eye = 'cabin', mode = 'sprint', glance = 0, setup = '', probe = '', name, over = '' } of shots) {
+        for (const { code, s, v = 14, lat = 0, eye = 'cabin', mode = 'sprint', glance = 0, setup = '', probe = '', name, over = '', car = '' } of shots) {
           if (code !== last) await run(`location.hash === '#${code}' || (location.hash = '#${code}'); new Promise((r) => setTimeout(r, 60))`);
           const warm = code === last ? 25 : 130;
           last = s === null ? null : code;
           await run(s === null ? `${setup}; for (let i = 0; i < 40; i++) rally.frame(1 / 60); 1` : `rally.start('${mode}'); rally.world.view = '${eye}'; ${setup}; rally.place(${s}, ${v}, ${lat}); for (let i = 0; i < ${warm}; i++) { if (i === ${warm} - 25) rally.place(${s}, ${v}, ${lat}); rally.world.glance = { x: ${-glance}, y: 0 }; rally.frame(1 / 60); } 1`);
-          if (over) await run(`(() => { const w = rally.world, r = w.render; w.render = function () {}; const c = w.camera, road = w.drive.road, spot = (s, lat, up) => { const p = road.at(s); return [p.x + Math.cos(p.psi) * lat, p.y + up, p.z + Math.sin(p.psi) * lat]; }; const [from, to, fov = 50] = ${over}; c.position.set(...spot(...from)); c.lookAt(...spot(...to)); c.fov = fov; c.updateProjectionMatrix(); w.sky.mesh.position.copy(c.position); w.post.isCut = true; for (let i = 0; i < 8; i++) w.post.render(1 / 60, 1, [], null, null, w.fog.color); delete w.render; return 1; })()`);
+          if (over || car) await run(`(() => { const w = rally.world, r = w.render; w.render = function () {}; const c = w.camera, road = w.drive.road, spot = ${car ? '(x, y, z) => w.body.localToWorld(c.position.clone().set(x, y, z)).toArray()' : `(s, lat, up) => { const p = road.at(s); return [p.x + Math.cos(p.psi) * lat, p.y + up, p.z + Math.sin(p.psi) * lat]; }`}; const [from, to, fov = 50] = ${over || car}; c.position.set(...spot(...from)); c.lookAt(...spot(...to)); c.fov = fov; c.updateProjectionMatrix(); w.sky.mesh.position.copy(c.position); w.post.isCut = true; for (let i = 0; i < 8; i++) w.post.render(1 / 60, 1, [], null, null, w.fog.color); delete w.render; return 1; })()`);
           if (probe) console.log(name, JSON.stringify(await run(probe)));
           await nap(420);
           const file = `shots/eye/raw/${files.length}.jpg`;
