@@ -576,7 +576,8 @@ function head(s: number, u: number, v: number, offset = 0): Point {
   return [s * x, .581 + .002 * u - .086 * (1 - Math.abs(u - .414) * 1.82) + v * (.038 + .084 * u + .092 * (1 - Math.abs(u - .414) * 1.82)), -1.934 + .024 * u + .05 * u ** 3 + .03 * u * v - .03 * (1 - u) ** 2 + offset];
 }
 
-const pods = [[-.285, .083, -.02, .49], [-.095, .036, .009, 1], [.095, -.043, -.011, .81], [.285, -.072, .024, .58]];
+/** 보조등의 [x, 좌우로 겨눈 각, 위아래로 겨눈 각, 세기, 아래에서부터 눈이 낀 높이(m)]. 바깥 둘은 넓게 퍼지는 은은한 등이라 어두워요(own.ts). */
+const pods = [[-.285, .083, -.02, .42, .066], [-.095, .036, .009, 1, .018], [.095, -.043, -.011, .7, .046], [.285, -.072, .024, .62, .026]];
 
 function bucket(x: number, yaw: number, pitch: number, n: number) {
   const profile = [[.075,.105],[.093,.046],[.092,.005],[.085,0],[.078,.002],[.075,.019],[.051,.045],[.001,.061]];
@@ -593,17 +594,18 @@ export function buildHeadlamps() {
     sheet(12, 1, (u, v) => head(s, u, .868 + .13 * v, -.003), s > 0, 0xa0bdce),
     sheet(1, 2, (u, v) => head(s, .821 + .063 * u + .094 * v, .16 + .742 * v, -.004), s > 0, 0x829baf)
   ]);
-  const lens = (x: number, y: number, z: number, yaw: number, pitch: number, power: number, size: number) => {
+  const lens = (x: number, y: number, z: number, yaw: number, pitch: number, power: number, size: number, snow = 0) => {
     const g = tint(grid(size < 1 ? 12 : 16, 5, (u,v) => {
       const a = u*2*Math.PI, r = [.014,.016,.026,.045,.059,.07][Math.round(5*v)];
       // 광원 둘레를 파서 옆에서 보면 반사판 가장자리가 광원을 가려요.
       const shift = 1 - smoothstep(.2, .8, v);
       return [r*Math.cos(a)+.008*shift, r*Math.sin(a)+.004*shift, v ? .018*v*v : .013];
-    }), (a,b,d) => mix(0x0b1320, 0xd8f2ff, clamp(.48 - 19*d + .15*Math.sin(101*b+31*a) + .24*Math.cos(138*Math.hypot(a,b)), .014, 1)).multiplyScalar(power));
+    }), (a,b,d) => mix(0x0b1320, 0xd8f2ff, clamp(.48 - 19*d + .15*Math.sin(101*b+31*a) + .24*Math.cos(138*Math.hypot(a,b)), .014, 1))
+      .multiplyScalar(power * (1 - .86 * smoothstep(-.008, .008, snow - .07 - b + .02 * noise1(40 * a + 9 * x, 3)))));
     const bulb = tint(new THREE.CircleGeometry(.015, 10).rotateY(Math.PI).translate(.008,.004,.013), () => new THREE.Color(2.8,2.5,2.1).multiplyScalar(power));
     p.push(mergeGeometries([g,bulb]).scale(size,size,size).rotateX(pitch).rotateY(yaw).translate(x,y,z));
   };
-  for (const [x,yaw,pitch,power] of pods) lens(x,.78,-1.997,yaw,pitch,power,1);
+  for (const [x,yaw,pitch,power,snow] of pods) lens(x,.78,-1.997,yaw,pitch,power,1,snow);
   for (const s of [-1,1]) {
     lens(s*.63,.58,-1.941,-s*.11,0,1,.74);
     lens(s*.53,.567,-1.962,-s*.16,0,.46,.45);

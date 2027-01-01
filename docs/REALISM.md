@@ -2,23 +2,23 @@
 
 보이는 것은 우리의 지난 버전이 아니라 **진짜 밤길 사진**과 견줘요. 여기에는 지금 꼽히는 흠, 재는 법, 진짜 사진에서 잰 값을 둬요. 규칙은 [LOOP.md](LOOP.md), 지난 점수는 [HISTORY.md](HISTORY.md)에 있어요.
 
-## 지금 (193차례)
+## 지금 (194차례)
 
 아직 사진에 못 미쳐요. 진짜 사진 넷과 섞어 "사진 같은 순서"로 줄 세우면 진짜가 늘 앞의 네 자리(평균 2.5등)를 차지하고, 한 장이라도 앞선 우리 그림은 없어요. 가장 낮은 것은 차가 크게 보이는 장면이에요(`mixed`의 replay 19등).
 
-숲(`woods`)은 상록수를 빌려 온 모델로 바꾼 190차례에 지난 버전보다 나아졌어요(128번 가운데 86번 앞섬). 운전석은 188차례에 나아졌고(86번), 늘 보는 길은 그때 그대로였어요. 밖에서 본 차(`replay`)는 193차례에 옆판을 둥글리고 바퀴를 눈에 묻어 크게 나아졌어요(113번). 관중은 191차례에 사람 모델로 바꾸고 192차례에 눈 계단을 무너뜨려서, 관중 바로 앞(`crowd`)이 나아졌어요(105번). 절개지(`rocks`)도 바위를 모델로 바꿔 나아졌어요(97번). 찌그러진 차(189)는 아직 안 물었어요. 진짜 사진 넷이 모두 보통 차라, 랠리차와 종류가 달라서 밀리는 몫도 섞여 있어요. 겨울 랠리 사진을 받으면 갈아요.
+숲(`woods`)은 상록수를 빌려 온 모델로 바꾼 190차례에 지난 버전보다 나아졌어요(128번 가운데 86번 앞섬). 운전석은 188차례에 나아졌고(86번), 늘 보는 길은 그때 그대로였어요. 밖에서 본 차(`replay`)는 193차례에 옆판을 둥글리고 바퀴를 눈에 묻어 크게 나아졌어요(113번). 194차례에 눈가루와 보조등을 고치니 그 둘은 덜 꼽히지만(46 → 19번), 가드레일이 대신 꼽혀 등수는 거의 그대로예요(73번). 관중은 191차례에 사람 모델로 바꾸고 192차례에 눈 계단을 무너뜨려서, 관중 바로 앞(`crowd`)이 나아졌어요(105번). 절개지(`rocks`)도 바위를 모델로 바꿔 나아졌어요(97번). 찌그러진 차(189)는 아직 안 물었어요. 진짜 사진 넷이 모두 보통 차라, 랠리차와 종류가 달라서 밀리는 몫도 섞여 있어요. 겨울 랠리 사진을 받으면 갈아요.
 
-꼽힌 흠을 많이 꼽힌 차례로 적어요. 위에서부터 고치고, 다시 재면 표를 통째로 바꿔요. "어디서"는 `tools/real.mjs`에 적힌 묶음(`road`, `woods`, `mixed`, `crowd`, `rocks`, `replay`)과 장면 이름(bend, hood, lamp 들)이에요. 6번은 받아 둔 모델로 바꿔요([할 일](IMPROVEMENT_LOG.md)).
+꼽힌 흠을 많이 꼽힌 차례로 적어요. 위에서부터 고치고, 다시 재면 표를 통째로 바꿔요. "어디서"는 `tools/real.mjs`에 적힌 묶음(`road`, `woods`, `mixed`, `crowd`, `rocks`, `replay`)과 장면 이름(bend, hood, lamp 들)이에요. 2번은 받아 둔 모델로 바꿔요([할 일](IMPROVEMENT_LOG.md)).
 
 | # | 무엇 | 어디서 | 진짜는 |
 |---|---|---|---|
 | 1 | 나무의 모양이 서로 닮고 위아래로 길쭉해요. 모델로 바꾼 뒤에도 가장 많이 꼽혀요 | `woods`의 bend, hood, start | 키와 굵기가 들쭉날쭉하고 부러지거나 기운 것이 섞여 있어요 |
-| 2 | 바퀴 뒤의 눈가루가 고른 막이나 연기 같아요 | `replay`의 tunnel, dark, plain | 덩이와 줄기로 갈라지고, 굵은 알갱이가 섞여 튀어요 |
-| 3 | 가로등의 번짐이 둥글고 등마다 똑같아요. 차의 보조등 네 개도 똑같이 빛나요 | `woods`의 start, lamp, `replay`의 hood | 눈이 몰린 데서 덩이져 흩어지고 등마다 밝기가 달라요 |
+| 2 | 복제한 듯한 가드레일 기둥과 그 위의 고른 눈 | `replay`의 bend, lamp, `road`의 bend, hood | 눈의 두께와 기울기가 저마다 달라요 |
+| 3 | 가로등의 번짐이 둥글고 등마다 똑같아요 | `woods`의 start, lamp | 눈이 몰린 데서 덩이져 흩어지고 등마다 밝기가 달라요 |
 | 4 | 관중의 발이 눈 위에 떠 보이고, 자세가 뻣뻣하고 간격이 고르게 늘어서 보여요 | `crowd`의 start, plain, bend, dark | 발은 눈에 잠기고 발밑이 어두워요. 몇은 서로 보며 이야기해요 |
 | 5 | 바위에 얹힌 눈의 두께가 고르고, 바위와 눈의 경계가 딱딱해요 | `rocks`의 start, bend, `replay`의 bend | 눈은 턱에 두껍게, 가파른 데는 얇게 얹히고 바위 밑으로 스며들어요 |
-| 6 | 복제한 듯한 가드레일 기둥과 그 위의 고른 눈 | `replay`의 lamp, `road`의 bend, hood | 눈의 두께와 기울기가 저마다 달라요 |
-| 7 | 차체 옆면의 명암이 평평하고 표면이 매끈해요 | `replay`의 dark, hood, tunnel | 판마다 비침이 어긋나고 눈과 때가 얼룩져요 |
+| 6 | 차체가 각지고 표면이 매끈한 플라스틱 같아요 | `replay`의 tunnel, hood | 판마다 비침이 어긋나고 눈과 때가 얼룩져요 |
+| 7 | 깜깜한 데서 미끄러질 때의 눈가루가 아직 반투명한 막 같아요 | `replay`의 dark | 바퀴 뒤는 거의 안 비치고, 위 끝만 깃털처럼 갈라져요 |
 | 8 | 먼 산이 숲과 겹친 종이 같고, 바퀴 자국이 아직 조금 규칙적이에요 | `woods`와 `road`의 hood | 산은 겹마다 흐려지고, 자국은 끊기고 겹쳐요 |
 
 달밤의 진짜 눈길 사진은 아직 못 찾았어요.
@@ -67,6 +67,7 @@
 | 레이싱 장갑 둘: [쥔 손](https://commons.wikimedia.org/wiki/File:Puma_Furio_Gloves_-_Genggam.JPG), [검은 장갑](https://commons.wikimedia.org/wiki/File:RMMR081722-23867_(52303122784).jpg) | 손목 덮개가 나팔처럼 벌어져 소매를 덮고 띠가 둘려 있어요. 손목과 손등에 가로 주름이 모여요 |
 | 눈보라 속 앞유리 셋: [뉴펀들랜드](https://commons.wikimedia.org/wiki/File:Driving_in_a_Newfoundland_blizzard_-_Flickr_-_pinemikey.jpg), [눈보라를 뚫고](https://commons.wikimedia.org/wiki/File:Driving_Through_A_Blizzard_(16252585287).jpg), [콜로라도와 와이오밍](https://commons.wikimedia.org/wiki/File:Driving_Blizzard_-_Colorado-Wyoming_Border_-_Flickr_-_gregor_y.jpg) | 눈송이와 앞유리의 방울은 크기가 제각각이고 고르게 퍼지지 않고 몰려 있어요 |
 | 눈길 넷: [댈러스](https://commons.wikimedia.org/wiki/File:Dallas_snow_2021.jpg), [켈랑퀼래](https://commons.wikimedia.org/wiki/File:Road_at_Kelankyl%C3%A4_20050309.jpg), [핀란드 21번 국도](https://commons.wikimedia.org/wiki/File:Finnish_national_road_21,_Ala-Kilpisj%C3%A4rvi.JPG)(두 장) | 길을 가로질러 잰 밝기의 오르내림은 다져진 길이 2~4%, 자국이 드러난 길이 8~11%예요. 우리는 5~15%예요 |
+| 스웨덴 랠리 2020 넷: [에번스](https://commons.wikimedia.org/wiki/File:EvansRallySweden2020(2).jpg), [라피](https://commons.wikimedia.org/wiki/File:LappiRallySweden2020(3).jpg), [로반페라](https://commons.wikimedia.org/wiki/File:KalleRallySweden2020(2).jpg), [베이뷔의 i20](https://commons.wikimedia.org/wiki/File:VeibyRallySweden2020(1).jpg) | 미끄러질 때 바퀴 뒤의 눈은 거의 안 비치게 희고 차 키의 두 배까지 솟아요. 위 끝은 깃털처럼 갈라지고 속에도 밝고 그늘진 데가 있어요. 곧게 달릴 때는 범퍼 높이까지 짙고 그 위로 옅은 김이 떠요. 앞바퀴의 눈은 문턱을 따라 낮게 말려 나와요 |
 | [밤의 계기판](https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search=car+dashboard+night) | 눈금만 빛나고 둘레는 까매요 |
 
 눈보라(콜로라도)와 밤의 계기판은 사진 주소를 적어 두지 않아서 찾는 화면으로 이어져요.

@@ -23,7 +23,7 @@ const stone = { map: { value: new THREE.DataTexture(new Uint8Array(4).fill(128),
 stone.map.value.needsUpdate = true;
 export function layStone(map: THREE.Texture): void { stone.map.value = map; stone.has.value = 1; }
 let crustTexture: THREE.Texture | undefined;
-const crustMap = () => crustTexture ??= bakeSnow(512);
+export const crustMap = () => crustTexture ??= bakeSnow(512);
 let clumps: { value: THREE.Texture } | undefined;
 
 // 눈 한 톨의 결정은 저마다 다른 쪽을 봐요. 빛과 눈이 맞는 결정만 반짝여요.

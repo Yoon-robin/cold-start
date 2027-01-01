@@ -37,6 +37,23 @@ test('보조등 네 개의 광축은 모두 다르고 정면에서 2~5도 벗어
   assert.equal(new Set(axes).size, 4);
 });
 
+test('보조등마다 아래에서부터 낀 눈의 높이가 달라, 네 등의 빛이 똑같이 보이지 않는다', () => {
+  const lamps = buildHeadlamps(), at = lamps.attributes.position, color = lamps.attributes.color;
+  const covered = [-.285, -.095, .095, .285].map((x) => {
+    const light = [0, 0], count = [0, 0];
+    for (let i = 0; i < at.count; i++) {
+      const up = at.getY(i) - .78, r = Math.hypot(at.getX(i) - x, up);
+      // 광원을 빼고 반사판 바깥쪽만 봐요.
+      if (r < .04 || r > .075) continue;
+      light[Number(up < 0)] += color.getY(i); count[Number(up < 0)]++;
+    }
+    return light[1] / count[1] / (light[0] / count[0]);
+  });
+  assert.ok(Math.min(...covered) < .5 && Math.max(...covered) > .8, covered.join(' '));
+  const sorted = covered.toSorted((a, b) => a - b);
+  for (let i = 1; i < 4; i++) assert.ok(sorted[i] - sorted[i - 1] > .04, covered.join(' '));
+});
+
 test('네 바퀴 바로 밑은 문턱보다 어둡다', () => {
   const shade = new THREE.Mesh(buildShade());
   const darkness = (x: number, z: number) => {

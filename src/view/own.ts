@@ -179,8 +179,8 @@ const REFLECTION = /* glsl */ `
       float film = (.38 + .34 * tail_ + .5 * wake) * (1. - smoothstep(.42 + .2 * tail_, .92 + .3 * tail_, uv.y)) * (.3 + .7 * smoothstep(.2, .85, dust + .3 * (speck - .5)) + .2 * drip);
       float crust = min(1., max(salt * (.34 + .36 * speck + .4 * dust), film * (.7 + .3 * speck)));
       // 바퀴가 던진 눈이 얼어붙은 덩어리. 바퀴 뒤의 옆구리, 꽁무니 아래쪽, 위를 보는 턱에 남아요.
-      float caught = max(max(wake * (1. - smoothstep(.2, .56, uv.y)), tail_ * (1. - smoothstep(.36, .98, uv.y))), .9 * smoothstep(.5, .9, dot(normal, viewMatrix[1].xyz)) * smoothstep(1.3, 1.8, abs(vBody.z)) * step(uv.y, .8));
-      float hold = mix(.98, .43, caught), cake = smoothstep(hold, hold + .09, .5 * dust + .5 * speck);
+      float caught = max(max(wake * (1. - smoothstep(.27, .74, uv.y)), tail_ * (1. - smoothstep(.42, 1.06, uv.y))), .9 * smoothstep(.5, .9, dot(normal, viewMatrix[1].xyz)) * smoothstep(1.3, 1.8, abs(vBody.z)) * step(uv.y, .8));
+      float hold = mix(.9, .31, caught), cake = smoothstep(hold, hold + .09, .5 * dust + .5 * speck);
       outgoingLight = mix(outgoingLight, (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(diffuseColor.rgb, vec3(.002)) * vec3(.55, .59, .66) + air * .03, cake);
       crust *= 1. - cake;
       coat *= 1. - cake;
@@ -280,8 +280,10 @@ function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'glass'
     if (kind === 'lamp') shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
       if(position.z<0.) {
         float facing=max(0.,dot(normalize(normalMatrix*normal),normalize(-(modelViewMatrix*vec4(position,1.)).xyz)));
+        // 보닛 위 안쪽 둘은 멀리 쏘는 좁은 등, 바깥 둘은 길가를 비추는 넓은 등이라, 비켜서 보면 안쪽부터 어두워져요.
+        float side=abs(position.x), narrow=side<.19?5.:side<.4?2.5:2.;
         // 렌즈 가장자리로 새는 빛은 광축에서 멀어져도 가늘게 남아요.
-        vColor.rgb*=.07+.35*step(1.,vColor.r)+1.7*facing*facing;
+        vColor.rgb*=.07+.35*step(1.,vColor.r)+1.7*pow(facing,narrow);
       }`);
     const shadow = kind === 'shade' ? 'if (gl_FragColor.a < .01) discard; gl_FragColor.rgb = vec3(gl_FragColor.a);' : '';
     if (kind !== 'glass') shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>',

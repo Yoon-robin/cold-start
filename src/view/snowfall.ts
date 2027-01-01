@@ -52,6 +52,8 @@ export class Snowfall {
     uBeam: { value: 1 },
     /** 등이 없어도 공기가 머금은 빛 */
     uAir: { value: new THREE.Color(0) },
+    /** 하늘과 달이 비춘 눈의 밝기. 떠오른 눈가루도 길의 눈만큼 희어요. */
+    uPale: { value: new THREE.Color(0) },
     /** 차 뒤의 눈가루가 붉게 물드는 정도 */
     uTail: { value: 0 },
   };
