@@ -7,7 +7,7 @@ import { hash, lerp, smoothstep } from '../sim/random.ts';
 import { crush, darken } from './crush.ts';
 import { Litter } from './litter.ts';
 import type { Surround } from './surround.ts';
-import { livery, buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildPlates, buildTails, buildWheel, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './rally.ts';
+import { livery, buildBerm, buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildPlates, buildTails, buildWheel, HALF_TRACK, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './rally.ts';
 
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
 const DUSK = 0.22;
@@ -178,6 +178,12 @@ const REFLECTION = /* glsl */ `
       float salt = smoothstep(.0, .3, .27 + wake * .31 + tail_ * .22 - uv.y + dust * .2 + speck * .133 + drip * .038);
       float film = (.38 + .34 * tail_ + .5 * wake) * (1. - smoothstep(.42 + .2 * tail_, .92 + .3 * tail_, uv.y)) * (.3 + .7 * smoothstep(.2, .85, dust + .3 * (speck - .5)) + .2 * drip);
       float crust = min(1., max(salt * (.34 + .36 * speck + .4 * dust), film * (.7 + .3 * speck)));
+      // 바퀴가 던진 눈이 얼어붙은 덩어리. 바퀴 뒤의 옆구리, 꽁무니 아래쪽, 위를 보는 턱에 남아요.
+      float caught = max(max(wake * (1. - smoothstep(.2, .56, uv.y)), tail_ * (1. - smoothstep(.36, .98, uv.y))), .9 * smoothstep(.5, .9, dot(normal, viewMatrix[1].xyz)) * smoothstep(1.3, 1.8, abs(vBody.z)) * step(uv.y, .8));
+      float hold = mix(.98, .43, caught), cake = smoothstep(hold, hold + .09, .5 * dust + .5 * speck);
+      outgoingLight = mix(outgoingLight, (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(diffuseColor.rgb, vec3(.002)) * vec3(.55, .59, .66) + air * .03, cake);
+      crust *= 1. - cake;
+      coat *= 1. - cake;
       // 차 밑에서 올라오는 어둠. 맨 아래는 눈에 가려 하늘도 등불도 못 받아요. 때까지 어두워져야 차가 눈에서 떨어져 보이지 않아요.
       float up = smoothstep(.45, .85, dot(normal, viewMatrix[1].xyz));
       float low = mix(mix(.2, 1., smoothstep(.13, .36, vBody.y)) * mix(.62, 1., smoothstep(.3, .82, vBody.y)), .8, up);
@@ -285,15 +291,31 @@ function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'glass'
   return material;
 }
 
+/** 길, 그늘, 차의 차례로 그려요. 그늘 판은 길의 눈 위로 들려 있어서, 차보다 늦게 그리면 타이어 아래를 까맣게 덮어 바닥이 평평하게 잘린 바퀴로 보여요. */
+const ORDER = { shade: 1, car: 2 };
+
 // 농도는 색으로 넘겨 바닥에 곱해요. 알파(깊이)는 바닥 것을 남겨야, 달릴 때 그늘진 자리만 또렷하게 멈춰 보이지 않아요.
 function createShade(): THREE.Mesh {
   const material = keepSharp(new THREE.MeshBasicMaterial({
-    vertexColors: true, transparent: true, depthWrite: false, fog: false,
+    vertexColors: true, depthWrite: false, fog: false,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneMinusSrcColorFactor,
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
   }), 'shade');
-  return new THREE.Mesh(buildShade(), material);
+  const shade = new THREE.Mesh(buildShade(), material);
+  shade.renderOrder = ORDER.shade;
+  return shade;
+}
+
+/** 바퀴 둘레에 밀려 쌓인 눈. 번짐을 정하는 알파는 바닥 것을 남겨서, 달리면 길과 함께 흘러요. */
+function createBerms(): THREE.InstancedMesh {
+  const berms = new THREE.InstancedMesh(buildBerm(), new THREE.MeshLambertMaterial({
+    vertexColors: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  }), 4);
+  berms.renderOrder = 1;
+  berms.frustumCulled = false;
+  return berms;
 }
 
 // 차체가 기울거나 튀어도 그늘은 노면을 따라가야 눈 속으로 잘리지 않아요.
@@ -313,6 +335,20 @@ function placeShade(car: THREE.Object3D, shade: THREE.Mesh, drive: Drive): void 
     0, 0, 1, 0, 0, 0, 0, 1);
 }
 
+/** 눌린 눈은 바퀴마다 그 자리 길의 높이에 놓아요. 차의 기울기를 따르면 바퀴 자국 위로 떠요. */
+const berm = new THREE.Matrix4(), spot = new THREE.Vector3();
+function placeBerms(car: THREE.Object3D, berms: THREE.InstancedMesh, drive: Drive): void {
+  // 달리면 밀린 눈은 쌓이지 않고 날려요. 그대로 두면 번진 채로 바퀴 밑에 밝은 밑줄이 돼요.
+  const size = 1 - smoothstep(6, 15, drive.speed);
+  for (let i = 0; i < 4; i++) {
+    spot.set(i % 2 ? HALF_TRACK : -HALF_TRACK, 0, i < 2 ? -CAR.front : CAR.rear);
+    const under = spot.clone().applyMatrix4(car.matrixWorld), down = drive.height(under.x, under.z) - under.y, now = down > -.05 ? size : 0;
+    // 바퀴가 길에서 뜨면 눌린 눈도 없어요.
+    berms.setMatrixAt(i, berm.makeScale(now, now, now).setPosition(spot.x, down, spot.z));
+  }
+  berms.instanceMatrix.needsUpdate = true;
+}
+
 interface Panel { readonly mesh: THREE.Mesh; whole: THREE.BufferGeometry; readonly bare: THREE.BufferGeometry; readonly lamp?: number; readonly part?: Part }
 
 /** 다시 보여 줄 때 밖에서 본 내 차. 흔들리는 차체에 그대로 붙여 써요. */
@@ -321,6 +357,7 @@ export class Own {
   private readonly red = keepSharp(new THREE.MeshBasicMaterial({ vertexColors: true }));
   private readonly white = keepSharp(new THREE.MeshBasicMaterial({ vertexColors: true }));
   private readonly shade = createShade();
+  private readonly berms = createBerms();
   private readonly wheels: readonly THREE.Mesh[];
   /** 부딪히면 구겨지는 것과 멀쩡할 때의 모양. lamp는 등이 달린 쪽(-1 앞, 1 뒤), part는 떨어져 나가는 것의 이름이에요. */
   private readonly panels: readonly Panel[];
@@ -361,7 +398,8 @@ export class Own {
       panel(new THREE.Mesh(buildHeadlamps(), this.white), { lamp: -1 }), panel(new THREE.Mesh(buildTails(), this.red), { lamp: 1 }),
       ...Object.entries(parts).map(([part, geometry]) => panel(new THREE.Mesh(geometry, shell), { part: part as Part }))];
     this.driver = new THREE.Mesh(buildDriver(), frame);
-    this.group.add(this.driver, ...this.panels.map(({ mesh }) => mesh), this.shade, ...this.wheels);
+    for (const mesh of [this.driver, ...this.wheels, ...this.panels.map(({ mesh }) => mesh)]) if (mesh !== windows) mesh.renderOrder = ORDER.car;
+    this.group.add(this.driver, ...this.panels.map(({ mesh }) => mesh), this.shade, this.berms, ...this.wheels);
     this.group.visible = false;
     this.group.position.y = -SUNK;
   }
@@ -384,6 +422,7 @@ export class Own {
   /** 나란히 세울 다른 자리의 차. 재질과 모양을 내 차와 함께 써서 따로 버릴 것이 없어요. pose는 세울 자리예요. */
   buildTwin(seat: number, pose: THREE.Matrix4, drive: Drive): THREE.Group {
     const twin = new THREE.Group(), shade = new THREE.Mesh(this.shade.geometry, this.shade.material);
+    shade.renderOrder = ORDER.shade;
     twin.applyMatrix4(pose);
     twin.position.y -= SUNK;
     for (const [i, { mesh }] of this.panels.entries()) {
@@ -394,6 +433,7 @@ export class Own {
     for (const [i, { geometry, material }] of this.wheels.entries()) {
       const wheel = new THREE.Mesh(geometry, material);
       wheel.matrixAutoUpdate = false;
+      wheel.renderOrder = ORDER.car;
       poseWheel(wheel.matrix, i, 0, i);
       twin.add(wheel);
     }
@@ -436,6 +476,7 @@ export class Own {
     // 등불이 먼데 그대로면 창과 옆선만 스스로 빛나는 것처럼 떠요.
     this.air.value.copy(tint).multiplyScalar(lerp(DUSK, 1, lit));
     placeShade(this.group, this.shade, drive);
+    placeBerms(this.group, this.berms, drive);
     this.roll = (this.roll + Math.min(MOST_ROLL, (car.vx * dt) / CAR.wheelRadius)) % (2 * Math.PI);
     // 화면이 느리면 덜 빨라도 바퀴가 다 돌지 못해요(MOST_ROLL). 그만큼 번져 보이게 해요.
     // 화면이 고르지 않아도 깜박이지 않게 또렷해질 때는 서서히 해요.

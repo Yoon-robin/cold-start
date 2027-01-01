@@ -5,7 +5,7 @@ import { CAR } from '../src/sim/car.ts';
 import { addMark, findMark, findPull, findSteer, TRACE_STEP } from '../src/sim/trace.ts';
 import { Road } from '../src/sim/road.ts';
 import { crush } from '../src/view/crush.ts';
-import { buildShell, buildOwnShell, buildDriver, buildHeadlamps, buildPlates, buildShade, buildWheel, buildTails, poseWheel, repaint, MY_NUMBER, SLOTS, HALF_TRACK } from '../src/view/rally.ts';
+import { buildBerm, buildShell, buildOwnShell, buildDriver, buildHeadlamps, buildPlates, buildShade, buildWheel, buildTails, poseWheel, repaint, MY_NUMBER, SLOTS, HALF_TRACK } from '../src/view/rally.ts';
 
 const shell = buildShell();
 
@@ -55,6 +55,33 @@ test('네 바퀴 바로 밑은 문턱보다 어둡다', () => {
 function reach(side: THREE.Side, from: THREE.Vector3, dir: THREE.Vector3): number {
   return new THREE.Raycaster(from, dir).intersectObject(new THREE.Mesh(shell, new THREE.MeshBasicMaterial({ side })))[0]?.distance ?? Infinity;
 }
+
+test('옆판은 허리에서 칼로 접히지 않고 굽어서, 법선이 2 cm 사이에 크게 꺾이지 않는다', () => {
+  for (const [name, geometry] of [['내 차', buildOwnShell().body], ['앞차', shell]] as const) {
+    const side = new THREE.Mesh(geometry), { normal } = geometry.attributes, inward = new THREE.Vector3(1, 0, 0);
+    for (const z of [-.5, -.2, .6]) {
+      const turns: THREE.Vector3[] = [];
+      for (let y = .6; y < .84; y += .005) {
+        const { face, barycoord } = new THREE.Raycaster(new THREE.Vector3(-2, y, z), inward).intersectObject(side)[0], n = new THREE.Vector3(), at = new THREE.Vector3();
+        for (const [i, k] of (['a', 'b', 'c'] as const).entries()) n.addScaledVector(at.fromBufferAttribute(normal, face![k]), barycoord!.getComponent(i));
+        turns.push(n.normalize());
+      }
+      const sharpest = Math.max(...turns.slice(4).map((n, i) => THREE.MathUtils.radToDeg(n.angleTo(turns[i]))));
+      assert.ok(sharpest < 12, `${name} ${z}: ${sharpest.toFixed(1)}도`);
+    }
+  }
+});
+
+test('바퀴에 밀린 눈은 타이어 아래를 가릴 만큼 솟고, 바깥에서는 길에 녹아든다', () => {
+  const geometry = buildBerm(), berm = new THREE.Mesh(geometry), { position, color } = geometry.attributes, down = new THREE.Vector3(0, -1, 0);
+  const rise = (x: number, z: number) => new THREE.Raycaster(new THREE.Vector3(x, 1, z), down).intersectObject(berm)[0]?.point.y ?? 0;
+  for (const side of [-1, 1]) for (const z of [-.08, 0, .08]) {
+    // 타이어의 바깥 면은 굴대에서 10 cm 밖이에요.
+    const top = Math.max(...[.11, .12, .13, .14, .15].map((x) => rise(side * x, z)));
+    assert.ok(top > .035 && top < .1, `${side} ${z}: ${top}`);
+  }
+  for (let i = 0; i < position.count; i++) if (Math.hypot(position.getX(i) / .32, position.getZ(i) / .6) > .999) assert.equal(color.getW(i), 0);
+});
 
 test('앞차는 뒤에서도 옆에서도 속이 비쳐 보이지 않는다', () => {
   let hits = 0, holes = 0;

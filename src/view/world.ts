@@ -68,6 +68,8 @@ const OPEN = 3, WIDER = 1.5;
 const BOUNCE = 0.21;
 /** 차 뒤를 따라갈 때 남기는 눈가루. 진짜로는 앞이 안 보여요. */
 const THIN = 0.13;
+/** 출발하며 눈을 파헤치는 바퀴가 뒤로 던지는 빠르기(m/s) */
+const ROOST = 11;
 /** 길가에서 찍을 때 결승 불꽃의 세기. 카메라가 불꽃 옆에 서면 온 화면이 빨개져서 차가 안 보여요. */
 const FLARE_FAR = 0.3;
 /** 다시 보기를 되감는 가장 짧은 간격(초) */
@@ -771,14 +773,15 @@ export class World {
     this.burst.plow(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, Math.abs(lean) * speed * this.preset.burst * 0.022 * dt);
   }
 
-  /** 뒷바퀴가 날리는 눈가루. 옆으로 흐를수록 눈을 퍼 올려 높고 짙게 피어올라요. */
+  /** 네 바퀴가 날리는 눈가루. 옆으로 흐를수록 뒷바퀴가 눈을 퍼 올려 높고 짙게 피어오르고, 힘껏 출발하면 네 바퀴가 눈을 파헤쳐 뒤로 던져요. */
   private wake(dt: number, speed: number, tunnel: number): void {
     const { car, slideAngle } = this.drive;
-    const kick = smoothstep(0.12, 0.6, slideAngle), s = Math.sin(car.psi), c = Math.cos(car.psi), back = CAR.rear + 0.3;
-    const amount = smoothstep(4, 18, speed) * (90 + 170 * kick) * (1 - tunnel) * (this.preset.burst / 1200) * (this.isChase ? THIN : 1) * dt;
-    for (const side of [-HALF_TRACK, HALF_TRACK]) {
+    const kick = smoothstep(0.12, 0.6, slideAngle), s = Math.sin(car.psi), c = Math.cos(car.psi);
+    const amount = (1 - tunnel) * (this.preset.burst / 1200) * (this.isChase ? THIN : 1) * dt, roll = smoothstep(4, 18, speed);
+    const dig = car.throttle * smoothstep(0, 0.6, car.vx) * smoothstep(15, 3, car.vx), spin = 110 * dig, along = car.vx - ROOST * dig, vx = along * s + car.vy * c, vz = car.vy * s - along * c;
+    for (const [back, count, lift] of [[CAR.rear + 0.3, roll * (90 + 170 * kick) + spin, kick], [0.3 - CAR.front, roll * 30 + spin, 0]]) for (const side of [-HALF_TRACK, HALF_TRACK]) {
       const x = car.x - s * back + c * side, z = car.z + c * back + s * side;
-      this.burst.wake(x, this.drive.height(x, z), z, car.vx * s + car.vy * c, car.vy * s - car.vx * c, amount, kick, smoothstep(6, 18, speed));
+      this.burst.wake(x, this.drive.height(x, z), z, vx, vz, count * amount, lift, smoothstep(6, 18, speed));
     }
   }
 

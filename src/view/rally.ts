@@ -209,14 +209,16 @@ const bend = (z: number, x: number) => z - (z < 0 ? .19 : .152) * (Math.max(0, M
 const crown = (x: number, z: number) => waist(z) + .049 * (1 - (x / edge(z)) ** 2)+
   .011 * smoothstep(-1.87, -1.62, z) * (1 - smoothstep(-1.16, -.94, z)) * Math.max(0, 1 - Math.abs(Math.abs(x) - .318) / .09);
 const cheek = (z: number) => .832 + (z > 0 ? .079 : .057) * smoothstep(1.72, 1.89, Math.abs(z)) + .1005 * Math.max(...axles.map(a => 1 - smoothstep(.373, z>a ? .409 : .518, Math.abs(z - a))));
-const ridge = (z: number) => Math.min(waist(z) - .032, z < 0 ? .761 + .049 * (z + 1.2) : .741 - .17 * smoothstep(1.593, 1.981, z));
+/** 옆구리의 선. 앞바퀴 위에서 문을 지나며 뒷바퀴 위로 흘러내려요. */
+const ridge = (z: number) => Math.min(waist(z) - .032, lerp(.761 + .049 * (z + 1.2), .741 - .17 * smoothstep(1.593, 1.981, z), smoothstep(-.3, .62, z)));
 const flank = (z: number, y: number) => cheek(z) - .028 * ((y - .5) / .35) ** 2 - (z < 0 ? .063 : .018) * smoothstep(1.62, 1.867, Math.abs(z)) * smoothstep(.395, .707, y);
 const face = (end: number, x: number, y: number) => bend(end, x) + Math.sign(end) * (.024 * (1 - ((y - .43) / .38) ** 2));
+/** 옆판의 단면. 옆구리의 선에서 접지 않고 창 아래까지 굽은 면으로 이어서, 빛이 한 면을 통째로 채우지 않고 선 둘레로 흘러요. */
 function section(s: number, z: number, low: number, k: number): Point {
-  const h = ridge(z), top = waist(z);
-  const y = [low, lerp(low,h,.54), h-.02, h-.009, h-.003, h+.006, top][k];
-  const x = s * (k === 6 ? edge(z) : k === 5 ? lerp(flank(z,h)-.016, edge(z), .006/(top-h)) :
-    flank(z,y) - (k === 3 ? .004 : k === 4 ? .012 : 0));
+  const h = ridge(z), top = waist(z), start = h - Math.min(.07, .8 * (top - h));
+  const t = [0, 0, 0, .28, .5, .74, 1][k], a = (1 - t) ** 2, b = 3.2 * t * (1 - t), c = t * t;
+  const y = k < 2 ? lerp(low, start, .54 * k) : (a * start + b * h + c * top) / (a + b + c);
+  const x = s * (k < 2 ? flank(z, y) : (a * flank(z, start) + b * flank(z, h) + c * edge(z)) / (a + b + c));
   return [x, y, (z === F || z === B) && k < 6 ? face(z, x, y) : bend(z, x)];
 }
 
@@ -307,10 +309,6 @@ function body(own: boolean) {
       // 바퀴집과 문 사이로 공기가 빠져나가요.
       const top = a < 0 ? .762 : .718;
       parts.push(sheet(1, 1, (u, v) => [s * (.858 + .076 * u), .222 + (top - .222) * v, a + .412 - .025 * u], s < 0, BLACK));
-      parts.push(sheet(6, 2, (u, v) => {
-        const z = a - .306 + .704 * u;
-        return [s * (.932 - .124 * v), ridge(z) - .009 + .026 * v, z];
-      }, s < 0, PAINT, sidePrint));
       if (a > 0) {
         const flare = (u: number, v: number): Point => {
           const z = 1.347 + .556 * u;
@@ -332,10 +330,9 @@ function body(own: boolean) {
     parts.push(box(.009, .544, 3.65, s * .607, .41, .03, BLACK),
       rounded(.176, .041, 1.836, s * .797, .166, .07, CARBON, .014));
     if (!own) for (const z of [-.72, .332, 1.01]) {
-      parts.push(sheet(1, 12, (u, v) => {
-        const a = z + .073 * (v - 1) + .005 * u, y = lerp(.188, waist(a), v);
-        const x = lerp(flank(a, y), edge(a), clamp((y - ridge(a)) / (waist(a) - ridge(a)), 0, 1));
-        return [s * (x + .004), y, a];
+      parts.push(sheet(1, 6, (u, v) => {
+        const [x, y, a] = section(s, z + .073 * (v - 1) + .005 * u, .188, Math.round(6 * v));
+        return [x + s * .006, y, a];
       }, s > 0, BLACK));
     }
     for (const z of [.17, .822]) parts.push(oval(s * .837, .737 + .04 * z, z, .021, .014, .079, 0x7187aa));
@@ -863,6 +860,21 @@ export function buildShade(): THREE.BufferGeometry {
   const uv = g.getAttribute('uv').clone();
   for (let i = 0; i < uv.count; i++) uv.setXY(i, .91, .055);
   return g.setAttribute('uv1', uv).setAttribute('color', new THREE.BufferAttribute(colors, 4));
+}
+
+/** 바퀴 하나가 눌러서 밀려 나온 눈. 타이어 옆과 앞에 낮게 쌓이고 바깥으로 갈수록 길에 녹아들어요. 가운데가 타이어가 닿은 자리이고, 색은 가려져 어두운 정도와 짙기예요. */
+export function buildBerm(): THREE.BufferGeometry {
+  const rings = [0, .3, .36, .42, .52, .64, .8, 1], colors: number[] = [];
+  const g = grid(40, rings.length - 1, (u, v) => {
+    const turn = u * Math.PI * 2, c = Math.cos(turn), s = Math.sin(turn), far = rings[Math.round(v * (rings.length - 1))];
+    const lump = .5 + .5 * noise2(c * 2.6, s * 4.4, 4), fine = noise2(c * 9 + v * 3, s * 15, 6);
+    // 앞은 밀려서 높고, 뒤는 밟고 지나간 자리라 낮아요.
+    const rise = smoothstep(.2, .4, far) * (1 - smoothstep(.4, .7, far)) * (.018 + .034 * lump) * (1 - .35 * s) + .006 * fine * smoothstep(1, .6, far) * far;
+    const dark = lerp(.3, 1, smoothstep(.3, .58, far)), reach = far * lerp(1, .8 + .4 * lump, smoothstep(.4, .8, far));
+    colors.push(.62 * dark, .67 * dark, .76 * dark, smoothstep(1, .62, far));
+    return [.32 * reach * c, .012 + rise, (s < 0 ? .42 : .6) * reach * s];
+  });
+  return g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 4));
 }
 
 /** 다져진 눈길에 바퀴가 묻히는 깊이(m). 바닥에 딱 맞춰 세우면 눈 위에 얹어 놓은 것 같아요. */

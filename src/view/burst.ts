@@ -116,7 +116,7 @@ export class Burst {
             }
             float a = kind < .5 ? (kind < -.5 ? .14 : kind < .1 ? .46 : .24) * smoothstep(0., .05, t) * (1. - age) * (1. - age) / (1. + 1.6 * (1. - exp(-2.2 * t))) : (1. - smoothstep(.7, 1., age));
             // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
-            vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .6 * exp(-.8 * length(car - vec3(0., .72, -2.28)));
+            vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .6 * exp(-.8 * length(car - vec3(0., .72, -2.28))) * (1. - smoothstep(-2., -1., car.z));
             // 떠 있는 눈가루는 그 하늘의 뿌연 공기만큼 밝고, 차 뒤에서는 미등에 붉게 물들어요.
             lit += uAir + vec3(.010, .011, .0125);
             // 등불이 번진 안개 속에서는 가루도 그 빛에 잠겨요. 빼면 주황 불빛 속에서 혼자 새파랗게 떠요.

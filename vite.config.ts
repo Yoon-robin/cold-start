@@ -29,7 +29,7 @@ const DEAD = new Set(Object.values(UNUSED).flat().map((name) => `USE_${name}`));
 const NONE = /^#if NUM_(SUN_LIGHTS|RECT_AREA_LIGHTS|LIGHT_PROBE_GRIDS|CLIPPING_PLANES|(DIR|SUN|POINT)_LIGHT_SHADOWS) > 0$/;
 /** 쓰는 재질의 셰이더. 나머지 재질(툰, 점, 배경…)의 글은 비워요. 여기 없는 재질을 쓰면 화면에 안 나오니 이름을 더해 주세요. */
 const KEPT = /^(meshbasic|meshlambert|meshphysical|depth|sprite)_/;
-const LOST = /\b(Mesh(Phong|Toon|Matcap|Normal|Distance)Material|Points|PointsMaterial|Line\w*Material|ShadowMaterial|RectAreaLight|SunLight|CubeTexture|PMREMGenerator|VSMShadowMap)\b/;
+const LOST = /\b(Mesh(Phong|Toon|Matcap|Normal|Distance)Material|Points|PointsMaterial|Line\w*Material|ShadowMaterial|RectAreaLight|SunLight|CubeTexture|PMREMGenerator|VSMShadowMap|Raycaster|Animation\w+|\w*KeyframeTrack|clippingPlanes|uniformsGroups)\b/;
 const USED = new RegExp(`\\b(${Object.keys(UNUSED).join('|')})\\b`);
 
 /** 줄바꿈이 글자(\\n)로 적힌 셰이더에서 `#ifdef 안 쓰는 효과` 묶음을 걷어요. */
@@ -54,22 +54,33 @@ function dropDead(text: string): string {
   return stack.length ? text : `"${kept.join('\\n')}"`;
 }
 
-/** 안경(XR)을 안 쓰는 우리에게 남는 빈 껍데기 */
-const NO_XR = `class WebXRManager extends EventDispatcher {
+/** 안 쓰는 일꾼을 갈음하는 빈 껍데기: 안경(XR), 둘레를 비추는 그림(환경 맵), 모양 바꾸기, 잘라 내는 평면, 묶어 보내는 값(40 KB) */
+const SHELLS = {
+  WebXRManager: `class WebXRManager extends EventDispatcher {
   enabled = false; isPresenting = false;
   setAnimationLoop() {} dispose() {} getEnvironmentBlendMode() { return 'opaque'; }
-}
-`;
+}`,
+  WebGLEnvironments: 'function WebGLEnvironments() { return { get: (texture) => texture ?? null, dispose() {} }; }',
+  BackgroundBlurGenerator: 'class BackgroundBlurGenerator {}',
+  WebGLMorphtargets: 'function WebGLMorphtargets() { return { update() {} }; }',
+  WebGLClipping: 'function WebGLClipping() { return { uniform: { value: null, needsUpdate: false }, numPlanes: 0, numIntersection: 0, init: () => false }; }',
+  WebGLUniformsGroups: 'function WebGLUniformsGroups() { return { dispose() {} }; }',
+};
+/** 움직임 트랙은 부르지 않아도 이 줄들 때문에 통째로 남아요. */
+const TRACKS = /^(\w*KeyframeTrack|PropertyBinding)\.(prototype\.)?\w+ = [^]*?;$/gm;
 
+const CHANGED = 'three의 모양이 바뀌었어요. vite.config.ts의 dropParts를 고쳐 주세요.';
 /** 우리가 안 부르는 three의 큰 덩어리를 걷어요. three의 모양이 바뀌어 못 찾으면 빌드가 멈춰요. */
 function dropParts(code: string): string {
   const names = [...code.matchAll(/^\t(\w+_(?:vert|frag)): ((?:vertex|fragment)\$\w+)/gm)].filter(([, name]) => !KEPT.test(name));
-  const xr = /^class WebXRManager extends EventDispatcher \{[^]*?^\}\n/m;
-  if (names.length < 20 || !xr.test(code)) throw new Error('three의 모양이 바뀌었어요. vite.config.ts의 dropParts를 고쳐 주세요.');
+  if (names.length < 20) throw new Error(CHANGED);
   for (const [, , name] of names) code = code.replace(new RegExp(`^(const ${name.replace('$', '\\$')} = )".*"`, 'm'), '$1""');
-  // 둘레를 비추는 그림(환경 맵)을 만드는 셰이더
-  code = code.replace(/^function _get\w*Material\$?\w*\([^]*?^\}\n/gm, (body) => body.replace(/\/\* glsl \*\/`[^`]*`/g, '""'));
-  return code.replace(xr, NO_XR);
+  for (const [name, shell] of Object.entries(SHELLS)) {
+    const body = new RegExp(`^(class|function) ${name}\\b[^]*?^\\}$`, 'm');
+    if (!body.test(code)) throw new Error(CHANGED);
+    code = code.replace(body, () => shell);
+  }
+  return code;
 }
 
 const dropUnused: Plugin = {
@@ -82,6 +93,7 @@ const dropUnused: Plugin = {
       if (used) this.error(`${used[1]}: 빌드에서 걷어 낸 효과예요. vite.config.ts의 UNUSED나 LOST에서 빼 주세요.`);
     }
     if (/\/three\.module\.js$/.test(id)) code = dropParts(code);
+    if (/\/three\.core\.js$/.test(id)) code = code.replace(TRACKS, '');
     return /\/three\/build\//.test(id) ? { code: code.replace(/"(?:[^"\\\n]|\\.)*#ifn?def(?:[^"\\\n]|\\.)*"/g, dropDead), map: null } : null;
   },
 };
@@ -97,14 +109,14 @@ function visitNodes(node: unknown, see: (node: Node) => void): void {
 }
 const cutOut = (code: string, cuts: Cut[]) => cuts.sort((a, b) => b[0] - a[0]).reduce((text, [start, end, put]) => text.slice(0, start) + put + text.slice(end), code);
 
-/** 장면을 JSON으로 담고 꺼내는 three의 메서드 예순 개(33 KB). 우리는 장면을 저장하지 않아요. */
-const dropJson: Plugin = {
-  name: 'drop-json',
+/** three에서 안 부르는 메서드: 장면을 JSON으로 담고 꺼내기(33 KB)와 광선으로 물건 집기(11 KB) */
+const dropMethods: Plugin = {
+  name: 'drop-methods',
   apply: 'build',
   transform(code, id) {
-    if (!/\/three\//.test(id) || !/\b(to|from)JSON\(/.test(code)) return;
+    if (!/\/three\//.test(id) || !/\b((to|from)JSON|raycast)\(/.test(code)) return;
     const cuts: Cut[] = [];
-    visitNodes(this.parse(code), ({ type, start, end, key }) => { if (type === 'MethodDefinition' && /^(to|from)JSON$/.test(key?.name ?? '')) cuts.push([start, end, '']); });
+    visitNodes(this.parse(code), ({ type, start, end, key }) => { if (type === 'MethodDefinition' && /^((to|from)JSON|raycast)$/.test(key?.name ?? '')) cuts.push([start, end, '']); });
     return { code: cutOut(code, cuts), map: null };
   },
 };
@@ -164,7 +176,7 @@ const paintFirst: Plugin = {
 // 빌드 결과는 더블클릭으로도 열리는 HTML 파일 하나예요.
 export default defineConfig({
   base: './',
-  plugins: [dropUnused, trimShaders, dropJson, squeezeShaders, trimPage, viteSingleFile(), paintFirst],
+  plugins: [dropUnused, trimShaders, dropMethods, squeezeShaders, trimPage, viteSingleFile(), paintFirst],
   server: { port: 5183, strictPort: true },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
 });
