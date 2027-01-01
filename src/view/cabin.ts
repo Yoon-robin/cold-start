@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
+import { crackOf, INTACT, wearOf, type Damage } from '../sim/damage.ts';
 import { clamp, smoothstep } from '../sim/random.ts';
 import { dashboard, displays, type Readout } from './cabin-console.ts';
 import { finishes } from './cabin-finish.ts';
@@ -37,7 +38,9 @@ export class Cabin {
   private readonly wipe: ReturnType<typeof wipers>;
   private readonly glass: THREE.ShaderMaterial;
   private readonly sideGlass: THREE.ShaderMaterial;
-  readonly cracks: ReturnType<typeof cracks>;
+  private readonly cracks: ReturnType<typeof cracks>;
+  /** 지금 보여 주는 파손 */
+  private damage = INTACT;
   private readonly hood: { mesh: THREE.Mesh; whole: THREE.BufferGeometry }[];
   private readonly screens: ReturnType<typeof displays>;
   private isWiping = true;
@@ -88,12 +91,17 @@ export class Cabin {
     this.sideGlass = sideGlass(this.inside, this.outside);
   }
 
-  /** 정면으로 박은 만큼(0..1) 보닛을 꺾어요. 0이면 멀쩡한 보닛으로 되돌려요. */
-  crumple(amount: number): void {
+  /** 망가진 만큼 보닛을 꺾고 앞유리에 금을 내요. isOld면 금이 벌써 다 퍼져 있어요. */
+  wear(damage: Damage, isOld: boolean): void {
+    if (damage.dents === this.damage.dents) return;
+    const before = crackOf(this.damage), crack = crackOf(damage), amount = wearOf(damage, 'front');
+    this.damage = damage;
     for (const { mesh, whole } of this.hood) {
       if (mesh.geometry !== whole) mesh.geometry.dispose();
       mesh.geometry = amount ? buckle(whole, amount) : whole;
     }
+    if (!crack) this.cracks.close();
+    else if (crack.size !== before?.size) this.cracks.open(crack.x, crack.size, isOld);
   }
 
   /** 실내가 보이는지. 안 보이는 동안에는 손과 계기판을 새로 그리지 않아요. */

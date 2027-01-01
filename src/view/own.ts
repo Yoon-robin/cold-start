@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
 import { PAINTS } from '../net/paints.ts';
+import { bendOf, crackOf, INTACT, isLost, type Damage, type Part } from '../sim/damage.ts';
 import type { Drive } from '../sim/drive.ts';
 import { hash, lerp, smoothstep } from '../sim/random.ts';
+import { crush, darken } from './crush.ts';
+import { Litter } from './litter.ts';
 import type { Surround } from './surround.ts';
-import { livery, buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildPlates, buildTails, buildWheel, dent, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './rally.ts';
+import { livery, buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildPlates, buildTails, buildWheel, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './rally.ts';
 
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
 const DUSK = 0.22;
@@ -43,6 +46,19 @@ const REFLECTION = /* glsl */ `
     float melt = smoothstep(.063, .15, margin + .24 * (clump - .53) + .16 * (grainy - .5));
     if (melt < .06) discard;
     outgoingLight *= (.49 + .51 * melt) * (.65 + .47 * grainy + .23 * clump) * mix(.3, 1., smoothstep(.16, .6, vBody.y));
+  }
+  // 눌린 자리는 칠이 일어나고, 난간에 쓸린 옆면에는 앞뒤로 긴 줄이 남아요. 드러난 바탕은 어두운 잿빛이라 덜 비쳐요.
+  float bare = 0.;
+  if (vGloss > .3 && vGloss < 1.2) {
+    float flake = mix(texture2D(grain, vBody.zy * vec2(.9, 1.7) + vBody.x * .6).r, texture2D(grain, vBody.zy * .23 + vBody.x * .2).r, .45);
+    bare = smoothstep(.56, .64, flake * .5 + vWorn * .42) * step(.03, vWorn);
+    float side = vBody.x < 0. ? rub.x : rub.y;
+    if (side > 0. && abs(vBody.x) > .7) {
+      float band = smoothstep(.3, .44, vBody.y) * (1. - smoothstep(.7, .8, vBody.y));
+      float scrape = mix(texture2D(grain, vec2(vBody.z * .008, vBody.y * .38)).r, texture2D(grain, vec2(vBody.z * .021, vBody.y * .9)).r, .4);
+      bare = max(bare, band * smoothstep(.78 - .4 * side, .86 - .4 * side, scrape));
+    }
+    outgoingLight = mix(outgoingLight, outgoingLight / max(diffuseColor.rgb, vec3(.04)) * vec3(.13, .135, .145), bare * .85);
   }
   if (vGloss > 0.) {
     vec3 upAxis = viewMatrix[1].xyz;
@@ -123,6 +139,15 @@ const REFLECTION = /* glsl */ `
       outgoingLight += (air * vec3(.024, .031, .04) + .27 * night) * frost * (.34 + ice);
       coat = 1.12 * (1. - .77 * frost) * smoothstep(0., .024, margin);
       diffuseColor.a *= (1. - frost) * smoothstep(.002, .022, margin);
+      if (crack.y > 0. && vBody.z < -.05 && abs(vBody.x) < .66 && abs(normal.x) < .9) {
+        vec2 d = vec2(vBody.x - crack.x, (vBody.y - 1.1) * 1.35);
+        float far = length(d), turn = atan(d.y, d.x) * 2.7057 + .55 * (texture2D(grain, d * .018).r - .5);
+        float thin = .0011 + fwidth(far) * .6, spoke = abs(fract(turn) - .5) * far * .37, ring = abs(fract(far * 15. + .22 * sin(turn * 6.283)) - .5) * .067;
+        float web = max(1. - smoothstep(thin * .5, thin * 1.6, spoke), (1. - smoothstep(thin * .5, thin * 1.6, ring)) * step(far, .2) * .7);
+        web = max(web, .55 * exp(-far * far * 420.)) * (1. - smoothstep(crack.y * .35, crack.y, far));
+        outgoingLight += web * (air * .05 + .8 * night + lamps * .2);
+        diffuseColor.a *= 1. - .6 * web;
+      }
       if (vBody.z > 1.45 && abs(vBody.x) < .63) {
         float line = abs(fract(vPanel.y * 12.) - .5);
         float heat = (1. - smoothstep(.01, .094, line)) * smoothstep(.021, .07, margin);
@@ -162,7 +187,7 @@ const REFLECTION = /* glsl */ `
       outgoingLight += (air * vec3(.036, .038, .041) + lamps * .16) * crust * low;
       coat *= low * (1. - .96 * min(1., max(crust, max(salt, film))));
     }
-    outgoingLight += coat * (1. - .85 * vSpokes) * fresnel * (night + glint);
+    outgoingLight += coat * (1. - .85 * vSpokes) * (1. - .75 * bare) * fresnel * (night + glint);
   }
   #ifdef FLIP_SIDED
     outgoingLight = vec3(.0006, .0011, .0013);
@@ -220,9 +245,9 @@ const SMEAR = /* glsl */ `
 function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'glass' | 'shade' | 'lamp' = 'lamp', uniforms: Record<string, THREE.IUniform> = {}): T {
   material.onBeforeCompile = (shader) => {
     if (uniforms.grain) {
-      const varying = 'varying vec3 vBody; varying vec2 vPanel; varying float vGloss, vAxleHeight, vSpokes;\n';
+      const varying = 'varying vec3 vBody; varying vec2 vPanel; varying float vGloss, vAxleHeight, vSpokes, vWorn;\n';
       Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = varying + 'attribute float gloss; uniform float spin;\n' + shader.vertexShader
+      shader.vertexShader = varying + 'attribute float gloss, worn; uniform float spin;\n' + shader.vertexShader
         .replace('#include <color_vertex>', '#include <color_vertex>\n' + SMEAR)
         .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n objectNormal = normalize(mix(objectNormal, vec3(1., position.yz * 1.6), smear)); if(brake) objectNormal.yz=fixedHub*objectNormal.yz;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -235,8 +260,16 @@ function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'glass'
             transformed.x += .006 * sign(position.x) * (1. - smoothstep(-.29, -.235, height));
           }`)
         .replace('#include <project_vertex>',
-          '#include <project_vertex>\n vPanel = uv; vBody = position; vAxleHeight = (mat3(modelMatrix) * transformed).y; vGloss = mix(gloss, .46, vSpokes);');
-      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform samplerCube surround; uniform float blur; uniform vec3 tail; uniform vec3 air;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
+          '#include <project_vertex>\n vPanel = uv; vBody = position; vWorn = worn; vAxleHeight = (mat3(modelMatrix) * transformed).y; vGloss = mix(gloss, .46, vSpokes);');
+      shader.fragmentShader = varying + 'uniform sampler2D grain; uniform samplerCube surround; uniform float blur; uniform vec3 tail; uniform vec3 air; uniform vec2 rub, crack;\n' + shader.fragmentShader
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          // 눌린 철판은 잔주름이 져서 비친 빛이 조각나요. 모양만으로는 주름이 안 나와요.
+          if (vWorn > .01) {
+            vec2 at = vBody.zy + vBody.x * vec2(.37, .61);
+            vec3 fold = vec3(texture2D(grain, at * .021).r, texture2D(grain, at * .033 + .31).r, texture2D(grain, at * .027 + .67).r) - .5;
+            normal = normalize(normal + min(vWorn * 1.6, 1.) * 1.1 * fold);
+          }`)
+        .replace('#include <opaque_fragment>', REFLECTION + '\n#include <opaque_fragment>');
     }
     if (kind === 'lamp') shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
       if(position.z<0.) {
@@ -280,16 +313,23 @@ function placeShade(car: THREE.Object3D, shade: THREE.Mesh, drive: Drive): void 
     0, 0, 1, 0, 0, 0, 0, 1);
 }
 
+interface Panel { readonly mesh: THREE.Mesh; whole: THREE.BufferGeometry; readonly bare: THREE.BufferGeometry; readonly lamp?: number; readonly part?: Part }
+
 /** 다시 보여 줄 때 밖에서 본 내 차. 흔들리는 차체에 그대로 붙여 써요. */
 export class Own {
   readonly group = new THREE.Group();
   private readonly red = keepSharp(new THREE.MeshBasicMaterial({ vertexColors: true }));
   private readonly white = keepSharp(new THREE.MeshBasicMaterial({ vertexColors: true }));
   private readonly shade = createShade();
-  private readonly tails = new THREE.Mesh(buildTails(), this.red);
   private readonly wheels: readonly THREE.Mesh[];
-  /** 부딪히면 찌그러지는 것과 멀쩡할 때의 모양 */
-  private readonly front: { mesh: THREE.Mesh; whole: THREE.BufferGeometry; readonly bare: THREE.BufferGeometry }[];
+  /** 부딪히면 구겨지는 것과 멀쩡할 때의 모양. lamp는 등이 달린 쪽(-1 앞, 1 뒤), part는 떨어져 나가는 것의 이름이에요. */
+  private readonly panels: readonly Panel[];
+  /** 지금 보여 주는 파손과, 떨어져 나가 길에 구르는 것들 */
+  private damage = INTACT;
+  readonly litter = new Litter();
+  /** 옆면이 쓸린 정도(왼쪽, 오른쪽)와 앞유리 금의 자리·크기 */
+  private readonly rub = { value: new THREE.Vector2() };
+  private readonly crack = { value: new THREE.Vector2() };
   private seat: number | null = null;
   private roll = 0;
   /** 휠의 살이 구르며 번져 보이는 정도 0..1 */
@@ -300,8 +340,8 @@ export class Own {
 
   /** surround는 차 둘레를 찍은 그림이에요. */
   constructor(surround: Surround) {
-    const { body, cabin, glass } = buildOwnShell(), wheel = buildWheel();
-    const uniforms = { tail: { value: this.red.color }, air: this.air, spin: this.spin, grain: { value: createGrain() }, surround: { value: surround.texture }, blur: { value: Math.log2(surround.size / 64) } };
+    const { body, cabin, glass, parts } = buildOwnShell(), wheel = buildWheel();
+    const uniforms = { tail: { value: this.red.color }, air: this.air, spin: this.spin, rub: this.rub, crack: this.crack, grain: { value: createGrain() }, surround: { value: surround.texture }, blur: { value: Math.log2(surround.size / 64) } };
     const shell = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true, map: livery() }), 'coat', uniforms);
     const frame = keepSharp(new THREE.MeshLambertMaterial({ vertexColors: true, map: livery(), alphaTest: .36, side: THREE.DoubleSide }), 'coat', uniforms);
     // 반대편 창부터 깊이를 써요. 투과율은 배경색에만 곱하고 후처리가 읽는 알파는 두 번 모두 0으로 남겨요.
@@ -315,9 +355,13 @@ export class Own {
     this.wheels = Array.from({ length: 4 }, () => new THREE.Mesh(wheel, shell));
     for (const each of this.wheels) each.matrixAutoUpdate = false;
     this.shade.matrixAutoUpdate = false;
-    this.front = [new THREE.Mesh(body, shell), new THREE.Mesh(cabin, frame), windows, new THREE.Mesh(buildHeadlamps(), this.white), new THREE.Mesh(buildPlates(MY_NUMBER), shell)].map((mesh) => ({ mesh, whole: mesh.geometry, bare: mesh.geometry }));
+    const panel = (mesh: THREE.Mesh, more: Partial<Panel> = {}): Panel => ({ mesh, whole: mesh.geometry, bare: mesh.geometry, ...more });
+    // 칠하는 차체와 창틀이 맨 앞이에요(dress).
+    this.panels = [panel(new THREE.Mesh(body, shell)), panel(new THREE.Mesh(cabin, frame)), panel(windows), panel(new THREE.Mesh(buildPlates(MY_NUMBER), shell)),
+      panel(new THREE.Mesh(buildHeadlamps(), this.white), { lamp: -1 }), panel(new THREE.Mesh(buildTails(), this.red), { lamp: 1 }),
+      ...Object.entries(parts).map(([part, geometry]) => panel(new THREE.Mesh(geometry, shell), { part: part as Part }))];
     this.driver = new THREE.Mesh(buildDriver(), frame);
-    this.group.add(this.driver, ...this.front.map(({ mesh }) => mesh), this.tails, this.shade, ...this.wheels);
+    this.group.add(this.driver, ...this.panels.map(({ mesh }) => mesh), this.shade, ...this.wheels);
     this.group.visible = false;
     this.group.position.y = -SUNK;
   }
@@ -326,13 +370,13 @@ export class Own {
   paint(seat: number | null): void {
     if (seat === this.seat) return;
     this.seat = seat;
-    this.crumple(0, 0);
-    for (const [i, part] of this.front.entries()) part.mesh.geometry = part.whole = this.dress(i, seat);
+    this.settle(INTACT);
+    for (const [i, panel] of this.panels.entries()) panel.mesh.geometry = panel.whole = this.dress(i, seat);
   }
 
   // 칠은 차체와 창틀에만 있어요.
   private dress(i: number, seat: number | null): THREE.BufferGeometry {
-    const { bare } = this.front[i];
+    const { bare } = this.panels[i];
     if (seat === null) return bare;
     return i < 2 ? repaint(bare, PAINTS[seat]) : bare;
   }
@@ -342,10 +386,10 @@ export class Own {
     const twin = new THREE.Group(), shade = new THREE.Mesh(this.shade.geometry, this.shade.material);
     twin.applyMatrix4(pose);
     twin.position.y -= SUNK;
-    for (const [i, { mesh }] of this.front.entries()) {
-      const part = new THREE.Mesh(this.dress(i, seat), mesh.material);
-      part.renderOrder = mesh.renderOrder;
-      twin.add(part);
+    for (const [i, { mesh }] of this.panels.entries()) {
+      const panel = new THREE.Mesh(this.dress(i, seat), mesh.material);
+      panel.renderOrder = mesh.renderOrder;
+      twin.add(panel);
     }
     for (const [i, { geometry, material }] of this.wheels.entries()) {
       const wheel = new THREE.Mesh(geometry, material);
@@ -354,22 +398,41 @@ export class Own {
       twin.add(wheel);
     }
     shade.matrixAutoUpdate = false;
-    twin.add(new THREE.Mesh(this.tails.geometry, this.red), shade);
+    twin.add(shade);
     placeShade(twin, shade, drive);
     return twin;
   }
 
-  /** 정면으로 박은 자리(at, m)와 세기(0..1)만큼 앞을 찌그러뜨려요. 0이면 멀쩡한 차로 되돌려요. */
-  crumple(at: number, amount: number): void {
-    for (const { mesh, whole } of this.front) {
+  /** 그때까지 망가진 모습으로 바로 바꿔요. 길에 떨어진 것은 치워요. */
+  settle(damage: Damage): void {
+    this.litter.clear();
+    this.wear(damage);
+  }
+
+  /** 망가진 만큼 구기고, 깨진 등을 끄고, 떨어진 것을 떼요. 새로 떨어진 것을 돌려줘요. */
+  private wear(damage: Damage): THREE.Mesh[] {
+    const fallen: THREE.Mesh[] = [];
+    if (damage.dents !== this.damage.dents) for (const { mesh, whole, lamp, part } of this.panels) {
       if (mesh.geometry !== whole) mesh.geometry.dispose();
-      mesh.geometry = amount ? dent(whole, at, amount) : whole;
+      const isHurt = damage.dents.length > 0;
+      mesh.geometry = isHurt ? crush(whole, damage) : whole;
+      if (isHurt && lamp) darken(mesh.geometry, damage, lamp);
+      const isHere = !part || !isLost(damage, part);
+      if (mesh.visible && !isHere) fallen.push(mesh);
+      mesh.visible = isHere;
     }
+    this.damage = damage;
+    this.rub.value.set(...damage.rubs);
+    const crack = crackOf(damage);
+    this.crack.value.set(crack?.x ?? 0, crack?.size ?? 0);
+    return fallen;
   }
 
   /** beam은 전조등의 세기, lit은 등불이 차에 닿는 정도 0..1, tint는 둘레 빛의 색(밝기 1)이에요. */
   update(drive: Drive, beam: number, lit: number, tint: THREE.Color, dt: number): void {
     const { car } = drive;
+    if (drive.damage !== this.damage) for (const mesh of this.wear(drive.damage)) this.litter.toss(mesh, drive);
+    this.litter.update(drive, dt);
     // 등불이 먼데 그대로면 창과 옆선만 스스로 빛나는 것처럼 떠요.
     this.air.value.copy(tint).multiplyScalar(lerp(DUSK, 1, lit));
     placeShade(this.group, this.shade, drive);
@@ -377,7 +440,7 @@ export class Own {
     // 화면이 느리면 덜 빨라도 바퀴가 다 돌지 못해요(MOST_ROLL). 그만큼 번져 보이게 해요.
     // 화면이 고르지 않아도 깜박이지 않게 또렷해질 때는 서서히 해요.
     this.spin.value = Math.max(this.spin.value - dt * 10, smoothstep(6, 15, Math.abs(car.vx)), smoothstep(0.8, 1.5, (Math.abs(car.vx) * dt) / (CAR.wheelRadius * MOST_ROLL)));
-    for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, car.steer, this.roll);
+    for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, car.steer, this.roll, bendOf(this.damage, i));
     this.red.color.copy(TAIL).multiplyScalar(lerp(0.3, 3, car.brake) * Math.min(1, beam * 2.3));
     this.white.color.copy(HEADLAMP).multiplyScalar(beam);
   }

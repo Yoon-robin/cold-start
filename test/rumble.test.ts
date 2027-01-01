@@ -9,7 +9,7 @@ const cruise = () => {
   drive.car.vx = 18;
   return drive;
 };
-const hit = (what: Impact['what'], speed: number): Impact => ({ what, speed, x: 0, z: 0, nx: 1, nz: 0, isFatal: false });
+const hit = (what: Impact['what'], speed: number): Impact => ({ what, speed, x: 0, z: 0, nx: 1, nz: 0, crush: 0, isFatal: false });
 
 test('곧게 달릴 때는 떨지 않고, 많이 미끄러질수록 잔떨림이 커진다', () => {
   const drive = cruise();

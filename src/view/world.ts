@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CAR } from '../sim/car.ts';
+import { isLampBroken, wearOf } from '../sim/damage.ts';
 import { gazeAlong, turnHead, type Drive, type Impact } from '../sim/drive.ts';
 import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
 import { deerInSight } from '../sim/deer.ts';
@@ -53,6 +54,8 @@ const MOUNT = 0.5;
 type Quality = 'low' | 'high';
 /** 전조등의 세기와, 길가의 카메라가 똑바로 마주 볼 때의 배수 */
 const BEAM = 750, FACED = 1.5;
+/** 전조등 둘이 다 깨졌을 때 보닛의 보조등만으로 남는 밝기 */
+const SPOTS = 0.3;
 /** 전조등이 닿는 거리(m) */
 const THROW = { seat: 190, roadside: 300 } as const;
 /** 길가의 카메라가 차보다 앞을 보는 거리(m). 나아가는 쪽을 비워 둬야 달려 나가는 것처럼 보여요. */
@@ -164,8 +167,6 @@ export class World {
   private ignition = Infinity;
   /** 사고가 난 뒤 지난 시간. 멀쩡하면 null */
   private wrecked: number | null = null;
-  /** 앞이 부딪힌 자리(가운데에서 오른쪽으로, m)와 세기(0..1). 앞이 멀쩡하면 null */
-  private dent: { at: number; amount: number } | null = null;
   private now = 0;
   private frame = 0;
   private fade = 0;
@@ -253,7 +254,7 @@ export class World {
     this.spray = new Burst(this.preset.burst * 1.5, this.snowfall.light);
     this.front = new Stormfront(this.snowfall.light);
     this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.deer.group, this.flares.group, this.wreck.group, this.sky.mesh, this.shore.group, this.turbines.group);
-    this.scene.add(this.stage.group, this.twins);
+    this.scene.add(this.stage.group, this.twins, this.own.litter.group);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples, this.preset.shades);
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
@@ -296,7 +297,6 @@ export class World {
     this.seat = view;
     if (!this.stand && !this.replay && !this.portrait) this.isOutside = view === 'chase';
     this.chase.settle();
-    this.bend();
     // 멈춘 화면은 한 장만 다시 그려서, 눈이 옮겨 간 것이 번진 채로 남아요.
     this.post.isCut = true;
   }
@@ -466,7 +466,9 @@ export class World {
   private set isOutside(is: boolean) {
     this.post.shot = is && !this.isChase ? 'roadside' : 'seat';
     if (!is) this.camera.clearViewOffset();
-    this.own.group.visible = this.tail.visible = is;
+    // 차 안에서 달리는 동안에는 겉모습을 안 고쳐요. 그사이 떨어진 것이 이제 와서 떨어지지 않게 바로 맞춰요.
+    if (is && !this.isOutside) this.own.settle(this.drive.damage);
+    this.own.group.visible = this.own.litter.group.visible = this.tail.visible = is;
     this.snowfall.close = !is ? 1.4 : this.isChase ? 3 : 9;
     this.cabin.group.visible = this.rival.beam.visible = !is;
     this.hasGate = !this.stand || this.stand.isOpening || !is;
@@ -526,14 +528,13 @@ export class World {
     Object.assign(this.suspension, { y: drive.height(car.x, car.z), vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 });
     this.neck.reset();
     this.jolt = 0;
-    this.wrecked = this.dent = null;
+    this.wrecked = null;
     this.post.isCut = true;
     this.ruts.lay(car, drive.road, drive.spot.index);
     this.burst.clear();
     this.spray.clear();
-    this.cabin.cracks.close();
-    this.cabin.crumple(0);
-    this.own.crumple(0, 0);
+    this.cabin.wear(drive.damage, true);
+    this.own.settle(drive.damage);
     this.cabin.settle(car.gear);
   }
 
@@ -629,7 +630,10 @@ export class World {
     const beam = this.beam(dt);
     // 우리 눈길은 빛을 온 쪽으로 되돌려서(snow.ts의 ROUGH) 마주 보면 차 앞길이 까매요. 진짜 눈은 앞으로도 흩어 보내니 그만큼 더 비춰요.
     const facing = this.isOutside ? smoothstep(0, 0.8, ((eye.x - car.x) * s - (eye.z - car.z) * c) / Math.hypot(eye.x - car.x, eye.z - car.z)) : 0;
-    this.headlight.intensity = BEAM * beam * lerp(1, FACED, facing);
+    const [left, right] = this.lampsLeft();
+    this.headlight.intensity = BEAM * beam * lerp(1, FACED, facing) * lerp(SPOTS, 1, (left + right) / 2);
+    this.headlight.position.x = (right - left) * 0.5;
+    this.steam(dt);
     this.headlight.distance = THROW[this.isOutside && !this.isChase ? 'roadside' : 'seat'];
     this.deer.update(dt, this.now, drive.course, spot.s, speed, this.isOutside && !this.isChase ? 0 : beam, eye, [this.rival.group, ...this.friends.group.children].filter((car) => car.visible), this.burst);
     this.snowfall.light.uBeam.value = beam;
@@ -659,6 +663,7 @@ export class World {
       const day = new THREE.Color(0.086, 0.109, 0.154).multiplyScalar(weather.lit * (1 - tunnel)), sky = light.clone().add(day.clone().multiplyScalar(lerp(0.55, 1, weather.dawn)));
       light.add(day);
       this.cabin.isInside = this.view === 'cabin' && !this.isOutside;
+      this.cabin.wear(drive.damage, false);
       this.cabin.update({
         steer: car.steer, gear: car.gear, kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light, sky,
         wait: drive.wait, time: drive.time, distance: drive.distance,
@@ -700,20 +705,21 @@ export class World {
     this.suspension.vp += ahead * push * 0.06 * this.shake;
     this.suspension.vr += right * push * 0.05 * this.shake;
     this.burst.hit(impact, this.drive.height(x, z));
-    if (!isFatal) return;
-    this.wrecked = 0;
-    const side = (x - car.x) * c + (z - car.z) * s;
-    // 스친 사고에서는 앞이 멀쩡해요.
-    if (ahead < -0.4) this.dent = { at: clamp(side, -0.7, 0.7), amount: push / 18 };
-    this.bend();
-    this.cabin.cracks.open(clamp(side * 0.7, -0.5, 0.5), 0.35 + push * 0.035);
+    if (isFatal) this.wrecked = 0;
   }
 
-  /** 부딪힌 앞을 꺾어요. 보이는 쪽만 꺾어 부딪힌 순간의 셈을 줄이고, 시점을 바꾸면 다시 불러요. */
-  private bend(): void {
-    if (!this.dent) return;
-    const { at, amount } = this.dent;
-    if (this.isOutside) this.own.crumple(at, amount); else this.cabin.crumple(amount);
+  /** 켜져 있는 전조등(왼쪽, 오른쪽). 겉만 망가지는 설정이면 등이 깨져 보여도 앞길은 그대로 밝혀요. */
+  private lampsLeft(): [number, number] {
+    const { damage, damageMode } = this.drive, lit = (x: number) => Number(damageMode !== 'full' || !isLampBroken(damage, x, -1));
+    return [lit(-0.63), lit(0.63)];
+  }
+
+  /** 앞이 깊이 눌리면 깨진 라디에이터에서 김이 새요. 달리면 바람에 흩어져 안 보여요. */
+  private steam(dt: number): void {
+    const { car, damage, speed } = this.drive, leak = smoothstep(0.5, 1, wearOf(damage, 'front')) * smoothstep(9, 2, speed);
+    if (!leak || dt < 0.001) return;
+    const s = Math.sin(car.psi), c = Math.cos(car.psi);
+    this.burst.steam(car.x + s * 1.75, this.drive.height(car.x + s * 1.75, car.z - c * 1.75) + 0.72, car.z - c * 1.75, 16 * leak * dt);
   }
 
   /** 불 꺼진 차에 시동을 걸어요. 잠시 뒤 등이 켜져요. */
@@ -922,7 +928,7 @@ export class World {
   /** 밖에서 본 내 차에 비칠 둘레를 찍어요. 장면이 바뀌면 여섯 쪽을 다, 그 뒤로는 한 쪽씩이에요. */
   private renderSurround(): void {
     // 비춘 그림을 칠에 쓰는 차는 그 그림을 찍을 때 함께 있으면 안 돼요.
-    const hidden = [this.own.group, this.twins, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.friends.tags].filter(({ visible }) => visible);
+    const hidden = [this.own.group, this.own.litter.group, this.twins, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.friends.tags].filter(({ visible }) => visible);
     for (const each of hidden) each.visible = false;
     const { x, y, z } = this.body.position;
     this.surround.render(this.renderer, this.scene, new THREE.Vector3(x, y + 0.9, z), this.post.isCut);

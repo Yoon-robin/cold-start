@@ -5,13 +5,14 @@ import { buildField, rankIn, trimRows, type Row } from './sim/field.ts';
 import { fetchTakes } from './audio/takes.ts';
 import { Voice } from './audio/voice.ts';
 import type { Controls } from './sim/car.ts';
+import { INTACT } from './sim/damage.ts';
 import { Course, Drive, PENALTY, SPLIT, SPRINT, type Cause, type Mode } from './sim/drive.ts';
 import { Road } from './sim/road.ts';
 import { buildGoals, buildMatch, buildSteps, chooseTarget, findGoal, gapTo, GUIDE, type Goal, type Target } from './sim/goal.ts';
 import { callCorner, Caller, isCornerOf, paceOf, wasTooFast, type Corner } from './sim/notes.ts';
 import { Tape } from './sim/tape.ts';
 import { compareBends, type Bend } from './sim/trace.ts';
-import { describeGap, describeFarthest, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, nameTarget } from './ui/hud.ts';
+import { describeDamage, describeGap, describeFarthest, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, nameTarget } from './ui/hud.ts';
 import { Lobby } from './ui/lobby.ts';
 import { bindTaps, holdGas, Input, type Action } from './ui/input.ts';
 import { buildLink, parseLink, parseRoomLink } from './ui/link.ts';
@@ -163,7 +164,7 @@ function paintSliders(): void {
 }
 
 function applySettings(): void {
-  for (const name of ['quality', 'view', 'assist', 'light', 'sight', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
+  for (const name of ['quality', 'view', 'assist', 'damage', 'light', 'sight', 'volume', 'engine', 'road', 'music'] as const) field(name).value = String(settings[name]);
   for (const name of ['hasCalls', 'hasAutoGas', 'hasShake', 'hasLens'] as const) field(name).checked = settings[name];
   paintSliders();
   isStale = true;
@@ -173,6 +174,8 @@ function applySettings(): void {
   world.shake = settings.hasShake ? 1 : 0;
   world.setLens(settings.hasLens);
   drive.assist = settings.assist;
+  drive.damageMode = settings.damage;
+  if (settings.damage === 'off') drive.damage = INTACT;
   document.documentElement.classList.toggle('autoGas', settings.hasAutoGas);
   voice.isOn = settings.hasCalls;
   voice.volume = settings.volume;
@@ -263,7 +266,7 @@ function holdVeil(): void {
   else if (veil?.playState === 'paused') veil.play();
 }
 
-/** 메뉴에서 "끝까지"를 고르는 동안의 눈보라 세기 */
+/** 메뉴에서 "무한 주행"을 고르는 동안의 눈보라 세기 */
 const STORM = 0.7;
 const isStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -315,7 +318,7 @@ function start(mode: Mode, corner?: Corner): void {
   show('driving');
 }
 
-/** 사고가 나거나 숲에 박힌 자리의 길 위에서 이어 달려요. "그냥 달리기"는 저절로, "정상"은 결과 창에서 고르면 시간을 더하고요. */
+/** 사고가 나거나 숲에 박힌 자리의 길 위에서 이어 달려요. "자유 주행"은 저절로, "정상까지"는 결과 창에서 고르면 시간을 더하고요. */
 function recover(): void {
   dissolve();
   // 다시 세운 차는 출발하기 전이라, 여기서 메뉴로 나가면 keepDistance가 남기지 않아요.
@@ -329,6 +332,9 @@ function recover(): void {
 
 const pickTarget = () => { target = drive.mode === 'sprint' && drive.isRanked ? chooseTarget(best, goals, friend) : undefined; };
 
+/** 성능까지 망가지는 설정에서, 엔진이 얼마나 남았는지 */
+const describePower = () => { const power = Math.round((drive.fitness?.power ?? 1) * 100); return power < 100 ? `, 엔진 출력 ${power}%` : ''; };
+
 function carryOn(): void {
   if (drive.practice) {
     drive = crashed!;
@@ -337,7 +343,7 @@ function carryOn(): void {
     pickTarget();
   }
   recover();
-  toast(`벌점 ${PENALTY}초`);
+  toast(`벌점 ${PENALTY}초${describePower()}`);
 }
 
 /** 함께 달리는 차나 지난번에 멈춘 차와 같이 보여 줘요. */
@@ -476,7 +482,8 @@ function advanceRace(controls: Controls, dt: number): void {
 
 function restart(): void {
   if (drive.practice) return drive.outcome?.kind === 'finish' ? start(crashed!.mode) : practise();
-  if (drive.mode === 'free' && drive.distance > 0) recover();
+  // 저절로 다시 세울 때와 달리, 직접 고르면 차도 고쳐요.
+  if (drive.mode === 'free' && drive.distance > 0) { drive.damage = INTACT; recover(); }
   else start(drive.mode);
 }
 
@@ -699,10 +706,10 @@ function paintBends(): void {
     if (!bend) return [];
     const item = document.createElement('p');
     item.className = name;
-    item.append(Object.assign(document.createElement('small'), { textContent: title }), `${callCorner(bend.note)} ${bend.gap < 0 ? '−' : '+'}${Math.abs(bend.gap).toFixed(2)}초`);
+    item.append(Object.assign(document.createElement('small'), { innerHTML: `<span>시간을 </span>${title}` }), `${callCorner(bend.note)} ${bend.gap < 0 ? '−' : '+'}${Math.abs(bend.gap).toFixed(2)}초`);
     return [item];
   };
-  box.querySelector('figcaption')!.replaceChildren(...tell('lost', '시간을 가장 잃은 곳', worst), ...tell('won', '시간을 가장 번 곳', finest));
+  box.querySelector('figcaption')!.replaceChildren(...tell('lost', '가장 잃은 곳', worst), ...tell('won', '가장 번 곳', finest));
 }
 
 function paintMore(rows: [string, string][]): void {
@@ -774,8 +781,8 @@ function finish(): void {
   const [ran, unit] = formatDistance(drive.distance).split('\u00a0');
   get('resultMain').textContent = isFinish ? formatTime(drive.time) : ran;
   if (!isFinish) get('resultMain').append(Object.assign(document.createElement('small'), { textContent: `${unit} 주행` }));
-  // 완주하면 목표와 견준 것이 먼저라, 견줄 데 없는 최고 속도는 빼요.
-  const more: [string, string][] = isFinish ? [] : [['최고 속도', `${Math.round(drive.topSpeed * 3.6)} km/h`]];
+  // 완주하면 목표와 견준 것이 먼저라, 견줄 데 없는 최고 속도는 빼요. 차가 망가졌으면 그 자리에 대신 적어요. 줄이 늘면 눕힌 휴대폰에서 단추가 잘려요.
+  const more: [string, string][] = isFinish ? [] : [drive.fitness ? ['차 파손', describeDamage(drive.damage)] : ['최고 속도', `${Math.round(drive.topSpeed * 3.6)} km/h`]];
   const longest = Math.round(drive.longestSlide), slideRecord = Math.round(before.slide);
   if (longest > 10) more.push(['가장 긴 드리프트', `${longest}\u00a0m${longest > slideRecord ? (slideRecord ? ', 새 기록' : '') : longest === slideRecord ? ', 최고 기록과 같음' : `, 최고 ${slideRecord}\u00a0m`}`]);
   if (drive.mode === 'endless') more.unshift(describeReach(drive.distance, before.endless));
@@ -847,7 +854,7 @@ function toast(text: string): void {
   toastTimer = setTimeout(() => box.hidePopover(), 2600);
 }
 
-/** "끝까지"를 오래 달린 판은 옆 키를 잘못 눌러 잃지 않게 한 번 더 물어요. */
+/** "무한 주행"을 오래 달린 판은 옆 키를 잘못 눌러 잃지 않게 한 번 더 물어요. */
 let askedAt = -Infinity;
 function canRestart(): boolean {
   // 다 닿고 방으로 돌아가기 전에 눌러도 방을 두고 혼자 달리지 않아요.
@@ -1019,6 +1026,7 @@ function bind(): void {
       hasCalls: field('hasCalls').checked,
       hasAutoGas: field('hasAutoGas').checked,
       assist: field('assist').value,
+      damage: field('damage').value,
       hasShake: field('hasShake').checked,
       hasLens: field('hasLens').checked,
     });
@@ -1136,7 +1144,7 @@ function frame(dt: number): void {
   // 중계 화면을 보다가 메뉴나 방으로 가도 자막이 걷히고 달리는 표시가 돌아와요.
   get('slate').hidden = !world.isOpening;
   document.documentElement.classList.toggle('opening', world.isOpening);
-  // "끝까지"에 손을 올리면 쫓아올 눈보라가 메뉴에도 몰아쳐요.
+  // "무한 주행"에 손을 올리면 쫓아올 눈보라가 메뉴에도 몰아쳐요.
   world.bluster = screen === 'menu' && !isStill() && document.querySelector('.way[data-mode=endless]:is(:hover, :focus-visible)') ? STORM : 0;
   input.rumble(settings.hasShake && screen === 'driving' ? rumble.update(drive, dt) : STILL, performance.now());
   // 장치가 멈춰 있으면 소리의 시계도 멈춰서, 바꾸라는 말이 한때에 쌓이기만 해요.

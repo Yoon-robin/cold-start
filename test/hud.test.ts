@@ -35,14 +35,14 @@ test('목표는 다섯이라 어느 목표와 견주는지 말한다', () => {
   assert.equal(nameTarget({ ...goal, name: '친구' }), '친구');
 });
 
-test('"끝까지"의 결과는 최고 기록까지 얼마나 모자랐는지, 얼마나 더 갔는지 말한다', () => {
+test('"무한 주행"의 결과는 최고 기록까지 얼마나 모자랐는지, 얼마나 더 갔는지 말한다', () => {
   assert.deepEqual(describeReach(4000, 0), ['최고 기록', '첫 기록']);
   assert.deepEqual(describeReach(0, 0), ['최고 기록', '아직 없음']);
   assert.deepEqual(describeReach(6550.4, 6670), ['최고 기록 6.67\u00a0km', '120\u00a0m 부족']);
   assert.deepEqual(describeReach(6670.2, 6670), ['이전 기록 6.67\u00a0km', '1\u00a0m 더 멀리']);
 });
 
-test('완주하지 못한 "정상"에서는 늘어난 거리를 최장 거리처럼 적지 않는다', () => {
+test('완주하지 못한 "정상까지"에서는 늘어난 거리를 최장 거리처럼 적지 않는다', () => {
   assert.deepEqual(describeFarthest(629, 34), ['이전 기록 34\u00a0m', '595\u00a0m 더 멀리']);
   assert.deepEqual(describeFarthest(120, 629), ['최장 거리', '629\u00a0m']);
   assert.deepEqual([describeFarthest(34.6, 34), describeFarthest(300, 0)], [null, null]);

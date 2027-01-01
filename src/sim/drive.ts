@@ -1,4 +1,5 @@
 import { CAR, clutchSlip, createCar, hit, stepCar, type Assist, type Car, type Controls } from './car.ts';
+import { addDent, addRub, crushOf, fitnessOf, INTACT, type Damage, type DamageMode, type Fitness } from './damage.ts';
 import { CELL, Forest } from './forest.ts';
 import { findExcess, findNext, type Corner, type Entry } from './notes.ts';
 import { clamp, lerp, smoothstep } from './random.ts';
@@ -12,8 +13,8 @@ export const SPLIT = 500;
 export type Mode = 'sprint' | 'endless' | 'free';
 export type Cause = StopKind | 'tree' | 'lamp' | 'rail' | 'wall' | 'lost' | 'storm';
 type Outcome = { kind: 'finish' } | { kind: 'crash'; cause: Cause };
-/** 부딪힌 자리(x, z)와 차가 밀려나는 쪽(nx, nz). post는 길가의 반사 봉이라 밟고 지나가며 소리만 나요. isFatal은 이 충돌로 판이 끝났는지예요. */
-export interface Impact { what: StopKind | 'rail' | 'wall' | 'tree' | 'lamp' | 'post'; speed: number; x: number; z: number; nx: number; nz: number; isFatal: boolean }
+/** 부딪힌 자리(x, z)와 차가 밀려나는 쪽(nx, nz). post는 길가의 반사 봉이라 밟고 지나가며 소리만 나요. crush는 차체가 눌린 정도(0..1), isFatal은 이 충돌로 판이 끝났는지예요. */
+export interface Impact { what: StopKind | 'rail' | 'wall' | 'tree' | 'lamp' | 'post'; speed: number; x: number; z: number; nx: number; nz: number; crush: number; isFatal: boolean }
 
 export interface Catch { length: number; time: number }
 
@@ -23,7 +24,7 @@ const SUBSTEP = 1 / 240;
 /** 이보다 크게 벌어지면 드리프트로 쳐요(rad). */
 const SLIDE_FROM = 0.17;
 /**
- * "끝까지"에서 뒤따라오는 눈보라. speed(m/s)로 와서 1 km마다 gain(m/s)씩 빨라져요.
+ * "무한 주행"에서 뒤따라오는 눈보라. speed(m/s)로 와서 1 km마다 gain(m/s)씩 빨라져요.
  * 출발할 때는 lead(m) 뒤에 있고, settle(m)을 달리는 동안 다가와서 그 뒤로는 wave(m)마다 far와 near 사이를 오가요.
  * 잘 달려도 far보다 멀리 떼어 놓을 수는 없어요. 멀리 두면 몇 분 동안 쫓기는 줄도 모르고 달리다 갑자기 끝나요.
  */
@@ -136,7 +137,7 @@ const ASTRAY = 12;
 /** 굽이를 연습할 때 굽이보다 이만큼(m) 앞에서 출발해, 이만큼(m) 지나서도 길 위에 있으면 돈 거예요. 앞이 짧으면 사고 난 속도까지 못 올려서 연습이 안 돼요. */
 const PRACTICE = { runup: 180, after: 20 } as const;
 
-/** "정상"에서 사고가 난 뒤 이어 달리면 더하는 시간(초). 더하지 않으면 브레이크를 안 밟고 박으며 달려도 서툴게나마 조심해서 달린 것과 시간이 같아요. */
+/** "정상까지"에서 사고가 난 뒤 이어 달리면 더하는 시간(초). 더하지 않으면 브레이크를 안 밟고 박으며 달려도 서툴게나마 조심해서 달린 것과 시간이 같아요. */
 export const PENALTY = 10;
 
 /** 여럿이 출발할 때 앞에서부터 slot번째 자리 */
@@ -152,16 +153,19 @@ export class Drive {
   readonly practice: Corner | null;
   readonly car: Car;
   assist: Assist = 'normal';
+  damageMode: DamageMode = 'looks';
+  /** 이 판에서 망가진 정도. 이어 달려도 남아요. */
+  damage: Damage = INTACT;
   spot: Spot;
   /** 처음 페달을 밟은 때부터 잰 시간(초) */
   time = 0;
   started = false;
   outcome: Outcome | null = null;
   readonly splits: number[] = [];
-  /** "정상"을 달린 자취. 최고 기록이면 다음 판에 함께 달려요. */
+  /** "정상까지"를 달린 자취. 최고 기록이면 다음 판에 함께 달려요. */
   readonly trace: number[] = [];
   topSpeed = 0;
-  /** "정상"에서 사고 뒤에 이어 달린 횟수 */
+  /** "정상까지"에서 사고 뒤에 이어 달린 횟수 */
   rescues = 0;
   /** 이어 달리며 더한 시간(초) */
   fined = 0;
@@ -219,7 +223,7 @@ export class Drive {
   /** 기록과 상관없이 그 굽이 앞에서 출발해 그 굽이만 돌아요. */
   static practise(course: Course, corner: Corner): Drive { return new Drive('free', course, Math.max(0, corner.s - PRACTICE.runup), corner); }
 
-  /** 여럿이 두 줄로 서서 "정상"을 출발해요. 앞에서부터 slot번째 자리예요. */
+  /** 여럿이 두 줄로 서서 "정상까지"를 출발해요. 앞에서부터 slot번째 자리예요. */
   static lineUp(course: Course, slot: number): Drive { const { s, lat } = gridSpot(slot); return new Drive('sprint', course, s, null, slot, lat); }
 
   get road(): Road { return this.course.road; }
@@ -245,6 +249,8 @@ export class Drive {
   get isSliding(): boolean { return this.slideAngle > SLIDE_FROM; }
   /** 길 밖 눈밭에 나갔는지. 정상 휴게소의 마당은 길이에요. */
   get isOff(): boolean { const { s, lat } = this.spot; return Math.abs(lat) > RAIL_LAT && this.road.inYard(s, lat) < 0.5; }
+  /** 망가져서 줄어든 달리는 힘. 겉만 망가지는 설정이면 늘 멀쩡해요. */
+  get fitness(): Fitness | undefined { return this.damageMode === 'full' && this.damage.dents.length ? fitnessOf(this.damage) : undefined; }
   /** 뒤따라오는 눈보라까지 남은 거리(m) */
   get lead(): number { return this.spot.s - this.front; }
   /** 뒤따라오는 눈보라가 얼마나 다가왔는지 0..1 */
@@ -285,8 +291,8 @@ export class Drive {
 
   /** 지금 모습만 베낀 주행. 이 차가 더 움직여도 그대로예요. 길과 셈은 함께 써요. */
   copy(): Drive {
-    const { front, distance, lean, scrape, time, started, outcome, crank, flare, wait, pedal, revs } = this;
-    return Object.assign(Object.create(this) as Drive, { car: { ...this.car }, spot: { ...this.spot }, front, distance, lean, scrape, time, started, outcome, crank, flare, wait, pedal, revs });
+    const { front, distance, lean, scrape, damage, time, started, outcome, crank, flare, wait, pedal, revs } = this;
+    return Object.assign(Object.create(this) as Drive, { car: { ...this.car }, spot: { ...this.spot }, front, distance, lean, scrape, damage, time, started, outcome, crank, flare, wait, pedal, revs });
   }
 
   height(x: number, z: number): number {
@@ -323,7 +329,7 @@ export class Drive {
     while (this.time >= (this.trace.length / 3) * TRACE_STEP) addMark(this.trace, this.road, this.spot, this.car.psi);
   }
 
-  /** 온 거리는 그대로 두고, 차를 지금 자리의 길 위에 다시 세워요. "정상"에서는 시간을 penalty(초)만큼 더해요. */
+  /** 온 거리는 그대로 두고, 차를 지금 자리의 길 위에 다시 세워요. "정상까지"에서는 시간을 penalty(초)만큼 더해요. */
   recover(penalty = PENALTY): void {
     if (this.mode === 'sprint') {
       this.rescues++;
@@ -396,7 +402,7 @@ export class Drive {
     const rise = (dx: number, dz: number) =>
       (this.height(car.x + dx, car.z + dz) - this.height(car.x - dx, car.z - dz)) / (2 * Math.hypot(dx, dz));
     const deep = smoothstep(3.5, 5, a) * (1 - p.tunnel);
-    // 끝까지 달릴 때는 새로 쌓이는 눈이 길을 점점 미끄럽게 해요.
+    // "무한 주행"에서는 새로 쌓이는 눈이 길을 점점 미끄럽게 해요.
     const fresh = this.mode === 'endless' ? this.storm * 0.07 : 0;
     const packed = lerp(0.7 - fresh, 0.86, p.tunnel);
     const grade = (at: number) => (road.at(at + 3).y - road.at(at - 3).y) / 6;
@@ -414,7 +420,7 @@ export class Drive {
       riseAhead: rise(s * 1.3, -c * 1.3),
       riseRight: rise(c * 0.75, s * 0.75),
       load: clamp(1 + (crest * car.vx * car.vx) / 9.81, 0.55, 1.35),
-    }, this.assist, dt);
+    }, this.assist, dt, this.fitness);
     if (deep > dig) {
       // 눈둑은 바깥으로 미끄러질수록 세게 받아요. 돌아올 때 미는 힘은 눈의 저항보다 작게 둬요.
       const angle = car.psi - p.psi, side = Math.sign(this.spot.lat);
@@ -493,6 +499,7 @@ export class Drive {
     const keep = Math.exp(-SCRAPE.slow * scrape.force * dt);
     car.vx *= keep;
     car.vy *= keep;
+    if (this.damageMode !== 'off') this.damage = addRub(this.damage, scrape.fy, scrape.force * this.speed * dt);
     const force = scrape.force * Math.exp(-dt / SCRAPE.fade);
     this.scrape = force < 0.02 ? SMOOTH : { ...scrape, force };
   }
@@ -506,7 +513,7 @@ export class Drive {
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
     if (Math.abs(dx * s - dz * c) > CAR.halfLength || Math.abs(dx * c + dz * s) > CAR.halfWidth) return;
     this.trodden = post;
-    this.impacts.push({ what: 'post', speed: this.speed, x: car.x + dx, z: car.z + dz, nx: -s, nz: c, isFatal: false });
+    this.impacts.push({ what: 'post', speed: this.speed, x: car.x + dx, z: car.z + dz, nx: -s, nz: c, crush: 0, isFatal: false });
   }
 
   /** 둥근 기둥에 부딪혀요. */
@@ -583,8 +590,10 @@ export class Drive {
     if (what === 'rail' || what === 'wall') this.scrape = { force: 1, fx, fy };
     const speed = hit(car, fx, fy, nx, nz, depth, 0.2, 0.35);
     if (speed < 0.5) return;
+    const crush = this.damageMode === 'off' ? 0 : crushOf(speed);
+    if (crush) this.damage = addDent(this.damage, fy, -fx, nx * c + nz * s, nz * c - nx * s, speed);
     const isFatal = !this.outcome && into > CRASH_SPEED;
-    this.impacts.push({ what, speed, x: car.x + s * fx + c * fy, z: car.z - c * fx + s * fy, nx, nz, isFatal });
+    this.impacts.push({ what, speed, x: car.x + s * fx + c * fy, z: car.z - c * fx + s * fy, nx, nz, crush, isFatal });
     if (isFatal) this.outcome = { kind: 'crash', cause: what };
   }
 

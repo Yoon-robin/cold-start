@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
+import { INTACT } from '../src/sim/damage.ts';
 import { buildTop } from '../src/view/cabin-console.ts';
 import { PANE } from '../src/view/cabin-light.ts';
 import { Cabin, EYE } from '../src/view/cabin.ts';
@@ -56,8 +57,8 @@ test('실내 두 화면은 한 번에 갱신하고, 출발 신호가 지난 뒤�
     assert.ok(!draw(7.1, 0).includes('눈길'));
     cabin.settle(-1);
     assert.equal(draw(0, 0, -1)[0], 'R');
-    cabin.crumple(.9);
-    cabin.crumple(0);
+    cabin.wear({ dents: [{ x: .4, z: -2, nx: 0, nz: 1, deep: .4 }], rubs: [0, 0] }, false);
+    cabin.wear(INTACT, false);
   } finally {
     if (original) Object.defineProperty(globalThis, 'document', original);
     else Reflect.deleteProperty(globalThis, 'document');

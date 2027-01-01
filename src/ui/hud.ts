@@ -1,3 +1,4 @@
+import { INTACT, wearOf, type Damage, type Zone } from '../sim/damage.ts';
 import { SPRINT, type Drive, type Catch } from '../sim/drive.ts';
 import { gapOver, toHundredths, type Goal, type Target } from '../sim/goal.ts';
 import { callCorner, findFast, findNext, nameCorner, paceOf, STORM_NEAR } from '../sim/notes.ts';
@@ -35,14 +36,24 @@ export function describeGap(seconds: number, rival: string) {
   return { side, number: `${side < 0 ? '−' : '+'}${size}`, words: `${rival}보다 ${side < 0 ? '빠름' : '느림'}` };
 }
 
-/** 아직 완주하지 못한 "정상"에서 이 길의 가장 멀리 간 거리와 견준 결과 한 줄. 지난번과 같은 곳이면 없어요. */
+/** 아직 완주하지 못한 "정상까지"에서 이 길의 가장 멀리 간 거리와 견준 결과 한 줄. 지난번과 같은 곳이면 없어요. */
 export function describeFarthest(distance: number, before: number): [string, string] | null {
   const gain = distance - before;
   if (!before || Math.abs(gain) <= 1) return null;
   return gain < 0 ? ['최장 거리', formatDistance(before)] : [`이전 기록 ${formatDistance(before)}`, `${formatDistance(gain)} 더 멀리`];
 }
 
-/** "끝까지"의 결과 한 줄: 최고 기록과 얼마나 차이 나는지 [이름, 값] */
+const ZONES: readonly [Zone, string][] = [['front', '앞쪽'], ['rear', '뒤쪽'], ['left', '왼쪽'], ['right', '오른쪽']];
+/** 그보다 덜 망가졌으면 알리지 않는 정도와, 심하다고 하는 정도 */
+const HURT = { from: 0.08, badly: 0.55 } as const;
+/** 가장 많이 망가진 쪽부터 둘까지. 셋이 넘으면 수만 적어야 좁은 화면에서 한 줄이에요. 멀쩡하면 빈 글이에요. */
+export function describeDamage(damage: Damage): string {
+  const [worst, ...rest] = ZONES.map(([zone, name]) => ({ name, wear: wearOf(damage, zone) })).filter(({ wear }) => wear > HURT.from).sort((a, b) => b.wear - a.wear)
+    .map(({ name, wear }) => `${name} ${wear > HURT.badly ? '심함' : '약함'}`);
+  return rest.length > 1 ? `${worst} 외 ${rest.length}곳` : [worst, ...rest].join(', ');
+}
+
+/** "무한 주행"의 결과 한 줄: 최고 기록과 얼마나 차이 나는지 [이름, 값] */
 export function describeReach(distance: number, before: number): [string, string] {
   if (!before) return ['최고 기록', distance ? '첫 기록' : '아직 없음'];
   const isBest = distance > before;
@@ -94,7 +105,7 @@ export function land(from: Box, to: HTMLElement): void {
   flying.animate([{ transform: toPlace(from, text), color: light }, { color: light, offset: edge - 0.05 }, { color, offset: edge + 0.05 }, { transform: 'none', color }], { duration: FLIGHT, easing: 'cubic-bezier(.45, 0, .15, 1)' }).onfinish = () => flying.remove();
 }
 
-/** 결과로 옮겨 갈 숫자가 지금 화면 어디에 있는지. "정상"은 시간, "끝까지"는 달린 거리예요. 그 숫자를 보여 주고 있지 않으면 없어요. */
+/** 결과로 옮겨 갈 숫자가 지금 화면 어디에 있는지. "정상까지"는 시간, "무한 주행"은 달린 거리예요. 그 숫자를 보여 주고 있지 않으면 없어요. */
 export function findScore(text: string): DOMRect | undefined {
   const shown = [get('time'), get('far')].find((element) => element.textContent === text && element.checkVisibility({ opacityProperty: true }));
   return shown && boxOf(shown);
@@ -129,7 +140,7 @@ function describeRival(target: Target | undefined, goal: Goal | undefined, isNew
   return `${goal ? `\n다음 목표 ${formatGoal(goal)}` : ''}\n같이 달리는 차: 내 최고 기록`;
 }
 
-/** "끝까지"에서 최고 기록이 이만큼(m) 남으면 간 거리 대신 남은 거리를 보여 줘요. */
+/** "무한 주행"에서 최고 기록이 이만큼(m) 남으면 간 거리 대신 남은 거리를 보여 줘요. */
 const CLOSING = 500;
 
 /** 잡은 드리프트를 이만큼(초) 보여 주고, 이보다 짧은 것(m)은 말하지 않아요. 눈길에서는 굽이마다 조금씩 흘러서, 다 말하면 번쩍이기만 해요. */
@@ -159,6 +170,9 @@ export class Hud {
   private readonly slideLine = this.slide.querySelector('i')!;
   private readonly slideNote = this.slide.querySelector('small')!;
   private readonly rev = get('rev');
+  /** 성능까지 망가지는 설정에서, 망가진 쪽만 색이 드는 작은 차 그림 */
+  private readonly state = document.getElementById('state') as unknown as SVGElement;
+  private damage = INTACT;
   private readonly note = get('note');
   private readonly after = get('after');
   private readonly hint = get('hint');
@@ -183,8 +197,10 @@ export class Hud {
 
   set isVisible(value: boolean) { this.root.hidden = !value; }
 
-  /** 굽이 표지(shown)는 그대로 둬요. 여기서 잊으면 다음 update가 바뀐 줄 몰라 지난 판의 표지가 남아요. */
-  /** 달리던 판으로 돌아올 때는 이미 지난 구간의 수를 알려 줘요. 안 그러면 그 구간의 차이를 다시 띄워요. */
+  /**
+   * 달리던 판으로 돌아올 때는 이미 지난 구간의 수(splits)를 알려 줘요. 안 그러면 그 구간의 차이를 다시 띄워요.
+   * 굽이 표지(shown)는 그대로 둬요. 여기서 잊으면 다음 update가 바뀐 줄 몰라 지난 판의 표지가 남아요.
+   */
   reset(splits = 0): void {
     this.splits = splits;
     this.stuck = this.deltaUntil = this.toBeat = 0;
@@ -227,7 +243,19 @@ export class Hud {
     write(this.slideNote, isLost ? '실패' : isBeaten && isRecent ? (best.slide ? '새 기록' : '이번 주행 최고') : hasTarget ? `최고 ${Math.round(this.toBeat)} m` : '');
   }
 
-  /** target은 "정상"에서 함께 달리며 견주는 상대, goal은 다음에 넘을 목표예요. */
+  private showState({ damage, fitness }: Drive): void {
+    this.state.toggleAttribute('hidden', !fitness);
+    if (!fitness || damage.dents === this.damage.dents) return;
+    this.damage = damage;
+    for (const path of this.state.querySelectorAll<SVGPathElement>('path[data-zone]')) {
+      const wear = wearOf(damage, path.dataset.zone as Zone);
+      path.classList.toggle('hurt', wear > HURT.from);
+      path.classList.toggle('badly', wear > HURT.badly);
+    }
+    this.state.setAttribute('aria-label', `차 파손: ${describeDamage(damage)}`);
+  }
+
+  /** target은 "정상까지"에서 함께 달리며 견주는 상대, goal은 다음에 넘을 목표예요. */
   update(drive: Drive, best: Best, target: Target | undefined, goal: Goal | undefined, dt: number, race: Race | null = null): void {
     this.waited += dt;
     if (this.waited < REST) return;
@@ -235,7 +263,7 @@ export class Hud {
     this.waited = 0;
     const { car, mode } = drive;
     const v = drive.speed;
-    // "그냥 달리기"에서는 재촉하는 것 없이 온 거리만 보여요.
+    // "자유 주행"에서는 재촉하는 것 없이 온 거리만 보여요.
     const isFree = mode === 'free';
     write(this.time, drive.practice ? '' : isFree ? formatDistance(drive.distance) : formatTime(drive.time));
     const whole = mode === 'sprint' ? SPRINT : best.endless || 5000, left = Math.max(0, whole - drive.distance);
@@ -251,6 +279,7 @@ export class Hud {
     const isNewCatch = drive.caught !== null && drive.caught !== this.caught;
     this.showSlide(drive, best);
     write(this.gear, car.gear < 0 ? 'R' : String(car.gear + 1));
+    this.showState(drive);
     this.rev.style.setProperty('--rev', Math.min(1, drive.rpm / 7000).toFixed(3));
 
     // 끝난 뒤의 굽이는 달릴 일이 없으니 알리지 않아요. 출발 간판을 지나기 전에는 간판을 가려요.

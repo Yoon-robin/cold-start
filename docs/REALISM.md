@@ -1,16 +1,18 @@
 # 진짜처럼 보이는가
 
-보이는 것의 기준은 우리의 지난 버전이 아니라 **진짜 밤길 사진**이에요. 여기에는 지금 꼽히는 흠, 재는 법, 진짜 사진에서 잰 값을 둬요. 규칙은 [LOOP.md](LOOP.md), 지난 점수는 [HISTORY.md](HISTORY.md)에 있어요.
+보이는 것은 우리의 지난 버전이 아니라 **진짜 밤길 사진**과 견줘요. 여기에는 지금 꼽히는 흠, 재는 법, 진짜 사진에서 잰 값을 둬요. 규칙은 [LOOP.md](LOOP.md), 지난 점수는 [HISTORY.md](HISTORY.md)에 있어요.
 
 ## 지금 (188차례)
 
-진짜 사진 넷과 섞어 줄 세우면 진짜는 2.5등이에요. 운전석에서 본 장면은 188차례에 12.7 → 12.3등이 됐고(128번 가운데 86번 앞섬), 밖에서 본 차와 늘 보는 길과 숲은 그대로였어요. 순위의 숫자는 함께 섞은 옛것에 따라 달라져서 차례끼리 견줄 수 없어요. 가장 낮은 것은 여전히 차가 크게 보이는 장면이에요(`mixed`의 replay 19등). 견주는 진짜 사진이 모두 보통 차라 종류가 다른 몫이 섞여 있으니, 진짜 겨울 랠리 사진을 받아 다시 재야 해요(IMPROVEMENT_LOG의 "robin에게 물을 것"). 진짜 사진을 한 장이라도 앞선 우리 그림은 아직 없어요.
+아직 사진에 못 미쳐요. 진짜 사진 넷과 섞어 "사진 같은 순서"로 줄 세우면 진짜가 늘 앞의 네 자리(평균 2.5등)를 차지하고, 한 장이라도 앞선 우리 그림은 없어요. 가장 낮은 것은 차가 크게 보이는 장면이에요(`mixed`의 replay 19등).
 
-새 그림이 꼽힌 까닭을 많이 꼽힌 차례로 적어요. 위에서부터 고치고, 다시 재면 표를 통째로 바꿔요. 눈발은 188차례부터 꼽히지 않아요.
+188차례에 지난 버전보다 나아진 것은 운전석 장면이고(128번 가운데 86번 앞섬), 밖에서 본 차와 늘 보는 길과 숲은 그대로였어요. 찌그러진 차(189)는 아직 안 물었어요. 진짜 사진 넷이 모두 보통 차라, 랠리차와 종류가 달라서 밀리는 몫도 섞여 있어요. 겨울 랠리 사진을 받으면 갈아요.
+
+꼽힌 흠을 많이 꼽힌 차례로 적어요. 위에서부터 고치고, 다시 재면 표를 통째로 바꿔요. "어디서"는 `tools/real.mjs`에 적힌 묶음(`road`, `woods`, `mixed`, `replay`)과 장면 이름(bend, hood, lamp 들)이에요. 1, 4, 5, 6번은 받아 둔 모델로 바꿔요([할 일](IMPROVEMENT_LOG.md)).
 
 | # | 무엇 | 어디서 | 진짜는 |
 |---|---|---|---|
-| 1 | 나무의 가지가 층층이 똑같고 윤곽이 도장 같아요. 코드로 만든 모양은 세 차례를 고쳐도 꼽혀서, 사진에서 뜬 나무로 바꿀 차례예요 | `mixed`의 bend, `road`의 hood, `woods`의 bend | 키와 굵기가 들쭉날쭉하고 가지마다 처진 정도가 달라요 |
+| 1 | 나무의 가지가 층층이 똑같고 윤곽이 도장 같아요. 코드로 만든 모양은 세 차례를 고쳐도 꼽혀요 | `mixed`의 bend, `road`의 hood, `woods`의 bend | 키와 굵기가 들쭉날쭉하고 가지마다 처진 정도가 달라요 |
 | 2 | 바퀴와 눈의 접지감이 약하고 바퀴가 검은 원판이에요 | `replay`의 tunnel, hood, start | 바퀴가 눈에 몇 cm 묻히고 앞뒤로 눈이 밀려 쌓여요 |
 | 3 | 차의 앞면과 옆면이 받는 빛이 평평하고 모서리가 각져요 | `replay`, `mixed`의 replay | 모서리가 둥글고 판마다 비침이 어긋나요 |
 | 4 | 관중의 몸이 네모나고 얼굴과 손이 뭉툭해요 | `mixed`의 lamp, plain, tunnel | 어깨가 둥글고 옷에 주름이 있고 저마다 다른 데를 봐요 |
@@ -66,6 +68,8 @@
 | 눈보라 속 앞유리 셋: [뉴펀들랜드](https://commons.wikimedia.org/wiki/File:Driving_in_a_Newfoundland_blizzard_-_Flickr_-_pinemikey.jpg), [눈보라를 뚫고](https://commons.wikimedia.org/wiki/File:Driving_Through_A_Blizzard_(16252585287).jpg), [콜로라도와 와이오밍](https://commons.wikimedia.org/wiki/File:Driving_Blizzard_-_Colorado-Wyoming_Border_-_Flickr_-_gregor_y.jpg) | 눈송이와 앞유리의 방울은 크기가 제각각이고 고르게 퍼지지 않고 몰려 있어요 |
 | 눈길 넷: [댈러스](https://commons.wikimedia.org/wiki/File:Dallas_snow_2021.jpg), [켈랑퀼래](https://commons.wikimedia.org/wiki/File:Road_at_Kelankyl%C3%A4_20050309.jpg), [핀란드 21번 국도](https://commons.wikimedia.org/wiki/File:Finnish_national_road_21,_Ala-Kilpisj%C3%A4rvi.JPG)(두 장) | 길을 가로질러 잰 밝기의 오르내림은 다져진 길이 2~4%, 자국이 드러난 길이 8~11%예요. 우리는 5~15%예요 |
 | [밤의 계기판](https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search=car+dashboard+night) | 눈금만 빛나고 둘레는 까매요 |
+
+눈보라(콜로라도)와 밤의 계기판은 사진 주소를 적어 두지 않아서 찾는 화면으로 이어져요.
 
 `reference/real/`의 넷은 오리건, 어두운 숲길, 키르케네스, 노르카프 사진이에요. 저장소에는 올리지 않아서 새 PC에는 없어요. 순위를 묻기 전에 robin에게 물어보고 위의 주소에서 받아 `1.jpg`~`4.jpg`로 둬요.
 

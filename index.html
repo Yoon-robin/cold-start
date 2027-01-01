@@ -53,6 +53,7 @@
     <div class="speed">
       <i id="rev"></i>
       <b id="kmh">0</b><div class="unit"><b id="gear">1</b><span>km/h</span></div>
+      <svg id="state" viewBox="0 0 26 42" role="img" hidden><path d="M2.5 8.5v4.5M23.5 8.5v4.5M2.5 29.5v4.5M23.5 29.5v4.5"/><path class="glass" d="M8.5 16.5q4.5-2.5 9 0l-1.5 4.5h-6zM10 30h6l1 2.5h-8z"/><path data-zone="front" d="M7 9.5C7 4.5 9 3 13 3s6 1.5 6 6.5"/><path data-zone="rear" d="M7 33.5C7 37.5 9 39 13 39s6-1.5 6-5.5"/><path data-zone="left" d="M6.5 14v15"/><path data-zone="right" d="M19.5 14v15"/></svg>
       <span id="slide" hidden><b></b><i></i><small></small></span>
     </div>
     <p id="count" role="timer" aria-label="출발까지" hidden></p>
@@ -170,6 +171,7 @@
       <section id="setDrive" role="tabpanel" aria-labelledby="tabDrive">
       <label><span>자동 가속<small>핸들과 브레이크만 조작</small></span><input type="checkbox" name="hasAutoGas"></label>
       <div class="pick" role="radiogroup" aria-label="운전 보조"><span>운전 보조</span><label><input type="radio" name="assist" value="off"><b>끔</b></label><label><input type="radio" name="assist" value="normal"><b>보통</b></label><label><input type="radio" name="assist" value="high"><b>높음</b></label></div>
+      <div class="pick" role="radiogroup" aria-label="차 파손"><span>차 파손</span><label><input type="radio" name="damage" value="off"><b>끔</b></label><label><input type="radio" name="damage" value="looks"><b>겉모습만</b></label><label><input type="radio" name="damage" value="full"><b>성능까지</b></label></div>
       <label><span>흔들림<small>화면과 게임패드 진동</small></span><input type="checkbox" name="hasShake"></label>
       <p class="keys more">
         <span><kbd>드래그</kbd> 둘러보기</span> <span><kbd>H</kbd> 표시 숨기기</span> <span><kbd>F</kbd> 전체 화면</span> <span><kbd>V</kbd> 녹화</span>

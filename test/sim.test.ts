@@ -544,7 +544,7 @@ test('사고가 나면 시동이 꺼지고 그 자리에 선다', () => {
   assert.deepEqual([drive.car.x, drive.car.z, drive.time, drive.topSpeed], [x, z, time, topSpeed]);
 });
 
-test('끝까지 달리는 길은 갈수록 급한 굽이와 빙판이 늘어난다', () => {
+test('"무한 주행"의 길은 갈수록 급한 굽이와 빙판이 늘어난다', () => {
   const count = (from: number, to: number) => {
     let hard = 0;
     for (let seed = 1; seed <= 24; seed++) {
@@ -602,7 +602,7 @@ test('권장 속도로 굽이에 닿으면 표지판이 빨개지지 않고, 10 
   }
 });
 
-test('"끝까지"에서는 눈보라가 뒤따라와서, 서 있으면 곧 잡히고 조심조심 달려도 언젠가 끝난다', () => {
+test('"무한 주행"에서는 눈보라가 뒤따라와서, 서 있으면 곧 잡히고 조심조심 달려도 언젠가 끝난다', () => {
   const nudge = { ...idle, throttle: 1 };
   const parked = new Drive('endless', new Course(42));
   for (let i = 0; i < 600; i++) parked.step(idle, 1 / 60);
@@ -623,7 +623,7 @@ test('"끝까지"에서는 눈보라가 뒤따라와서, 서 있으면 곧 잡�
   assert.deepEqual([sprint.outcome, sprint.chase], [null, 0]);
 });
 
-test('"끝까지"의 눈보라는 1분 남짓이면 보이고, 잘 달려도 다가왔다 물러나기를 되풀이한다', () => {
+test('"무한 주행"의 눈보라는 1분 남짓이면 보이고, 잘 달려도 다가왔다 물러나기를 되풀이한다', () => {
   for (const code of [42, 1234, 5150]) {
     const drive = new Drive('endless', new Course(code));
     let seen = 0, surges = 0, isFar = true;
@@ -830,7 +830,7 @@ test('사고 뒤에 오르막 빙판에서 다시 서도 헛돌지 않고 6초�
   assert.ok(far.every((d) => d > 20), `${far.map(Math.round)}`);
 });
 
-test('"정상"에서 사고 뒤에 이어 달리면 시간을 더하고, 브레이크를 안 밟고 박으며 가는 쪽이 빠르지 않다', () => {
+test('"정상까지"에서 사고 뒤에 이어 달리면 시간을 더하고, 브레이크를 안 밟고 박으며 가는 쪽이 빠르지 않다', () => {
   const run = (code: number, input: (drive: Drive) => Controls) => {
     const drive = new Drive('sprint', new Course(code));
     for (let i = 0; i < 400 * 60 && drive.outcome?.kind !== 'finish'; i++) {

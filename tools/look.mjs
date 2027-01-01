@@ -4,7 +4,7 @@
 //   node tools/look.mjs places 이름 '[{"s":470}, {"s":2300,"view":"hood"}]' [크기 pc] [길 번호]
 //   node tools/look.mjs pace [phone|calm|pc] [cabin|hood] [출발 자리 m, ''이면 출발선] [길 번호]     15초 동안 실시간으로 달리며 프레임 간격. 멈춘 장마다 게임·그래픽·밖(다른 프로그램) 가운데 누구 탓인지
 //                                           calm은 휴대폰 크기 그대로 CPU만 안 늦춰요. 늦추는 흉내는 한 장의 셈을 두 배쯤 부풀리니, 지난 버전과 견줄 때 써요
-//   node tools/look.mjs walk 이름 [글씨 배율] [크기,…]  사람처럼 눌러 메뉴부터 완주, 끝까지, 멈춤까지 PC·세로·가로·좁은 세로로. 잘리거나 겹친 글과 단추를 적어요. 개발 서버에서만
+//   node tools/look.mjs walk 이름 [글씨 배율] [크기,…]  사람처럼 눌러 메뉴부터 완주, 무한 주행, 멈춤까지 PC·세로·가로·좁은 세로로. 잘리거나 겹친 글과 단추를 적어요. 개발 서버에서만
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
 //   node tools/look.mjs press               단추를 누른 뒤 가장 오래 걸린 한 장(느린 휴대폰 흉내). 화면이 그만큼 멈춰요
 //   node tools/look.mjs late [길 번호] [출발 자리] [끝 자리]   달리는 동안 뒤늦게 만들어지는 셰이더와 그때 걸린 시간. 0개여야 처음 보는 순간에 안 멈칫해요
@@ -59,8 +59,8 @@ const OVERLAP = `(() => { const bar = document.querySelector('#result .row'), is
   const boxOf = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom: isStuck && e.closest('#result') && !bar.contains(e) ? Math.min(bottom, lid) : bottom }; };
   const seen = [...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button, .note, #toast, #delta, #lead, #hint, #kmh, #gear, #rev, #resultMore :is(dt, dd), #result :is(h2, p, svg), #menu h1')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ opacityProperty: true }) && !(e.matches('svg') && e.closest('button, .note')); });
   return seen.flatMap((a, i) => seen.slice(i + 1).filter((b) => { const p = boxOf(a), q = boxOf(b); return !a.contains(b) && !b.contains(a) && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 8 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 8; }).map((b) => [a, b].map((e) => e.id || e.className || e.textContent.trim().slice(0, 8)).join('+'))).join(', '); })()`;
-/** 결과 창을 넘겨야 보이는 으뜸 단추 */
-const CUT = `[...document.querySelectorAll('#result:not([hidden]) .go')].filter((e) => e.checkVisibility() && !document.querySelector('dialog[open]') && e.getBoundingClientRect().bottom > innerHeight - 4).map((e) => e.id + ' 단추가 아래로 잘림').join()`;
+/** 결과 창을 넘겨야 보이는 으뜸 단추와, 줄 밖으로 넘친 글 */
+const CUT = `[...document.querySelectorAll('#result:not([hidden]) #resultMore div')].filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent + ' 줄이 넘침').concat([...document.querySelectorAll('#result:not([hidden]) .go')].filter((e) => e.checkVisibility() && !document.querySelector('dialog[open]') && e.getBoundingClientRect().bottom > innerHeight - 4).map((e) => e.id + ' 단추가 아래로 잘림')).join()`;
 /** 카메라 섬 자리에 들어간 글과 단추. 기운 글자와 판의 모서리 몇 점은 봐줘요. */
 const BLOCKED = ({ left, right }) => `[...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button, #hud *, #menu *, #result *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && e.checkVisibility({ opacityProperty: true }) && (e.matches('button, #rev') || (!e.childElementCount && e.textContent.trim())) && (r.left < ${left - 10} || r.right > innerWidth - ${right - 10}); }).map((e) => e.id || e.className || e.textContent.trim().slice(0, 12)).join()`;
 
@@ -144,11 +144,12 @@ const jobs = {
       };
       const tap = async (hold) => { await key('keyDown', 'KeyW', 'w'); await sleep(hold); await key('keyUp', 'KeyW', 'w'); };
       const shown = `!document.getElementById('result').hidden`;
-      const crash = `rally.drive.outcome = { kind: 'crash', cause: 'rail' }; 1`;
+      // 네 쪽이 다 망가진 글이 가장 길어요.
+      const crash = `rally.drive.damage = { dents: [[0, -2, 0, 1, .42], [0, 2, 0, -1, .1], [-.9, 0, 1, 0, .1], [.9, 0, -1, 0, .1]].map(([x, z, nx, nz, deep]) => ({ x, z, nx, nz, deep })), rubs: [0, 0] }; rally.drive.outcome = { kind: 'crash', cause: 'rail' }; 1`;
       await take('메뉴', 900); await press('#openSettings');
       // 창이 미끄러져 들어오는 도중에 재면 섬에 걸친 것으로 나와요.
       const settled = (box) => until(`!document.querySelector('${box}').getAnimations({ subtree: true }).some((a) => a.playState === 'running')`);
-      await settled('dialog[open]'); await take('설정', 400); await press('#closeSettings');
+      await settled('dialog[open]'); await take('설정', 400); await press('#tabDrive'); await press('[name=damage][value=full]'); await take('설정: 운전', 200); await press('#closeSettings');
       await press('.way'); await key('keyDown', 'KeyW', 'w'); await until('rally.drive.started'); await sleep(1500); await key('keyUp', 'KeyW', 'w'); await take('출발 직후');
       // 구간 차이 판이 떠 있는 동안, 그리고 굽이 기록이 없는 이른 사고. 바쁘면 손 떼는 신호가 늦어 그새 가로등에 박아 결과 창이 뜨니(가속만 9초), 새 판에서 봐요.
       await until(`!document.getElementById('delta').hidden`, { first: `rally.start('sprint'); rally.place(640, 20)` }); await take('구간 차이', 300);
@@ -161,7 +162,7 @@ const jobs = {
       if (size === 'wide') {
         const over = await run(`(() => { const box = document.getElementById('result'), row = [...box.querySelectorAll('#resultMore div')].find((e) => e.textContent.startsWith('이전 기록'));
           if (row) { row.querySelector('dt').textContent = '이전 기록 1.26\u00a0km'; row.querySelector('dd').textContent = '1.01\u00a0km 더 멀리'; }
-          box.querySelector('figcaption').innerHTML = '<p class="lost"><small>시간을 가장 잃은 곳</small>긴 좌 5 코너 +12.92초</p><p class="won"><small>시간을 가장 번 곳</small>긴 우 5 코너 −16.67초</p>';
+          box.querySelector('figcaption').innerHTML = '<p class="lost"><small><span>시간을 </span>가장 잃은 곳</small>긴 좌 5 코너 +12.92초</p><p class="won"><small><span>시간을 </span>가장 번 곳</small>긴 우 5 코너 −16.67초</p>';
           return box.scrollHeight - box.clientHeight; })()`);
         if (over > 0) crowded.push(`사고 결과: 가장 길 때 ${over}px 넘쳐요`);
       }
@@ -180,11 +181,11 @@ const jobs = {
       await press('#leave'); await take('메뉴(기록 있음)', 700);
       await press('.way[data-mode=endless]'); await sleep(700); await tap(500);
       await run(`rally.place(1200, 6); rally.drive.front = rally.drive.spot.s - 28; 1`); await take('눈보라가 바로 뒤', 700);
-      await until('rally.drive.outcome', { limit: 12000 }); await until(shown); await take('끝까지 결과', 600);
+      await until('rally.drive.outcome', { limit: 12000 }); await until(shown); await take('무한 주행 결과', 600);
       await press('#again'); await sleep(600); await tap(400); await press('#pauseButton'); await take('멈춤', 400);
       await press('#quit'); await take('다시 메뉴', 700);
       await press('.way[data-mode=free]'); await sleep(700); await tap(500);
-      await run(`rally.place(1200, 6); rally.drive.outcome = { kind: 'crash', cause: 'tree' }; 1`); await until(`!rally.drive.outcome && !rally.drive.started`); await take('그냥 달리기, 사고 뒤', 700);
+      await run(`rally.place(1200, 6); rally.drive.outcome = { kind: 'crash', cause: 'tree' }; 1`); await until(`!rally.drive.outcome && !rally.drive.started`); await take('자유 주행, 사고 뒤', 700);
       const outside = await run(OUTSIDE);
       if (errors.length || outside || blocked.length || crowded.length) process.exitCode = 1;
       console.log(size, '페이지 오류', errors.length, '화면 밖', outside || '없음', '섬에 가림', blocked.join(' / ') || '없음', '겹침', crowded.join(' / ') || '없음', '기록', await run('localStorage.length'));

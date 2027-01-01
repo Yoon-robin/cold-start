@@ -1,4 +1,5 @@
 import type { Assist } from '../sim/car.ts';
+import type { DamageMode } from '../sim/damage.ts';
 import { SPLIT, SPRINT, type Mode } from '../sim/drive.ts';
 import { TRACE_STEP } from '../sim/trace.ts';
 
@@ -14,9 +15,12 @@ export interface Settings {
   hasCalls: boolean;
   /** 누르지 않아도 가속하는지 */
   hasAutoGas: boolean;
-  assist: Assist; hasShake: boolean; hasLens: boolean;
+  assist: Assist;
+  /** 부딪히면 망가지는 정도 */
+  damage: DamageMode;
+  hasShake: boolean; hasLens: boolean;
 }
-/** trace는 sprint 기록을 세울 때 달린 자취. 없으면 비어 있어요. reach는 "정상"을 아직 완주하지 못한 길에서 가장 멀리 간 거리(m), slide는 이 길에서 잡은 가장 긴 드리프트(m) */
+/** trace는 sprint 기록을 세울 때 달린 자취. 없으면 비어 있어요. reach는 "정상까지"를 아직 완주하지 못한 길에서 가장 멀리 간 거리(m), slide는 이 길에서 잡은 가장 긴 드리프트(m) */
 export interface Best { sprint: number[] | null; endless: number; reach: number; slide: number; trace: number[] }
 /** 자취만 뺀, 한자리에 모아 두는 기록 */
 type Score = Omit<Best, 'trace'>;
@@ -78,6 +82,7 @@ export function loadSettings(): Settings {
     hasAutoGas: bool('hasAutoGas', false),
     // 예전에는 켜고 끄기(hasAssist)뿐이었어요.
     assist: s.assist === 'off' || s.assist === 'normal' || s.assist === 'high' ? s.assist : s.hasAssist === false ? 'off' : 'normal',
+    damage: s.damage === 'off' || s.damage === 'full' ? s.damage : 'looks',
     hasShake: bool('hasShake', !matchMedia('(prefers-reduced-motion: reduce)').matches),
     view: s.view === 'hood' || s.view === 'chase' ? s.view : 'cabin',
   };
@@ -139,7 +144,7 @@ export function saveSlide(code: number, slide: number): void {
   if (slide > best.slide) saveBest(code, { ...best, slide });
 }
 
-/** "정상"을 완주하지 못했을 때, 어디까지 갔는지 남겨요. */
+/** "정상까지"를 완주하지 못했을 때, 어디까지 갔는지 남겨요. */
 export function saveReach(code: number, distance: number): void {
   const best = loadBest(code);
   if (!best.sprint && distance > best.reach) saveBest(code, { ...best, reach: distance });

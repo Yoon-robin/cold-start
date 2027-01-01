@@ -3,10 +3,10 @@ import { clamp } from './random.ts';
 import type { Road } from './road.ts';
 import { addMark, TRACE_STEP } from './trace.ts';
 
-/** "정상"의 목표 시간 하나. splits와 trace는 그 시간에 딱 맞춰 달리는 차의 구간 기록과 자취예요. */
+/** "정상까지"의 목표 시간 하나. splits와 trace는 그 시간에 딱 맞춰 달리는 차의 구간 기록과 자취예요. */
 export interface Goal { time: number; splits: number[]; trace: number[] }
 
-/** "정상"에서 지금 이길 상대. 링크로 받은 친구 기록, 내 최고 기록, 다음 목표 가운데 하나예요. */
+/** "정상까지"에서 지금 이길 상대. 링크로 받은 친구 기록, 내 최고 기록, 다음 목표 가운데 하나예요. */
 export interface Target extends Goal { name: '친구' | '기록' | '목표' }
 
 /** 쉬운 목표부터, 굽이에서 옆으로 버티는 힘(g). 사람을 흉내 낸 시험 운전자는 대개 둘째 칸까지 넘어요. */

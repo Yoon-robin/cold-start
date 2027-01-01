@@ -191,10 +191,10 @@ export function cracks(parent: THREE.Group, light: THREE.Color) {
   let age = 0, limit = 0;
   return {
     mesh,
-    /** x는 차 가운데에서 잰 자리, size는 금이 퍼지는 거리(m) */
-    open(x: number, size: number): void {
+    /** x는 차 가운데에서 잰 자리, size는 금이 퍼지는 거리(m). isOld면 벌써 다 퍼져 있어요. */
+    open(x: number, size: number, isOld: boolean): void {
       mat.uniforms.uFrom.value.set(x, 0.24);
-      age = 0; limit = size;
+      age = isOld ? 60 : 0; limit = size;
       mesh.visible = true;
     },
     close(): void { mesh.visible = false; },

@@ -408,7 +408,7 @@ export class Sound {
   }
 
   /** 부딪힌 자리가 차의 어느 쪽인지에 맞춰 그쪽 귀에 크게 들려요. 길가에서 보고 있으면 far(m)만큼 떨어져서 작게 들려요. */
-  hit({ what, speed, x, z, isFatal }: Impact, car: Car, far = 0): void {
+  hit({ what, speed, x, z, crush, isFatal }: Impact, car: Car, far = 0): void {
     const { ctx } = this, into = this.leave(this.mix, far ? 0.9 / (1 + (far / 9) ** 1.4) : 1);
     const right = (x - car.x) * Math.cos(car.psi) + (z - car.z) * Math.sin(car.psi);
     const pan = far ? 0 : clamp(right / CAR.halfWidth, -1, 1) * DOOR;
@@ -428,7 +428,8 @@ export class Sound {
     body.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     thud.connect(body).connect(into);
     thud.start(now); thud.stop(now + 0.32);
-    if (isFatal) this.crumple(now, into, far ? 0.5 : 1);
+    if (crush > 0.1) this.crumple(now, into, isFatal ? 1 : 0.7 * crush);
+    if (crush && isFatal) this.shatter(now, into, far ? 0.5 : 1);
     if (what !== 'rail') return;
     // 철판이 우는 소리: 배음이 어긋난 울림 몇 개
     for (const f of [417, 683, 1132, 1770]) {
@@ -441,17 +442,22 @@ export class Sound {
     }
   }
 
-  /** 판을 끝낸 충돌: 차체가 찌그러지며 한 번 더 내려앉고, 앞 유리에 금이 가요. */
-  private crumple(now: number, into: AudioNode, shatter: number): void {
+  /** 차체가 찌그러지며 한 번 더 내려앉아요. */
+  private crumple(now: number, into: AudioNode, power: number): void {
     const { ctx } = this;
     const fold = new AudioBufferSourceNode(ctx, { buffer: this.noise, playbackRate: 0.5 });
     const g = new GainNode(ctx, { gain: 0 });
-    for (const [at, size] of [[0.03, 1.1], [0.11, 0.35], [0.16, 0.7], [0.3, 0.16], [0.7, 0.001]]) g.gain.exponentialRampToValueAtTime(size, now + at);
+    for (const [at, size] of [[0.03, 1.1], [0.11, 0.35], [0.16, 0.7], [0.3, 0.16], [0.7, 0.001]]) g.gain.exponentialRampToValueAtTime(size * power, now + at);
     fold.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 520, Q: 0.6 })).connect(g).connect(into);
     fold.start(now, 0.4, 0.8);
+  }
+
+  /** 앞유리에 금이 가요. */
+  private shatter(now: number, into: AudioNode, power: number): void {
+    const { ctx } = this;
     // 거듭 들어도 귀가 따갑지 않게 차체 소리보다 낮추고, 깨질 때마다 조금씩 다르게 울려요.
     const glass = new AudioBufferSourceNode(ctx, { buffer: this.glass, playbackRate: 0.94 + Math.random() * 0.12 });
-    glass.connect(new GainNode(ctx, { gain: 0.35 * shatter })).connect(into);
+    glass.connect(new GainNode(ctx, { gain: 0.35 * power })).connect(into);
     glass.start(now + 0.015);
   }
 

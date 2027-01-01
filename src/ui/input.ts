@@ -229,7 +229,7 @@ export class Input {
     this.isRumbling = true;
     motor.playEffect('dual-rumble', { duration: RUMBLE.last, strongMagnitude: heavy, weakMagnitude: light }).catch((error: unknown) => {
       this.canRumble = false;
-      console.warn('이 게임패드는 떨지 못해요', error);
+      console.warn('이 게임패드는 진동을 쓸 수 없어요', error);
     });
   }
 }

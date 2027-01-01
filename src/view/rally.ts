@@ -99,7 +99,7 @@ const DIGITS: readonly number[][] = [
 
 export const MY_NUMBER = '27';
 const PAINT = 0xffffff, ICE = 0xa9b8ca, NAVY = 0x16223a, RED = 0xa3170f, STEEL = 0x818891, CARBON = 0x171a21, BLACK = 0x080910, GLASS = 0x182231;
-const F = -1.893, B = 2.008, DENT_FROM = .94;
+const F = -1.893, B = 2.008;
 export const HALF_TRACK = .8325;
 const axles = [-CAR.front, CAR.rear];
 type Geo = THREE.BufferGeometry;
@@ -429,6 +429,9 @@ export function buildBonnet() {
 
 /** 지붕의 뒤 끝과 뒷유리의 아래 끝. 해치백이라 지붕이 뒷바퀴를 지나서 끝나고 뒷유리가 서 있어요. */
 const BROW = 1.5, SILL = 1.87;
+const mirror = (s: number) => [rod([s * .801, .845, -.445], [s * .919, .871, -.445], .018, CARBON),
+  rod([s * .919, .867, -.445], [s * .934, 1.01, -.445], .018, CARBON),
+  oval(s * .938, 1.036, -.455, .111, .045, .079, CARBON), oval(s * .938, 1.036, -.387, .094, .034, .009, STEEL)];
 const roof = (z: number) => 1.381 - .044 * (z - .32) ** 2 - .024 * smoothstep(1.1, BROW, z) - .026 * (1 - smoothstep(-.063, .176, z));
 const pillar = (s: number, v: number) => s < 0 ? lerp(-.94, -.063, v) - .044 * Math.sin(Math.PI * v) : lerp(SILL, BROW, v) + .034 * Math.sin(Math.PI * v);
 const post = (z: number, v: number) => lerp(edge(z), .638 - .019 * (z - .4) ** 2, v) + .021 * Math.sin(Math.PI * v);
@@ -476,9 +479,7 @@ function cabin(frame: Geo[], panes: Geo[], own: boolean) {
       frame.push(sheet(2, n, (u, v) => side(.05 + .011 * u, v, .009), s > 0, BLACK));
       for (const z of [.34, 1.052]) frame.push(sheet(2, 10, (u, v) => window(z + .087 * v + .012 * u, v, .012), s > 0, BLACK));
     }
-    frame.push(rod([s * .801, .845, -.445], [s * .919, .871, -.445], .018, CARBON),
-      rod([s * .919, .867, -.445], [s * .934, 1.01, -.445], .018, CARBON),
-      oval(s * .938, 1.036, -.455, .111, .045, .079, CARBON), oval(s * .938, 1.036, -.387, .094, .034, .009, STEEL));
+    if (!own) frame.push(...mirror(s));
   }
   frame.push(sheet(n+4, n, (u, v) => {
     const z = lerp(-.063, BROW, v), i = Math.round(Math.min(u,1-u)*(n+4));
@@ -492,7 +493,7 @@ function cabin(frame: Geo[], panes: Geo[], own: boolean) {
 }
 
 const mesh = label(765, 803, 246, 98);
-function nose(own: boolean) {
+function lip() {
   const p: Geo[] = [];
   for (const [y, h, w, color] of [[.139, .078, .963, 0x101c39], [.19, .021, .962, RED], [.205, .012, .961, CARBON]]) {
     p.push(sheet(24, h > .05 ? 5 : 1, (u, v) => {
@@ -506,6 +507,12 @@ function nose(own: boolean) {
       sheet(1, 1, (u, v) => [s * (w - .018 - .125 * u), y + h * (v - .5), -1.573], s > 0, color)
     ]));
   }
+  return p;
+}
+
+function nose(own: boolean) {
+  const p: Geo[] = [];
+  if (!own) p.push(...lip());
   const grille = (u: number, v: number): Point => [(2 * u - 1) * (.45 + .061 * Math.min(1, v * 4) - .096 * Math.max(0, v * 5 - 4)), .218 + .407 * v, -1.951 + .021 * (2 * u - 1) ** 2];
   p.push(sheet(8, 5, (u,v) => {
     const [x,y,z] = grille(u,v);
@@ -607,24 +614,9 @@ export function buildHeadlamps() {
   return mergeGeometries(p);
 }
 
-function rear(own: boolean) {
-  const p = [rounded(1.548, .182, .115, 0, .244, 2.016, CARBON, .039),
-    tint(new THREE.CylinderGeometry(.052, .054, .14, 20, 1, true).rotateX(Math.PI / 2).translate(0, .184, 2.026), STEEL),
-    tint(new THREE.CircleGeometry(.051, 20).translate(0, .184, 2.084), BLACK),
-    tint(new THREE.RingGeometry(.043, .053, 24).translate(0, .184, 2.097), STEEL)];
+function wing(own: boolean) {
+  const p = [box(1.6, .011, .015, 0, 1.312, 2.03, RED)];
   for (const s of [-1, 1]) {
-    p.push(box(.363, .123, .016, s * .534, .258, 2.076, BLACK));
-    for (const y of [.232, .272, .31]) p.push(box(.355, .007, .024, s * .534, y, 2.083, 0x303640));
-    p.push(box(.01, .099, .29, s * .746, .156, 1.916, CARBON));
-    if (own) for (const x of [.167, .298, .727]) p.push(box(.011, .094, .334, s * x, .149, 1.917, CARBON));
-    p.push(sheet(12, 4, (u, v) => tail(s, u, v), s < 0, 0x291828, undefined, .64));
-    p.push(sheet(12, 2, (u, v) => tail(s, u, .61 + .29 * v, .004), s < 0, 0x808697, undefined, .79));
-    // 후미등이 모서리를 감싸며 뒷문까지 가늘어져요.
-    p.push(sheet(14, 3, (u, v) => {
-      const z = 1.37 + .573 * u, y = .823 + .035 * u - (.025 + .111 * u) * (1 - v);
-      const x = lerp(flank(z, ridge(z)) - .016, edge(z), clamp((y - ridge(z)) / (waist(z) - ridge(z)), 0, 1));
-      return [s * (x + .015), y, bend(z, x)];
-    }, s > 0, 0x361c29, undefined, .62));
     const fin = (u: number, v: number): Point => {
       const corner = Math.max(0,1-10*Math.min(u,1-u))**2;
       const tip = Math.max(0,1-4*Math.min(v,1-v))**2;
@@ -647,6 +639,38 @@ function rear(own: boolean) {
       sheet(4, 5, (u, v) => [s * (.71 + .19 * u), 1.341 - .013 * u + .011 * Math.sin(Math.PI * v), 1.754 + (.309 - .093 * u * u) * v], s > 0, CARBON),
       sheet(6, 3, (u, v) => [s * .9, 1.157 + .17 * v, 1.758 + .199 * u + .012 * v], s > 0, CARBON));
     p.push(rod([s * .59, 1.02, 1.8], [s * .66, 1.262, 1.9], .03, CARBON));
+  }
+  for (const [w, y, z, l] of [[1.72, 1.268, 1.86, .33], [1.62, 1.452, 1.95, .235]]) {
+    const foil = (u: number, v: number, h: number): Point => [w * (u - .5), y + .041 * (v - .5) + .011 * Math.sin(Math.PI * v) + h, z + l * (v - .5)];
+    for (const d of [-1, 1]) p.push(sheet(1, 5, (u, v) => foil(u, v, .023 * d), d > 0, CARBON));
+    p.push(sheet(1, 1, (u, v) => [w * (u - .5), y - .049 + v * .112, z + l * .5 + .002 + .012 * v], false,
+      y > 1.3 ? PAINT : CARBON, y > 1.3 ? label(0, 800, 726, 112) : undefined, .36));
+    p.push(sheet(1, 5, (u, v) => {
+      const [x,h,t] = foil(u,0,-.023*Math.cos(v*Math.PI));
+      return [x,h,t-.023*Math.sin(v*Math.PI)];
+    }, true, CARBON));
+  }
+  return p;
+}
+
+function rear(own: boolean) {
+  const p = [rounded(1.548, .182, .115, 0, .244, 2.016, CARBON, .039),
+    tint(new THREE.CylinderGeometry(.052, .054, .14, 20, 1, true).rotateX(Math.PI / 2).translate(0, .184, 2.026), STEEL),
+    tint(new THREE.CircleGeometry(.051, 20).translate(0, .184, 2.084), BLACK),
+    tint(new THREE.RingGeometry(.043, .053, 24).translate(0, .184, 2.097), STEEL)];
+  for (const s of [-1, 1]) {
+    p.push(box(.363, .123, .016, s * .534, .258, 2.076, BLACK));
+    for (const y of [.232, .272, .31]) p.push(box(.355, .007, .024, s * .534, y, 2.083, 0x303640));
+    p.push(box(.01, .099, .29, s * .746, .156, 1.916, CARBON));
+    if (own) for (const x of [.167, .298, .727]) p.push(box(.011, .094, .334, s * x, .149, 1.917, CARBON));
+    p.push(sheet(12, 4, (u, v) => tail(s, u, v), s < 0, 0x291828, undefined, .64));
+    p.push(sheet(12, 2, (u, v) => tail(s, u, .61 + .29 * v, .004), s < 0, 0x808697, undefined, .79));
+    // 후미등이 모서리를 감싸며 뒷문까지 가늘어져요.
+    p.push(sheet(14, 3, (u, v) => {
+      const z = 1.37 + .573 * u, y = .823 + .035 * u - (.025 + .111 * u) * (1 - v);
+      const x = lerp(flank(z, ridge(z)) - .016, edge(z), clamp((y - ridge(z)) / (waist(z) - ridge(z)), 0, 1));
+      return [s * (x + .015), y, bend(z, x)];
+    }, s > 0, 0x361c29, undefined, .62));
   }
   if (own) {
     for (const s of [-1, 1]) {
@@ -676,16 +700,7 @@ function rear(own: boolean) {
     const x = (2 * u - 1) * .722;
     return [x, .772 + (.128 + .026 * (1 - (x / .722) ** 2)) * v, 2.026 - .126 * x ** 4 - .016 * v];
   }, false, BLACK, undefined, .62));
-  for (const [w, y, z, l] of [[1.72, 1.268, 1.86, .33], [1.62, 1.452, 1.95, .235]]) {
-    const foil = (u: number, v: number, h: number): Point => [w * (u - .5), y + .041 * (v - .5) + .011 * Math.sin(Math.PI * v) + h, z + l * (v - .5)];
-    for (const d of [-1, 1]) p.push(sheet(1, 5, (u, v) => foil(u, v, .023 * d), d > 0, CARBON));
-    p.push(sheet(1, 1, (u, v) => [w * (u - .5), y - .049 + v * .112, z + l * .5 + .002 + .012 * v], false,
-      y > 1.3 ? PAINT : CARBON, y > 1.3 ? label(0, 800, 726, 112) : undefined, .36));
-    p.push(sheet(1, 5, (u, v) => {
-      const [x,h,t] = foil(u,0,-.023*Math.cos(v*Math.PI));
-      return [x,h,t-.023*Math.sin(v*Math.PI)];
-    }, true, CARBON));
-  }
+  if (!own) p.push(...wing(false));
   // 해치와 범퍼 사이의 턱이 아래를 향해 그림자를 드리워요.
   p.push(sheet(24, 4, (u, v) => {
     const q = 2 * u - 1, x = q * .723;
@@ -695,7 +710,6 @@ function rear(own: boolean) {
     const q = 2 * u - 1;
     return [.628 * q, .466 + .012 * v + .055 * q ** 6, 2.038 - .042 * q ** 6];
   }, false, 0x660e17));
-  p.push(box(1.6, .011, .015, 0, 1.312, 2.03, RED));
   return p;
 }
 
@@ -718,11 +732,12 @@ export function buildPlates(number: string): Geo {
   const cached = plates.get(number);
   if (cached) return cached;
   const g = mergeGeometries(pair(s => {
-    const p = [box(.009, .268, .434, s * .844, .588, -.387, 0xf8f8f3)];
     if (number === MY_NUMBER) {
-      p.push(sheet(1, 1, (u, v) => [s * .85, .464 + .248 * v, -.387 - s * (u - .5) * .405], false, PAINT, label(538, 917, 173, 106), .29));
-      return p;
+      // 문짝이 눌리면 같이 휘어야 해서 잘게 나누고, 두 겹의 꼭짓점을 맞춰요(crush.ts).
+      const layer = (x: number, h: number, w: number): Surface => (u, v) => [s * x, .588 + h * (v - .5), -.387 - s * (u - .5) * w];
+      return [sheet(6, 4, layer(.8485, .268, .434), false, 0xf8f8f3), sheet(6, 4, layer(.85, .248, .405), false, PAINT, label(538, 917, 173, 106), .29)];
     }
+    const p = [box(.009, .268, .434, s * .844, .588, -.387, 0xf8f8f3)];
     const scale = Math.min(.028, .39 / (number.length * 6));
     for (const [i, digit] of [...number].entries()) {
       const path = DIGITS[Number(digit)];
@@ -780,7 +795,8 @@ function interior() {
       [[s * .702, .372, -.728], [s * .698, .911, .791]], [[s * .698, .372, .791], [s * .702, .87, -.728]]] as [Point, Point][]) {
       p.push(rod(a, b, .026, 0x92979c, 8));
     }
-    p.push(box(.056, .454, 1.86, s * .765, .616, .191, BLACK));
+    // 문짝이 눌려 들어와도 뚫고 나오지 않게 안쪽에 둬요(crush.ts).
+    p.push(box(.056, .454, 1.86, s * .66, .616, .191, BLACK));
   }
   return p;
 }
@@ -788,7 +804,12 @@ function interior() {
 export function buildOwnShell() {
   const frame = interior(), glass: Geo[] = [];
   cabin(frame, glass, true);
-  return { body: mergeGeometries([...body(true), ...nose(true), ...rear(true)]), cabin: mergeGeometries(frame), glass: mergeGeometries(glass) };
+  const [mirrorLeft, mirrorRight] = [-1, 1].map((s) => mergeGeometries(mirror(s)));
+  return {
+    body: mergeGeometries([...body(true), ...nose(true), ...rear(true)]), cabin: mergeGeometries(frame), glass: mergeGeometries(glass),
+    /** 세게 부딪히면 떨어져 나가는 것들 */
+    parts: { mirrorLeft, mirrorRight, lip: mergeGeometries(lip()), wing: mergeGeometries(wing(true)) },
+  };
 }
 
 export function buildShell(number?: string): Geo {
@@ -890,27 +911,12 @@ export function buildWheel(simple = false): THREE.BufferGeometry {
 }
 
 const turn = new THREE.Matrix4();
-/** i번째 바퀴(앞 왼쪽, 앞 오른쪽, 뒤 왼쪽, 뒤 오른쪽)의 자리. steer는 오른쪽으로 꺾은 각, roll은 앞으로 구른 각이에요. */
-export function poseWheel(pose: THREE.Matrix4, i: number, steer: number, roll: number): THREE.Matrix4 {
+const lean = new THREE.Matrix4();
+/** i번째 바퀴(앞 왼쪽, 앞 오른쪽, 뒤 왼쪽, 뒤 오른쪽)의 자리. steer는 오른쪽으로 꺾은 각, roll은 앞으로 구른 각, bend는 축이 휘어 안으로 누운 정도(0..1)예요. */
+export function poseWheel(pose: THREE.Matrix4, i: number, steer: number, roll: number, bend = 0): THREE.Matrix4 {
   const side = i % 2 ? 1 : -1, isFront = i < 2;
   // 왼쪽 바퀴는 돌려 세워서 바깥쪽이 밖을 봐요. 그래서 구르는 쪽도 뒤집혀요.
-  return pose.makeRotationY((side < 0 ? Math.PI : 0) - (isFront ? steer : 0)).multiply(turn.makeRotationX(-side * roll))
+  pose.makeRotationY((side < 0 ? Math.PI : 0) - (isFront ? steer : 0) - side * 0.12 * bend).multiply(turn.makeRotationX(-side * roll));
+  return (bend ? pose.premultiply(lean.makeRotationZ(side * 0.2 * bend)) : pose)
     .setPosition(side * HALF_TRACK, CAR.wheelRadius, isFront ? -CAR.front : CAR.rear);
-}
-
-/** 정면으로 박아 앞이 찌그러진 차체. at은 부딪힌 자리(차 가운데에서 오른쪽으로 m), amount는 0..1이에요. */
-export function dent(whole: THREE.BufferGeometry, at: number, amount: number): THREE.BufferGeometry {
-  const g = whole.clone(), p = g.getAttribute('position'), before = whole.getAttribute('position'), old = whole.getAttribute('normal');
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = clamp((-z - DENT_FROM) / 1.05, 0, 1);
-    if (!t) continue;
-    const near = Math.exp(-(((x - at) / 0.42) ** 2)), top = smoothstep(0.6, 0.74, y), rise = t < 0.45 ? t / 0.45 : (1 - t) / 0.55;
-    const crease = noise1(x * 5 + y * 3, 51) * smoothstep(0.35, 0.9, t);
-    p.setXYZ(i, x * (1 + 0.05 * t * amount), y + amount * (top * rise * 0.2 * (0.35 + 0.65 * near) + crease * 0.025 - 0.05 * t ** 3), z + amount * (0.42 * t ** 2.2 * (0.3 + 0.7 * near) + crease * 0.05));
-  }
-  g.computeVertexNormals();
-  // 찌그러지지 않은 뒤쪽은 빛을 받는 결까지 그대로 둬요.
-  const fresh = g.getAttribute('normal');
-  for (let i = 0; i < p.count; i++) if (-before.getZ(i) < DENT_FROM) fresh.setXYZ(i, old.getX(i), old.getY(i), old.getZ(i));
-  return g;
 }

@@ -1,4 +1,5 @@
 import { clamp, lerp, smoothstep } from './random.ts';
+import type { Fitness } from './damage.ts';
 
 /** 뒷바퀴굴림 세단. 앞이 +vx, 오른쪽이 +vy, 오른쪽으로 도는 각속도가 +r. */
 export const CAR = {
@@ -26,6 +27,7 @@ export interface Surface {
   /** 고갯마루에서 가벼워지는 하중 배율 */
   load: number;
 }
+const FIT: Fitness = { power: 1, gripFront: 1, gripRear: 1 };
 
 export interface Car {
   x: number; z: number; psi: number;
@@ -100,7 +102,7 @@ function steeringAngle(car: Car, speed: number, drift: number, mu: number, assis
   return hand * lock * (0.7 + 0.3 * Math.abs(hand)) + caster;
 }
 
-export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assist, dt: number): void {
+export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assist, dt: number, fit = FIT): void {
   const hasAssist = assist !== 'off';
   const speed = Math.hypot(car.vx, car.vy);
   const roll = clamp(speed / 4, 0, 1);
@@ -117,7 +119,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
   const shift = clamp((CAR.mass * traction * CAR.height) / wheelbase, -weight * 0.2, weight * 0.2);
   const loadF = (weight * CAR.rear) / wheelbase - shift;
   const loadR = (weight * CAR.front) / wheelbase + shift;
-  const gripF = ground.mu * loadF, gripR = ground.mu * loadR;
+  const gripF = ground.mu * loadF * fit.gripFront, gripR = ground.mu * loadR * fit.gripRear;
 
   // 변속기와 엔진
   const isReverse = car.gear < 0;
@@ -145,7 +147,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
     }
   }
   const clutch = car.shift > 0 ? 0.1 : 1;
-  let drive = ((torque(car.rpm) * car.throttle * ratio) / CAR.wheelRadius) * clutch * 0.88;
+  let drive = ((torque(car.rpm) * fit.power * car.throttle * ratio) / CAR.wheelRadius) * clutch * 0.88;
   if (hasAssist) {
     // 빙판과 저속에서는 꺾을 때 뒷바퀴의 옆힘을 더 남겨요.
     const grip = smoothstep(0.24, 0.6, ground.mu * ground.load) * smoothstep(4, 10, speed);

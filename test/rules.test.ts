@@ -42,7 +42,7 @@ test('출발선 뒤로 계속 후진하면 길을 벗어난 것으로 끝난다'
   assert.ok(Math.abs(drive.spot.lat) < 4, '길 위에서 끝나야 해요');
 });
 
-test('같은 자리에서도 "끝까지"는 새로 쌓인 눈 때문에 "정상"보다 차가 덜 선다', () => {
+test('같은 자리에서도 "무한 주행"은 새로 쌓인 눈 때문에 "정상까지"보다 차가 덜 선다', () => {
   for (const [code, s] of [[42, 2580], [7, 2302]]) {
     const [endless, sprint] = (['endless', 'sprint'] as const).map((mode) => {
       const drive = placeAt(new Course(code), s, 0, 24, mode);
@@ -315,7 +315,7 @@ test('미끄러지는 동안 옆을 둘러봐도 고개가 앉은 채로 돌 수
   assert.equal(turnHead(0, 0.6), -0.6);
 });
 
-test('"정상"에서는 결승선 너머의 굽이를 표지로도 말로도 알리지 않는다', () => {
+test('"정상까지"에서는 결승선 너머의 굽이를 표지로도 말로도 알리지 않는다', () => {
   const road = roadWith(corner(2900, 1), corner(2990, -1), corner(3010, 1));
   assert.deepEqual(findNext(road, 2850, 3, 3000).map((n) => n.s), [2900, 2990]);
   assert.deepEqual(findNext(road, 2850, 3).map((n) => n.s), [2900, 2990, 3010]);

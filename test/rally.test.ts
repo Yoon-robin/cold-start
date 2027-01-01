@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { CAR } from '../src/sim/car.ts';
 import { addMark, findMark, findPull, findSteer, TRACE_STEP } from '../src/sim/trace.ts';
 import { Road } from '../src/sim/road.ts';
-import { buildShell, buildOwnShell, buildDriver, buildHeadlamps, buildPlates, buildShade, buildWheel, buildTails, dent, poseWheel, repaint, MY_NUMBER, SLOTS, HALF_TRACK } from '../src/view/rally.ts';
+import { crush } from '../src/view/crush.ts';
+import { buildShell, buildOwnShell, buildDriver, buildHeadlamps, buildPlates, buildShade, buildWheel, buildTails, poseWheel, repaint, MY_NUMBER, SLOTS, HALF_TRACK } from '../src/view/rally.ts';
 
 const shell = buildShell();
 
@@ -133,9 +134,10 @@ test('정면으로 박으면 부딪힌 쪽 앞이 밀려 들어오고, 앞유리
     for (let i = 0; i < p.count; i++) if (Math.sign(before.getX(i)) === side && Math.abs(before.getX(i)) > 0.4 && before.getZ(i) < -1.9) most = Math.max(most, p.getZ(i) - before.getZ(i));
     return most;
   };
-  const hurt = dent(shell, 0.5, 1), after = hurt.getAttribute('position');
+  const ram = (deep: number) => crush(shell, { dents: [{ x: 0.5, z: -2, nx: 0, nz: 1, deep }], rubs: [0, 0] });
+  const hurt = ram(0.42), after = hurt.getAttribute('position');
   assert.ok(nose(hurt, 1) > 0.3 && nose(hurt, 1) > nose(hurt, -1) * 1.5, `${nose(hurt, 1).toFixed(2)}, ${nose(hurt, -1).toFixed(2)}`);
-  assert.ok(nose(dent(shell, 0.5, 0.5), 1) < nose(hurt, 1) * 0.6);
+  assert.ok(nose(ram(0.21), 1) < nose(hurt, 1) * 0.6);
   for (let i = 0; i < before.count; i++) {
     if (before.getZ(i) > -0.79) assert.ok(after.getX(i) === before.getX(i) && after.getY(i) === before.getY(i) && after.getZ(i) === before.getZ(i));
     else assert.ok(after.getZ(i) < -0.6, '앞유리까지 밀려 들어왔어요');
@@ -144,7 +146,7 @@ test('정면으로 박으면 부딪힌 쪽 앞이 밀려 들어오고, 앞유리
 
 test('내 차와 앞차는 바퀴 넷과 그늘을 넣어도 삼각형 예산 안이다', () => {
   const count = (g: THREE.BufferGeometry) => g.index!.count / 3;
-  const { body, cabin, glass } = buildOwnShell();
+  const { body, cabin, glass, parts } = buildOwnShell();
   body.computeBoundingBox();
   const at = body.getAttribute('position');
   let arch = 0;
@@ -153,7 +155,7 @@ test('내 차와 앞차는 바퀴 넷과 그늘을 넣어도 삼각형 예산 �
   const common = count(buildTails()) + count(buildHeadlamps()) + count(buildShade());
   const wheel = count(buildWheel());
   assert.ok(wheel <= 2200);
-  const own = count(body) + count(cabin) + count(glass) + count(buildDriver()) + common + count(buildPlates(MY_NUMBER)) + 4 * wheel;
+  const own = count(body) + count(cabin) + count(glass) + Object.values(parts).reduce((sum, part) => sum + count(part), 0) + count(buildDriver()) + common + count(buildPlates(MY_NUMBER)) + 4 * wheel;
   const other = count(shell) + common + count(buildPlates('8888')) + 4 * count(buildWheel(true));
   assert.ok(own <= 34000 && other <= 14000, [own, other].join(', '));
 });

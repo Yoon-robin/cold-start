@@ -258,6 +258,12 @@ export class Burst {
     }
   }
 
+  /** 깨진 라디에이터에서 새어 오르는 김 */
+  steam(x: number, y: number, z: number, amount: number): void {
+    const count = Math.floor(amount + Math.random());
+    for (let i = 0; i < count; i++) this.add(SMOKE, x + spread(0.4), y + spread(0.08), z + spread(0.4), spread(0.35), 0.8 + Math.random() * 0.9, spread(0.35), 0.14 + Math.random() * 0.2, 2.2, y - 0.7);
+  }
+
   /** 불꽃 신호가 타며 내는 연기와 불티 */
   burn(at: THREE.Vector3, dt: number): void {
     if (Math.random() < 14 * dt) this.add(SMOKE, at.x, at.y + 0.08, at.z, spread(0.4), 1.2 + Math.random(), spread(0.4), 0.1 + Math.random() * 0.14, 2.4, at.y);

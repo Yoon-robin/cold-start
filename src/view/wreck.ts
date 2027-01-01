@@ -22,7 +22,7 @@ function mound(x: number, y: number, z: number, w: number, h: number, l: number)
   return g;
 }
 
-/** "끝까지"에서 지난번에 가장 멀리 간 자리. 눈에 묻힌 내 차가 비상등을 깜박이며 서 있어요. */
+/** "무한 주행"에서 지난번에 가장 멀리 간 자리. 눈에 묻힌 내 차가 비상등을 깜박이며 서 있어요. */
 export class Wreck {
   readonly group = new THREE.Group();
   private s = 0;
