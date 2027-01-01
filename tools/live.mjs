@@ -13,8 +13,9 @@ if (!site) throw new Error('URL=https://주소를 주세요');
 if (!existsSync(built)) console.log('- 묶은 파일(dist-site)이 없어 사이트와 견주지 못했어요. tools/ship.sh가 만들어요');
 else check('사이트의 파일이 방금 묶은 것과 같다', Buffer.from(await (await fetch(site, { cache: 'no-store' })).arrayBuffer()).equals(readFileSync(built)));
 if (existsSync(built)) for (const [, path] of readFileSync(built, 'utf8').matchAll(/(?:src|srcset|href)="(?:\.?\/)?([\w-]+\.(?:webp|png|jpg|webmanifest))"/g)) {
-  const reply = await fetch(new URL(path, site), { cache: 'no-store' });
-  check(`${path}를 내준다`, reply.ok, `${reply.status} ${reply.headers.get('content-type')}`);
+  // 내용을 안 읽으면 연결이 열린 채로 남아서, 다 보고도 도구가 안 꺼져요.
+  const reply = await fetch(new URL(path, site), { cache: 'no-store' }), { byteLength } = await reply.arrayBuffer();
+  check(`${path}를 내준다`, reply.ok && byteLength > 0, `${reply.status} ${reply.headers.get('content-type')}`);
 }
 const { tag } = JSON.parse(readFileSync('src/audio/takes.json', 'utf8')), sound = await fetch(new URL(`sounds.mp3?v=${tag}`, site), { cache: 'no-store' });
 check('녹음한 소리가 내 것과 같다', Buffer.from(await sound.arrayBuffer()).equals(readFileSync('public/sounds.mp3')), `${sound.status} ${sound.headers.get('content-type')}`);
