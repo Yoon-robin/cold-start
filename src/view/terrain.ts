@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { noise2, smoothstep } from '../sim/random.ts';
 import { COVER, COVER_HALF, coverHeight, type Road } from '../sim/road.ts';
 import type { Shore } from './shore.ts';
+import { cast } from './shadows.ts';
 import { createIce, createSlope } from './snow.ts';
 
 const SIZE = 48, CELLS = 20;
@@ -149,6 +150,7 @@ export class Terrain {
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.material);
     mesh.receiveShadow = true;
+    cast(mesh, 'moon');
     mesh.matrixAutoUpdate = false;
     this.tiles.set(`${ix},${iz}`, mesh);
     this.group.add(mesh);

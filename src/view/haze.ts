@@ -44,12 +44,24 @@ export const LAMP_HAZE = /* glsl */ `
     // 멀리서 새로 켜지는 등은 눈에 띄지 않게 서서히 밝아져요.
     return deep * seen * mix(.045, .4, core) * cone * (1. - smoothstep(30., 58., gap)) * smoothstep(3., 20., gap) * step(0., along);
   }`;
-THREE.ShaderChunk.fog_pars_fragment += LAMP_HAZE;
+/** 해 뜰 쪽의 공기에 더해지는 빛. three는 셰이더마다 값을 베껴 두지만 맨 배열은 그대로 나눠 써서, 여기 한 번 적으면 모든 재질에 닿아요. */
+export const sunward = new Float32Array(3);
+/** 세계에서 잰 방향이 해 뜰 쪽(북에서 서로 29도)을 보는 정도 */
+export const EASTWARD = (x: string, z: string) => `exp(2.6 * (dot(vec2(${x}, ${z}), vec2(-.479, -.878)) - 1.))`;
+for (const { uniforms } of [THREE.ShaderLib.physical, THREE.ShaderLib.lambert]) uniforms.sunward = { value: sunward };
+THREE.ShaderChunk.fog_pars_fragment += `\nuniform vec3 sunward;${LAMP_HAZE}`;
 
 // 나무는 LAMBERT, 나머지는 STANDARD 재질이에요. 한쪽만 안개를 받으면 나무가 까만 종이를 오려 붙인 것처럼 떠요.
 const FOG_END = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
 if (!THREE.ShaderChunk.fog_fragment.includes(FOG_END)) throw new Error('three.js의 안개 셰이더가 바뀌었어요');
-THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END, /* glsl */ `${FOG_END}
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(FOG_END, /* glsl */ `
+  // 공기는 그 너머 하늘의 빛을 머금어요. 새벽에 사방이 같은 잿빛이면 먼 나무가 살구빛 하늘 앞에 오려 붙인 종이처럼 떠요.
+  vec3 airColor = fogColor;
+  #if defined( STANDARD ) || defined( LAMBERT )
+    vec2 facing = normalize((-vViewPosition * mat3(viewMatrix)).xz + 1e-5);
+    airColor += sunward * ${EASTWARD('facing.x', 'facing.y')};
+  #endif
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, airColor, fogFactor);
   #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_POINT_LIGHTS > 0
     float hazeFar = length(vViewPosition);
     vec3 hazeRay = -vViewPosition / hazeFar;

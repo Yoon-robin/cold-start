@@ -7,6 +7,7 @@ import type { Burst } from './burst.ts';
 import { SHINE } from './snowfall.ts';
 import { HALF_TRACK, livery, buildHeadlamps, buildPlates, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './rally.ts';
 import { paintGlow } from './textures.ts';
+import { cast } from './shadows.ts';
 
 // 미등은 늘 옅게 번지고, 브레이크를 밟으면 확 밝아져요. 번짐이 없으면 멀리 있는 차의 꽁무니가 까맣게 꺼져 보여요.
 const GLOW = new THREE.Color(1.7, 0.07, 0.04);
@@ -78,6 +79,7 @@ export class Other {
     this.body.add(new THREE.Mesh(paint === undefined ? parts.shell : repaint(parts.shell, paint), this.shell), new THREE.Mesh(buildPlates(number), this.shell), new THREE.Mesh(parts.tails, this.red), new THREE.Mesh(parts.headlamps, this.white), ...this.halos);
     this.wheels = Array.from({ length: 4 }, () => new THREE.Mesh(parts.wheel, this.shell));
     for (const each of this.wheels) each.matrixAutoUpdate = false;
+    for (const mesh of [this.body.children[0], ...this.wheels]) cast(mesh, 'moon');
     this.group.add(this.body, this.haze, this.pool, ...this.wheels, new THREE.Mesh(parts.shade, this.shell));
     this.group.rotation.order = 'YXZ';
     this.group.visible = false;

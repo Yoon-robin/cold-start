@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { paint } from './textures.ts';
+import { cast } from './shadows.ts';
 import { createRng, lerp, smoothstep as ease } from '../sim/random.ts';
 
 /** 눈의 자리와 바라보는 쪽(head의 눈금) */
@@ -119,7 +120,7 @@ export function buildDeer(): DeerModel {
     g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
     g.computeVertexNormals();
     const part = new THREE.Mesh(g, material);
-    part.castShadow = true;
+    cast(part, 'beam', 'moon');
     part.customDepthMaterial = shade;
     parent.add(part);
     uv = []; xyz = []; rgb = []; index = [];

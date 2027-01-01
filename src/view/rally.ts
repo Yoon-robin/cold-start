@@ -100,6 +100,8 @@ const DIGITS: readonly number[][] = [
 export const MY_NUMBER = '27';
 const PAINT = 0xffffff, ICE = 0xa9b8ca, NAVY = 0x16223a, RED = 0xa3170f, STEEL = 0x818891, CARBON = 0x171a21, BLACK = 0x080910, GLASS = 0x182231;
 const F = -1.893, B = 2.008;
+/** 차체 아랫단의 높이(m)와, 그보다 들린 뒤범퍼 아랫단. 랠리차는 뒤에서 흙받이와 까만 밑바닥이 다 보여요. 옆과 같은 높이로 내리면 눈 위에 배를 깔고 떠 가는 것 같아요. */
+const HEM = .18, TAIL = .31;
 export const HALF_TRACK = .8325;
 const axles = [-CAR.front, CAR.rear];
 type Geo = THREE.BufferGeometry;
@@ -251,18 +253,18 @@ function body(own: boolean) {
     };
     const span = (a: number, b: number, n: number) => {
       // 범퍼의 양 끝은 옆판과 앞뒤 판에 접하는 곡면으로 이어요.
-      const end = a === F ? F : b === B ? B : 0;
+      const end = a === F ? F : b === B ? B : 0, low = end === B ? TAIL : HEM;
       if (end) {
         const inner = end - Math.sign(end)*.045;
         parts.push(bumper(3,(u,v) => {
           const t = end < 0 ? u : 1-u, k = row(v);
-          const [x,y,z] = section(s,end,.18,k), [ix,iy,iz] = section(s,inner,.18,k);
+          const [x,y,z] = section(s,end,low,k), [ix,iy,iz] = section(s,inner,low,k);
           const ex = x-s*inset(k);
           return [lerp(x,ix,t*t)+(ex-x)*(1-t)**2, lerp(y,iy,t*t),
             lerp(z,iz,t*t)+(face(end,ex,y)-z)*(k===6 ? 0 : (1-t)**2)];
         },s>0,sidePrint));
         if (end < 0) a = inner; else b = inner;
-        parts.push(bumper(n, (u,v) => section(s,lerp(a,b,u),.18,row(v)), s>0, sidePrint));
+        parts.push(bumper(n, (u,v) => section(s,lerp(a,b,u),low,row(v)), s>0, sidePrint));
         return;
       }
       if (own) {
@@ -298,7 +300,7 @@ function body(own: boolean) {
         const t = Math.PI * i / n;
         zs.push(a - r * Math.cos(t)); ys.push(.31 + r * Math.sin(t));
       }
-      zs.push(a + r + .009); ys.push(.18);
+      zs.push(a + r + .009); ys.push(a > 0 ? TAIL : HEM);
       run(zs, i => ys[i]);
       parts.push(sheet(n + 2, 1, (u, v) => {
         const i = Math.round(u * (n + 2)), y = ys[i], z = zs[i];
@@ -350,7 +352,7 @@ function body(own: boolean) {
     if (own) {
       // 바퀴가 던진 눈이 뒷범퍼 옆과 바퀴집 뒤쪽 턱에 뭉쳐 얼어요.
       parts.push(sheet(8, 7, (u, v) => {
-        const z = 1.752 + .2 * u, y = .186 + .33 * v, puff = Math.sin(Math.PI * u) * Math.sin(Math.PI * v);
+        const z = 1.752 + .2 * u, y = TAIL + .008 + .22 * v, puff = Math.sin(Math.PI * u) * Math.sin(Math.PI * v);
         return [s * (flank(z, y) + .004 + .034 * puff * (.4 + .6 * noise2(z * 17, y * 15, 5))), y, bend(z, flank(z, y))];
       }, s > 0, 0xa6b3c2, undefined, -.1));
       for (const a of axles) parts.push(sheet(18, 3, (u, v) => {
@@ -360,12 +362,13 @@ function body(own: boolean) {
     }
     if (own) parts.push(sheet(26, 2, (u, v) => [s * (.829 + .048 * v), .187 + .013 * Math.sin(v * Math.PI) * (.6 + .43 * noise1(u * 28, 7)), u * 1.56 - .69], s < 0, 0xa6b3c2, undefined, -.1));
   }
-  parts.push(box(1.32, .083, 3.8, 0, .19, .04, BLACK));
+  // 밑바닥은 뒷바퀴 축을 지나면서 뒤범퍼까지 비스듬히 들려요.
+  parts.push(box(1.32, .083, 3.26, 0, .19, -.23, BLACK), box(1.32, .03, .66, 0, 0, 0, BLACK).rotateX(-.26).translate(0, .245, 1.7));
   for (const z of [F, B]) {
     const hatch = own && z > 0, n = own ? 28 : 14;
     const isGap = (i: number) => i === 4 || i === 5;
     const panel = bumper(n, (u, v) => {
-      const k = row(v), [w, y] = section(1, z, .18, k), x = (2 * u - 1) * (w-inset(k));
+      const k = row(v), [w, y] = section(1, z, z > 0 ? TAIL : HEM, k), x = (2 * u - 1) * (w-inset(k));
       if (hatch) {
         const i = Math.round(n*Math.min(u,1-u)), seam = .544+.15*y;
         const a = Math.sign(x)*(i<3 ? lerp(w-inset(k),seam+.01,i/3) :
@@ -653,15 +656,14 @@ function wing(own: boolean) {
 }
 
 function rear(own: boolean) {
-  const p = [rounded(1.548, .182, .115, 0, .244, 2.016, CARBON, .039),
-    tint(new THREE.CylinderGeometry(.052, .054, .14, 20, 1, true).rotateX(Math.PI / 2).translate(0, .184, 2.026), STEEL),
-    tint(new THREE.CircleGeometry(.051, 20).translate(0, .184, 2.084), BLACK),
-    tint(new THREE.RingGeometry(.043, .053, 24).translate(0, .184, 2.097), STEEL)];
+  const p = [rounded(1.5, .112, .115, 0, .366, 2.016, CARBON, .036),
+    tint(new THREE.CylinderGeometry(.052, .054, .14, 20, 1, true).rotateX(Math.PI / 2).translate(0, .29, 2.026), STEEL),
+    tint(new THREE.CircleGeometry(.051, 20).translate(0, .29, 2.084), BLACK),
+    tint(new THREE.RingGeometry(.043, .053, 24).translate(0, .29, 2.097), STEEL)];
   for (const s of [-1, 1]) {
-    p.push(box(.363, .123, .016, s * .534, .258, 2.076, BLACK));
-    for (const y of [.232, .272, .31]) p.push(box(.355, .007, .024, s * .534, y, 2.083, 0x303640));
-    p.push(box(.01, .099, .29, s * .746, .156, 1.916, CARBON));
-    if (own) for (const x of [.167, .298, .727]) p.push(box(.011, .094, .334, s * x, .149, 1.917, CARBON));
+    p.push(box(.363, .072, .016, s * .534, .366, 2.076, BLACK));
+    for (const y of [.35, .366, .382]) p.push(box(.355, .007, .024, s * .534, y, 2.083, 0x303640));
+    if (own) for (const x of [.19, .5]) p.push(box(.014, .11, .3, s * x, .25, 1.77, BLACK));
     p.push(sheet(12, 4, (u, v) => tail(s, u, v), s < 0, 0x291828, undefined, .64));
     p.push(sheet(12, 2, (u, v) => tail(s, u, .61 + .29 * v, .004), s < 0, 0x808697, undefined, .79));
     // 후미등이 모서리를 감싸며 뒷문까지 가늘어져요.
@@ -692,7 +694,7 @@ function rear(own: boolean) {
       sheet(1, 1, (u, v) => [.44 * (u - .5), .555 + .103 * v, 2.046], false, PAINT, label(340, 930, 188, 44), .3));
     p.push(sheet(24, 3, (u, v) => {
       const q = 2 * u - 1;
-      return [.724 * q, .338 - .043 * v + .036 * q ** 6, 2.076 - .112 * q ** 6 - .112 * v];
+      return [.724 * q, .428 - .03 * v + .02 * q ** 6, 2.076 - .112 * q ** 6 - .112 * v];
     }, false, CARBON));
   }
   p.push(sheet(20, 3, (u, v) => {
@@ -703,7 +705,7 @@ function rear(own: boolean) {
   // 해치와 범퍼 사이의 턱이 아래를 향해 그림자를 드리워요.
   p.push(sheet(24, 4, (u, v) => {
     const q = 2 * u - 1, x = q * .723;
-    return [x, .337 + v * .119 + .036 * q ** 6, 2.077 - .112 * q ** 6 - .058 * v * v];
+    return [x, .427 + v * .029 + .036 * q ** 6, 2.077 - .112 * q ** 6 - .058 * v * v];
   }, false, 0x172e59, undefined, 1));
   p.push(sheet(24, 2, (u, v) => {
     const q = 2 * u - 1;

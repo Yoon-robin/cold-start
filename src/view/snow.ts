@@ -412,12 +412,12 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           press.zw += open*fine*detail*(1.-shoulder)*(vec2(sign(off)*slope*bound,0.)-(pile.xy*2.-1.)*(.08*(1.-bare)+heap*.78)-.24*(chunk.xy*2.-1.)*heap);
           if (vSurface.x > 0.) {
             // 빙판은 바퀴가 다져 녹인 자리부터 혀처럼 길게 얼고, 사이사이에 다져진 눈이 섬처럼 남아요.
-            float melt = path * .34 + soft(vec2(lat * .85 + 9., along * .2)) * .62 + (soft(vec2(lat * 2.8, along * .75)) - .5) * .3 + (crumb.a - .5) * .22;
-            iceEdge = smoothstep(-.05, .05, vSurface.x * 1.42 - 1.16 + melt * min(1., vSurface.x * 6.)) * smoothstep(-.04, .04, 3.75 - abs(lat) + (soft(vec2(along * .5, sign(lat) * 5.)) - .5) * 1.3);
+            float melt = path * .34 + soft(vec2(lat * .85 + 9., along * .2)) * .62 + (soft(vec2(lat * 2.8, along * .75)) - .5) * .34 + (crumb.a - .4) * .2 + (chunk.a - .4) * .26 + (wind.g - .5) * .3;
+            iceEdge = smoothstep(-.13, .15, vSurface.x * 1.42 - 1.16 + melt * min(1., vSurface.x * 6.)) * smoothstep(-.1, .2, 3.75 - abs(lat) + (soft(vec2(along * .5, sign(lat) * 5.)) - .5) * 1.3);
             // 밤의 얼음은 까매요. 전조등 빛이 앞으로 튕겨 나가서, 뿌옇게 언 곳과 금, 바람에 쓸린 눈가루만 희게 보여요.
             float milk = smoothstep(.42, .8, soft(vec2(lat * .7, along * .33) + 50.) * .7 + soft(vec2(lat * 3.1, along * 1.7)) * .3) * .6;
             float split = (1. - smoothstep(.0, .022, abs(soft(vec2(lat, along) * .8 + soft(vec2(lat, along) * 2.4) * .5) - .5))) * (1. - smoothstep(8., 26., length(vViewPosition)));
-            float dust = smoothstep(.6, .85, soft(vec2(along * .55 + lat * .35, lat * 2.2 - along * .5)) * .75 + crumb.a * .28) * .75;
+            float dust = smoothstep(.41, .84, soft(vec2(along * .31 + lat * .35, lat * 2.9 - along * .42)) * .42 + wind.r * .34 + crumb.a * .2 + chunk.a * .12) * .62;
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.013, .017, .019), vec3(.15, .18, .195), max(milk, split * .8)), vec3(.62, .66, .7), dust), iceEdge);
             gloss = iceEdge * (1. - dust) * (1. - milk * .55);
           }

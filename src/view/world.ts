@@ -13,7 +13,7 @@ import type { Neighbour } from '../audio/other.ts';
 import type { Ear } from '../audio/sound.ts';
 import { Cabin, EYE, HOOD_EYE, REACH } from './cabin.ts';
 import { Chase } from './chase.ts';
-import { BARE_REACH, TUNNEL_REACH, shadedReach } from './haze.ts';
+import { BARE_REACH, TUNNEL_REACH, shadedReach, sunward } from './haze.ts';
 import { Own } from './own.ts';
 import { NEAR, Post } from './post.ts';
 import { Neck } from './neck.ts';
@@ -35,8 +35,10 @@ import { Boulders, fetchRocks } from './rocks.ts';
 import { Ruts } from './ruts.ts';
 import { Sharpness } from './sharpness.ts';
 import { Shore } from './shore.ts';
+import { NookShade } from './nooks.ts';
+import { MoonShade, takeCasters } from './shadows.ts';
 import { canSee, fitLens, planShots, type Room, type Shot } from './shots.ts';
-import { MOON, Sky } from './sky.ts';
+import { Sky } from './sky.ts';
 import { Stand, type Pose } from './stand.ts';
 import { LAMPS, Snowfall } from './snowfall.ts';
 import { Stormfront } from './stormfront.ts';
@@ -77,6 +79,8 @@ const FLARE_FAR = 0.3;
 /** 다시 보기를 되감는 가장 짧은 간격(초) */
 const SHORTEST = 6;
 /** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
+/** 해 뜰 쪽의 공기가 머금는 살구빛(sky.ts의 지평선 띠와 같은 빛깔) */
+const DAWN_AIR = [0.2, 0.094, 0.018];
 const WHITEOUT = new THREE.Color(0.05, 0.05, 0.052);
 
 // 전조등은 등 하나가 점이 아니라 넓은 반사경이에요. 가까운 눈벽을 하얗게 태워 굽이 표지를 가리지 않도록 18 m 안쪽에서는 거의 더 밝아지지 않게 해요. 길가에서 찍을 때는 차 앞에 떨어진 불빛이 보여야 해서 덜 눌러요(닿는 거리로 갈라요).
@@ -91,9 +95,9 @@ if (!THREE.ShaderChunk.lights_fragment_begin.includes(UNPAINTED)) throw new Erro
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(UNPAINTED, 'inSpotLightMap ? directLight.color * spotColor.rgb : vec3( 0. )');
 
 const PRESET = {
-  /** mist는 나무가 나타나는 거리를 안개로 가리는 가장 옅은 짙기예요. */
-  low: { mist: 0.0125, trees: 105, land: 125, ahead: 200, shadow: 768, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3, surround: 64, shades: 3, hasWetRuts: false },
-  high: { mist: 0.006, trees: 165, land: 190, ahead: 300, shadow: 1536, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2, surround: 256, shades: 6, hasWetRuts: true },
+  /** mist는 나무가 나타나는 거리를 안개로 가리는 가장 옅은 짙기, wood는 그림자 없는 먼 숲이 서는 데까지예요. 땅(land)은 타일이라 34 m쯤 더 나가요. */
+  low: { mist: 0.0125, trees: 105, wood: 105, land: 125, peaks: 512, ahead: 200, shadow: 768, moon: 0, hasNooks: false, samples: 4, snow: 7000, burst: 500, ratio: 2, mirrorEvery: 3, surround: 64, shades: 3, hasWetRuts: false },
+  high: { mist: 0.006, trees: 165, wood: 228, land: 190, peaks: 1024, ahead: 300, shadow: 1536, moon: 2048, hasNooks: true, samples: 4, snow: 16000, burst: 1200, ratio: 2, mirrorEvery: 2, surround: 256, shades: 6, hasWetRuts: true },
 } as const;
 
 /** 새 길을 채우는 데 한 장마다 쓰는 시간(ms). 60장이 나오는 화면에서 단추와 움직임이 끊기지 않을 만큼이에요. */
@@ -134,6 +138,8 @@ export class World {
   private readonly lamps: THREE.PointLight[] = [];
   private readonly hemi = new THREE.HemisphereLight();
   private readonly moon = new THREE.DirectionalLight();
+  private readonly moonShade: MoonShade;
+  private readonly nooks: NookShade | null;
   private readonly fog = new THREE.FogExp2(0, 0.0105);
   private readonly snowfall: Snowfall;
   private readonly burst: Burst;
@@ -153,7 +159,7 @@ export class World {
   private readonly stage = new Stageworks(this.parts);
   private readonly deer = new Deer();
   private readonly wreck = new Wreck();
-  private readonly sky = new Sky();
+  private readonly sky: Sky;
   private readonly shore: Shore;
   private readonly turbines = new Turbines();
   private weather!: Weather;
@@ -211,7 +217,7 @@ export class World {
     await onStep(0.58);
     const roadside = new Roadside(preset.ahead, ruts);
     await onStep(0.67);
-    const trees = new Trees(preset.trees);
+    const trees = new Trees(preset.trees, preset.wood);
     await onStep(0.77);
     return new World(canvas, preset, { rearTarget, snowfall, shore, ruts, cabin, beam, terrain, roadside, trees });
   }
@@ -219,6 +225,7 @@ export class World {
   private constructor(canvas: HTMLCanvasElement, preset: World['preset'], made: Made) {
     this.preset = preset;
     this.surround = new Surround(this.preset.surround);
+    this.sky = new Sky(preset.peaks);
     this.own = new Own(this.surround);
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false });
     // 셰이더가 잘 만들어졌는지 묻는 동안 화면이 멈춰요. 개발할 때만 물어요.
@@ -236,7 +243,7 @@ export class World {
     this.body.add(this.cabin.group);
     this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, THROW.seat, Math.atan(BEAM_REACH.x), 0.25, 1.45);
     this.headlight.map = made.beam;
-    this.headlight.castShadow = true;
+    takeCasters(this.headlight, 'beam');
     const { shadow, angle } = this.headlight;
     shadow.mapSize.set(this.preset.shadow * 2, this.preset.shadow);
     shadow.focus = Math.atan(BEAM_REACH.y) / angle;
@@ -253,7 +260,9 @@ export class World {
     const dash = new THREE.PointLight(0x9fe0cc, 0.07, 0.75, 1.5);
     dash.position.set(-0.33, 0.95, -0.3);
     this.body.add(this.headlight, this.headlight.target, this.tail, this.tail.target, dash, this.own.group);
-    this.moon.position.copy(MOON);
+    this.moonShade = new MoonShade(this.moon, this.preset.moon);
+    this.nooks = this.preset.hasNooks ? new NookShade(this.camera) : null;
+    if (this.nooks) this.scene.add(this.nooks.mesh);
     for (let i = 0; i < LAMPS; i++) {
       const lamp = new THREE.PointLight(SODIUM, 0, BARE_REACH, 1.9);
       this.lamps.push(lamp);
@@ -262,7 +271,7 @@ export class World {
     this.burst = new Burst(this.preset.burst * 2.4, this.snowfall.light);
     this.spray = new Burst(this.preset.burst * 1.5, this.snowfall.light);
     this.front = new Stormfront(this.snowfall.light);
-    this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.deer.group, this.flares.group, this.wreck.group, this.sky.mesh, this.shore.group, this.turbines.group);
+    this.scene.add(this.body, this.hemi, this.moon, this.moon.target, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.deer.group, this.flares.group, this.wreck.group, this.sky.mesh, this.shore.group, this.turbines.group);
     this.scene.add(this.stage.group, this.twins, this.own.litter.group);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples, this.preset.shades);
     this.rearCamera.position.set(0, 1.2, 2.4);
@@ -364,7 +373,7 @@ export class World {
     yield;
     while (!this.terrain.update(car.x, car.z, 1)) yield;
     while (!this.roadside.update(spot.s, 1)) yield;
-    for (const _ of this.trees.cellsNear(car.x, car.z)) yield;
+    for (const _ of this.trees.cellsNear(car.x, car.z, this.preset.wood)) yield;
     this.trees.update(car.x, car.z);
     yield;
     // 길가의 자리는 한 번 찾으면 외워 둬요. 첫 장에서 찾으면 그 장이 늦어요.
@@ -620,12 +629,14 @@ export class World {
     // 눈이 짙을수록 빛이 퍼져 먼 곳과 하늘이 희뿌예져요.
     const { weather } = this;
     this.fog.color.copy(weather.fog).multiplyScalar(1 + storm * storm * 1.6).lerp(WHITEOUT, Math.max(this.buried, engulfed * 0.45));
+    sunward.set(DAWN_AIR.map((c) => c * weather.dawn * (1 - storm) * (1 - tunnel)));
     this.fog.density = lerp(Math.max(weather.haze, this.preset.mist) + storm * 0.0105, 0.0045, tunnel) + engulfed * 0.012 + this.buried ** 2 * 0.1;
     this.sky.update(this.now, storm, weather);
     const seen = Math.max(0, 1 - storm * 1.25) * (1 - tunnel), dim = this.replay ? FLARE_FAR : 1;
     this.shore.update(road, spot.s, seen * dim);
     this.turbines.update(this.now, road, spot.s, weather, 1 - seen, dim);
     this.hemi.intensity = lerp(weather.hemi.power, 0.02, tunnel) + (this.isChase ? BOUNCE * (1 - this.lit) : 0);
+    this.nooks?.update((this.hemi.color.r * 0.2126 + this.hemi.color.g * 0.7152 + this.hemi.color.b * 0.0722) * this.hemi.intensity * SNOW_WHITE / Math.PI, this.fog.density);
     this.moon.intensity = weather.moon.power * (1 - tunnel) * (1 - storm * 0.6);
     const spots = findLamps(road, spot.s, LAMPS, [
       ...this.summit.update(this.now, spot.s, this.replay ? FLARE_FAR : 1),
@@ -677,6 +688,7 @@ export class World {
     tint.lerp(tint.clone().multiply(tint).multiplyScalar(1 / tint.r), tunnel);
     this.tint.lerp(tint.multiplyScalar(1 / (0.3 * tint.r + 0.59 * tint.g + 0.11 * tint.b)), ease);
     this.lit += (lit - this.lit) * ease;
+    this.post.grain = lerp(1, 0.55, weather.dawn);
     this.post.gain = this.replay || this.isChase ? lerp(this.replay ? OPEN : WIDER, 1, Math.max(this.lit, storm, drive.chase)) : 1;
     this.own.driver.visible = !this.stand && !this.portrait;
     if (this.isOutside) this.own.update(drive, beam, this.lit, this.tint, dt);
@@ -693,6 +705,7 @@ export class World {
       }, dt);
     }
 
+    this.moonShade.aim(this.body.position, new THREE.Vector3(s, 0, -c).multiplyScalar(this.isOutside && !this.isChase ? 0 : 1), weather.shade * (1 - tunnel) * (1 - storm));
     this.scene.updateMatrixWorld();
     this.renderer.shadowMap.needsUpdate = true;
     if (this.post.isCut || this.frame % this.preset.mirrorEvery === 0) {

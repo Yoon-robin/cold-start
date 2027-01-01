@@ -20,6 +20,7 @@ import { pane } from './windows.ts';
 import type { Ruts } from './ruts.ts';
 import { createSlope, createSurface } from './snow.ts';
 import { SHINE } from './snowfall.ts';
+import { cast } from './shadows.ts';
 import { paint, paintGlow } from './textures.ts';
 
 /** 터널등 */
@@ -267,6 +268,7 @@ export class Roadside {
     if (edge) {
       const bank = new THREE.Mesh(edge, this.materials.bank);
       bank.receiveShadow = true;
+      cast(bank, 'moon');
       Object.assign(piece.userData, { bank, rocks });
       piece.add(bank);
       this.sorted = Infinity;
@@ -276,6 +278,7 @@ export class Roadside {
         for (const [k, rock] of rocks.entries()) { if (!rock.isIcy) carve(this.bank, rock); if (k % 24 === 23) yield; }
         const carved = new THREE.Mesh(this.bank.geometry(), this.materials.bank);
         carved.receiveShadow = true;
+        cast(carved, 'moon');
         // 깎는 사이에 모델이 왔으면 세우지 않아요.
         if (this.boulders) carved.geometry.dispose(); else { piece.userData.carved = carved; bank.add(carved); }
         yield;
@@ -359,7 +362,7 @@ export class Roadside {
       const worldUV = key === 'metal' || key === 'soft' || key === 'snow';
       const mesh = new THREE.Mesh(parts[key].geometry(worldUV), this.materials[key]);
       mesh.receiveShadow = true;
-      mesh.castShadow = key === 'metal' || key === 'soft' || key === 'zinc';
+      cast(mesh, 'moon', ...key === 'metal' || key === 'soft' || key === 'zinc' ? ['beam'] as const : []);
       group.add(mesh);
     }
   }

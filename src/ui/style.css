@@ -236,8 +236,8 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 :is(#resultMain, .flying) { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem .1rem; white-space: nowrap; font-size: clamp(3.75rem, min(10.5vw, 15vh), 7.5rem); line-height: .9; margin: .875rem 0 1.125rem; } :is(#resultMain, .flying) small { font-size: 1.25rem; font-weight: 700; margin-left: .2rem; }
 .flying { position: fixed; z-index: 5; pointer-events: none; }
 #resultWhy { margin-top: .5rem; font-weight: 600; line-height: 1.45; } #resultWhy span { display: inline-block; }
-#resultMore { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .375rem; }
-#resultMore div { background: var(--glass); padding: .625rem .75rem; line-height: 1.35; font-weight: 600; }
+#resultMore { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; }
+#resultMore div { border-top: .0625rem solid #eef3f733; padding: .5rem 0 .625rem; line-height: 1.35; font-weight: 600; }
 #resultMore div:only-child { grid-column: 1 / -1; }
 #resultMore dd { font-size: 1.25rem; font-weight: 700; }
 #resultMore button { background: var(--slate); padding-inline: .75rem; border-radius: .25rem; font: 700 1rem var(--korean); }
@@ -245,7 +245,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -.03em; text-wrap: b
 #board li { display: grid; grid-template-columns: 2.25rem 3rem 1fr auto; align-items: baseline; padding: .4375rem .625rem; background: var(--glass); line-height: 1.2; font-weight: 600; animation: arrive .4s calc(.3s + .065s * var(--turn)) var(--ease) backwards; }
 #board span:first-child { font-size: 1.25rem; } #board span:nth-child(2) { color: var(--dim); font-size: .9375rem; } #board span:last-child { font-size: 1.125rem; }
 #board .me { color: var(--night); background: var(--lamp); font-weight: 800; } #board .me span:nth-child(2) { color: inherit; }
-#bends { margin: .75rem 0 0; } #bends small:empty { display: none; } #bends .stop { stroke: var(--lamp); stroke-width: 5; } #bends svg { width: 100%; max-height: 5rem; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; } #bends .line { stroke: #eef3f780; } #bends .tunnel { stroke: none; } #bends .ran { stroke: var(--snow); }
+#bends { margin: .75rem 0 0; } #bends small:empty { display: none; } #bends .stop { stroke: var(--lamp); stroke-width: 5; } #bends svg { width: 100%; max-height: 5rem; overflow: visible; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; } #bends .line { stroke: #eef3f780; } #bends .tunnel { stroke: none; } #bends .ran { stroke: var(--snow); }
 #bends .from, #bends .top { fill: var(--snow); stroke: none; } #bends .won { color: #7cc8f5; } #bends .lost { color: var(--lamp); } #bends path:is(.won, .lost) { stroke: currentColor; stroke-width: 7; }
 #bends circle:not(.from) { fill: currentColor; stroke: var(--night); stroke-width: 2; } #bends g path { stroke: #fff; stroke-width: 3; }
 #bends figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; font-size: 1.0625rem; font-weight: 700; } #bends small { display: block; font-size: .8125rem; font-weight: 600; color: var(--dim); }
@@ -472,7 +472,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   .way:first-child { min-height: 8.5rem; }
   .way:not(:first-child) small { display: none; }
   .way .to { font-size: min(1rem, 3.65vw); }
-  #resultMore div { padding: .375rem .5rem; }
+  #resultMore div { padding-block: .375rem; }
   #board li { grid-template-columns: 1.75rem 2.5rem minmax(0, 1fr) auto; padding-inline: .375rem; }
   #board span:last-child { font-size: 1rem; }
   .under, #week { gap: .1875rem; }
@@ -592,7 +592,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   .panel { inset: 0 auto 0 0; width: min(39rem, 100vw); padding: .9375rem max(4rem, var(--right)) var(--foot) var(--left); background: linear-gradient(90deg, #070d17f0, #070d17d9 calc(100% - 6rem), #070d1700); }
   #result:not([hidden]) { width: min(53rem, 100vw); padding: .75rem var(--right) max(.75rem, env(safe-area-inset-bottom)) var(--left); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.25rem; align-content: safe center; align-items: center; background: #070d17ce; }
   #resultMain { font-size: 3rem; margin-block: .375rem .5rem; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
-  #resultMore { gap: .25rem; } #resultMore div { padding: .25rem; } #resultMore dt { font-size: .75rem; }
+  #resultMore { gap: 0 .75rem; } #resultMore div { padding-block: .25rem; } #resultMore dt { font-size: .75rem; }
   #bends { margin-top: .25rem; } #bends svg { height: 2.5rem; } #bends figcaption { gap: .125rem; font-size: .8125rem; } #bends p { display: flex; flex-wrap: wrap; gap: .25rem; justify-content: space-between; width: 100%; } #bends p span { display: none; }
   #board { margin: 0; } #board li { grid-template-columns: 1.625rem 2.125rem 1fr auto; column-gap: .25rem; padding: .1875rem .375rem; font-size: .9375rem; }
   #board span:last-child, #board span:first-child { font-size: 1rem; }

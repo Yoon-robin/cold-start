@@ -132,6 +132,18 @@ test('해치백이라 지붕이 뒷바퀴를 지나서 끝난다', () => {
   assert.ok(height(CAR.rear + .1) > 1.28, String(height(CAR.rear + .1)));
 });
 
+test('뒤에서 보면 범퍼 아래로 흙받이와 까만 밑바닥이 보인다', () => {
+  for (const car of [shell, buildOwnShell().body]) {
+    const mesh = new THREE.Mesh(car), color = car.getAttribute('color');
+    // 범퍼가 땅에 붙으면 타이어를 가려서, 눈 위에 배를 깔고 떠 가는 것처럼 보여요.
+    for (const x of [-.82, -.4, .25, .4, .82]) {
+      const hit = new THREE.Raycaster(new THREE.Vector3(x, .25, 5), new THREE.Vector3(0, 0, -1)).intersectObject(mesh)[0];
+      const light = hit ? color.getY(hit.face!.a) : 0;
+      assert.ok(light < .02 && (!hit || hit.point.z < 1.95), `${x} m 옆에 ${hit?.point.z.toFixed(2)}, 밝기 ${light.toFixed(3)}`);
+    }
+  }
+});
+
 test('차 밑 그늘은 범퍼와 문턱까지 짙고, 차에서 반 미터 떨어지면 옅고, 판의 끝에서 사라진다', () => {
   const at = buildShade().getAttribute('position'), color = buildShade().getAttribute('color');
   for (let i = 0; i < at.count; i++) {

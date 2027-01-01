@@ -1,6 +1,6 @@
 // 진짜 밤길 사진과 견주는 장면. 늘 같은 길, 자리, 빠르기, 우연으로 찍고 밝기를 적어요. 옛것과 새것의 자리와 빠르기가 같아야 견줄 수 있어요. 진짜 쪽 숫자와 묻는 법은 docs/REALISM.md에 있어요.
 //   node tools/real.mjs 이름 [묶음 road] [장면,…]      → shots/real/이름/장면.jpg. 한 묶음에 75초쯤. URL=…로 다른 버전도 찍어요
-//   묶음: road(버전끼리 견주는 자), woods(숲과 절개지), village(마을), mixed(나무와 창), crowd(관중 바로 앞), rocks(절개지를 천천히 지날 때), replay(밖에서 본 차), tiles(메뉴 타일 사진. 찍은 뒤 ffmpeg -i 장면.jpg -vf scale=960:540 -quality 62 public/tile-장면.webp)
+//   묶음: road(버전끼리 견주는 자), woods(숲과 절개지), village(마을), mixed(나무와 창), crowd(관중 바로 앞), rocks(절개지를 천천히 지날 때), replay(밖에서 본 차), moon(달밤의 그림자), tiles(메뉴 타일 사진. 찍은 뒤 ffmpeg -i 장면.jpg -vf scale=960:540 -quality 62 public/tile-장면.webp)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { sleep, visit } from './browser.mjs';
 
@@ -34,6 +34,11 @@ const SETS = {
   replay: {
     start: { code: 1234, s: 1100, speed: 18, at: 1 }, lamp: { code: 1234, s: 1100, speed: 18, at: 3.3 }, dark: { code: 1234, s: 1100, speed: 18, at: 5.5 }, bend: { code: 270101, s: 1800, speed: 14, at: 1.7 },
     plain: { code: 261231, s: 300, speed: 18, at: 2.5 }, tunnel: { code: 270101, s: 1800, speed: 14, at: 5.3 }, hood: { code: 261230, s: 440, speed: 16, at: 5 }, replay: { code: 261231, s: 300, speed: 18, at: 6.7 },
+  },
+  // 달밤만. 나무와 난간의 그림자가 길과 눈둑에 지는 자리예요.
+  moon: {
+    start: { code: 261231, s: 300, speed: 14 }, lamp: { code: 4242, s: 905, speed: 14 }, dark: { code: 261228, s: 400, speed: 14 }, bend: { code: 261231, s: 900, speed: 14 },
+    plain: { code: 4242, s: 420, speed: 14 }, tunnel: { code: 261228, s: 1300, speed: 14 }, hood: { code: 4242, s: 1500, speed: 14, view: 'hood' }, replay: { code: 261231, s: 300, speed: 18, at: 2.5 },
   },
   // 메뉴의 네 타일에 까는 사진(public/tile-*.webp). lead는 뒤쫓는 눈보라까지의 거리(m)예요.
   tiles: { sprint: { code: 1234, s: 1100, speed: 18, at: 1 }, endless: { code: 270101, s: 1800, speed: 14, at: 1.7, lead: 14 }, free: { code: 261230, s: 440, speed: 16, at: 5 }, party: { code: 1234, s: 1100, speed: 18, at: 3.3 } },

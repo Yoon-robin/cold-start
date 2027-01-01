@@ -8,6 +8,7 @@ import { crush, darken } from './crush.ts';
 import { Litter } from './litter.ts';
 import type { Surround } from './surround.ts';
 import { livery, buildBerm, buildDriver, buildHeadlamps, buildShade, buildOwnShell, buildPlates, buildTails, buildWheel, HALF_TRACK, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './rally.ts';
+import { cast } from './shadows.ts';
 
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
 const DUSK = 0.22;
@@ -402,6 +403,8 @@ export class Own {
       ...Object.entries(parts).map(([part, geometry]) => panel(new THREE.Mesh(geometry, shell), { part: part as Part }))];
     this.driver = new THREE.Mesh(buildDriver(), frame);
     for (const mesh of [this.driver, ...this.wheels, ...this.panels.map(({ mesh }) => mesh)]) if (mesh !== windows) mesh.renderOrder = ORDER.car;
+    for (const { mesh } of this.panels) if (mesh.material === shell || mesh.material === frame) cast(mesh, 'moon');
+    for (const wheel of this.wheels) cast(wheel, 'moon');
     this.group.add(this.driver, ...this.panels.map(({ mesh }) => mesh), this.shade, this.berms, ...this.wheels);
     this.group.visible = false;
     this.group.position.y = -SUNK;

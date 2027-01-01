@@ -2,7 +2,8 @@ import { SPRINT } from '../sim/drive.ts';
 import type { Road } from '../sim/road.ts';
 import type { Bend } from '../sim/trace.ts';
 
-const WIDTH = 460, HEIGHT = 96, EDGE = 14, GAP = 12;
+/** START는 출발 점이 글의 왼쪽 줄에 맞는 자리예요. 길이 좁으면 오른쪽이 비어요. */
+const WIDTH = 460, HEIGHT = 96, START = 6, EDGE = 14, GAP = 12;
 /** 이보다 작은 차이(초)는 색을 칠하지 않아요. */
 const SAME = 0.15;
 
@@ -25,8 +26,8 @@ export function drawMap(road: Road, run?: Run): string {
   const flat = line.map((p) => ({ x: (p.x - first.x) * c + (p.z - first.z) * s, y: (p.z - first.z) * c - (p.x - first.x) * s, isTunnel: p.tunnel > 0.5 }));
   const xs = flat.map((p) => p.x), ys = flat.map((p) => p.y);
   const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const scale = Math.min((WIDTH - EDGE * 2) / (right - left), (HEIGHT - EDGE * 2) / (bottom - top));
-  const at = (p: { x: number; y: number }) => `${(WIDTH / 2 + (p.x - (left + right) / 2) * scale).toFixed(1)} ${(HEIGHT / 2 + (p.y - (top + bottom) / 2) * scale).toFixed(1)}`;
+  const scale = Math.min((WIDTH - START - EDGE) / (right - left), (HEIGHT - EDGE * 2) / (bottom - top));
+  const at = (p: { x: number; y: number }) => `${(START + (p.x - left) * scale).toFixed(1)} ${(HEIGHT / 2 + (p.y - (top + bottom) / 2) * scale).toFixed(1)}`;
   const tunnels: string[] = [];
   flat.forEach((p, i) => { if (p.isTunnel && i) tunnels.push(`M${at(flat[i - 1])}L${at(p)}`); });
   const [x, y] = at(flat[0]).split(' '), [ex, ey] = at(flat[flat.length - 1]).split(' ').map(Number);

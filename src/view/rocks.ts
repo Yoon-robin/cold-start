@@ -3,6 +3,7 @@ import { clamp, hash } from '../sim/random.ts';
 import type { Road } from '../sim/road.ts';
 import { fetchModel } from './models.ts';
 import { createBoulder, layStone } from './snow.ts';
+import { cast } from './shadows.ts';
 import list from './rocks.json' with { type: 'json' };
 
 /** 비탈에 박힌 바위 하나. (x, y, z)는 바위 한가운데 밑의 땅, psi는 길이 뻗은 쪽, side는 바위가 선 쪽(오른쪽이 1)이에요.
@@ -107,6 +108,7 @@ export class Boulders {
       mesh.geometry.setAttribute('shape', new THREE.InstancedBufferAttribute(new Float32Array(room), 1).setUsage(THREE.DynamicDrawUsage));
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       Object.assign(mesh, { frustumCulled: false, receiveShadow: true, matrixAutoUpdate: false, count: 0 });
+      cast(mesh, 'moon');
       return mesh;
     });
     this.group.matrixAutoUpdate = false;

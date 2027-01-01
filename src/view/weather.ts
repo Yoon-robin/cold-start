@@ -8,6 +8,8 @@ export interface Weather {
   fog: THREE.Color; haze: number;
   /** 하늘 전체에서 오는 빛과 달이나 해 쪽에서 오는 빛 */
   hemi: { sky: number; ground: number; power: number }; moon: { color: number; power: number };
+  /** 달이 또렷한 그림자를 던지는 정도 0..1. 구름이나 눈이 가리면 사방으로 퍼져서 그림자가 없어요. */
+  shade: number;
   /** 내리는 눈의 양 0..1 */
   flakes: number;
   /** 구름이 걷힌 정도와 동틀 무렵인 정도 0..1 */
@@ -20,16 +22,16 @@ export interface Weather {
 
 const WEATHERS: readonly Weather[] = [
   {
-    name: '달밤', fog: new THREE.Color(0.040, 0.066, 0.114), haze: 0.0065, hemi: { sky: 0x7f95c0, ground: 0x2a2f3a, power: 0.5 }, moon: { color: 0xa9bfe6, power: 2.4 },
-    flakes: 0.06, bare: 1, dawn: 0, far: new THREE.Color(0.100, 0.145, 0.220), air: new THREE.Color(0.009, 0.0125, 0.0195), lit: 0.75,
+    name: '달밤', fog: new THREE.Color(0.030, 0.050, 0.087), haze: 0.0065, hemi: { sky: 0x7f95c0, ground: 0x2a2f3a, power: 0.34 }, moon: { color: 0xa9bfe6, power: 2.7 },
+    shade: 1, flakes: 0.06, bare: 1, dawn: 0, far: new THREE.Color(0.100, 0.145, 0.220), air: new THREE.Color(0.009, 0.0125, 0.0195), lit: 0.75,
   },
   {
     name: '눈 오는 밤', fog: new THREE.Color(0.0040, 0.0044, 0.0050), haze: 0.0145, hemi: { sky: 0x8a93a3, ground: 0x2a2c30, power: 0.045 }, moon: { color: 0xb4bccc, power: 0.07 },
-    flakes: 1, bare: 0, dawn: 0, far: new THREE.Color(0.0065, 0.0070, 0.0078), air: new THREE.Color(0.0011, 0.0014, 0.0018), lit: 0,
+    shade: 0, flakes: 1, bare: 0, dawn: 0, far: new THREE.Color(0.0065, 0.0070, 0.0078), air: new THREE.Color(0.0011, 0.0014, 0.0018), lit: 0,
   },
   {
-    name: '새벽', fog: new THREE.Color(0.146, 0.158, 0.206), haze: 0.0075, hemi: { sky: 0x8f98c2, ground: 0x414355, power: 1.32 }, moon: { color: 0xd8b9ae, power: 0.5 },
-    flakes: 0.3, bare: 0.4, dawn: 1, far: new THREE.Color(0.170, 0.183, 0.232), air: new THREE.Color(0.0235, 0.0265, 0.0355), lit: 1,
+    name: '새벽', fog: new THREE.Color(0.106, 0.126, 0.166), haze: 0.0055, hemi: { sky: 0x8399c2, ground: 0x3b4153, power: 0.76 }, moon: { color: 0xd2c6bb, power: 0.28 },
+    shade: 0, flakes: 0.3, bare: 0.4, dawn: 1, far: new THREE.Color(0.126, 0.146, 0.186), air: new THREE.Color(0.0155, 0.0195, 0.0270), lit: 1,
   },
 ];
 

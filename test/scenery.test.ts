@@ -64,6 +64,24 @@ test('받은 나무는 모양마다 키가 12 m쯤이고 밑동이 땅속까지 
   assert.ok(before > 500 && planted() === before, `${before} → ${planted()}`);
 });
 
+test('먼 언덕에도 땅끝까지 숲이 서고, 그 나무는 가까이 왔을 때와 같은 자리에 있고 그림자를 던지지 않는다', () => {
+  const road = new Road(261230), trees = new Trees(165, 228), forest = new Forest(road);
+  road.extend(1800);
+  trees.reset(forest);
+  trees.grow({ map: new Texture(), shapes: evergreens() });
+  const { x, z } = road.at(640), key = (at: { x: number; z: number }) => `${Math.fround(at.x)},${Math.fround(at.z)}`, seen = new Set<string>();
+  trees.update(x, z);
+  for (const mesh of trees.group.children as InstancedMesh[]) for (let i = 0; i < mesh.count; i++) {
+    const m = new Matrix4(), p = new Vector3();
+    mesh.getMatrixAt(i, m);
+    p.setFromMatrixPosition(m);
+    seen.add(key(p));
+    if (Math.hypot(p.x - x, p.z - z) > 166) assert.ok(!mesh.castShadow);
+  }
+  const far = [...trees.cellsNear(x, z, 228)].flat().filter((t) => t.species !== 'shrub' && Math.hypot(t.x - x, t.z - z) <= 228);
+  assert.ok(far.length > 2000 && far.every((t) => seen.has(key(t))), `${far.filter((t) => !seen.has(key(t))).length}그루가 빠졌어요`);
+});
+
 /** 곧은 난간 64 m에 얹힌 눈을, 붙어 있는 삼각형끼리 모은 덩이 */
 function snowOnRail() {
   const road = new Road(1234), parts = batches();

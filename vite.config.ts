@@ -26,7 +26,7 @@ const UNUSED = {
 };
 const DEAD = new Set(Object.values(UNUSED).flat().map((name) => `USE_${name}`));
 /** 하나도 켜지 않는 등과 그림자. `#if NUM_… > 0` 묶음을 걷어요. */
-const NONE = /^#if NUM_(SUN_LIGHTS|RECT_AREA_LIGHTS|LIGHT_PROBE_GRIDS|CLIPPING_PLANES|(DIR|SUN|POINT)_LIGHT_SHADOWS) > 0$/;
+const NONE = /^#if NUM_(SUN_LIGHTS|RECT_AREA_LIGHTS|LIGHT_PROBE_GRIDS|CLIPPING_PLANES|(SUN|POINT)_LIGHT_SHADOWS) > 0$/;
 /** 쓰는 재질의 셰이더. 나머지 재질(툰, 점, 배경…)의 글은 비워요. 여기 없는 재질을 쓰면 화면에 안 나오니 이름을 더해 주세요. */
 const KEPT = /^(meshbasic|meshlambert|meshphysical|depth|sprite)_/;
 const LOST = /\b(Mesh(Phong|Toon|Matcap|Normal|Distance)Material|Points|PointsMaterial|Line\w*Material|ShadowMaterial|RectAreaLight|SunLight|CubeTexture|PMREMGenerator|VSMShadowMap|Raycaster|Animation\w+|\w*KeyframeTrack|clippingPlanes|uniformsGroups)\b/;
@@ -69,6 +69,9 @@ const SHELLS = {
 /** 움직임 트랙은 부르지 않아도 이 줄들 때문에 통째로 남아요. */
 const TRACKS = /^(\w*KeyframeTrack|PropertyBinding)\.(prototype\.)?\w+ = [^]*?;$/gm;
 
+/** 색은 모두 숫자로 적어서 'aliceblue' 같은 이름표(3 KB)는 안 써요. */
+const COLOR_NAMES = /^(const _colorKeywords = )\{[^}]*\};/m;
+
 const CHANGED = 'three의 모양이 바뀌었어요. vite.config.ts의 dropParts를 고쳐 주세요.';
 /** 우리가 안 부르는 three의 큰 덩어리를 걷어요. three의 모양이 바뀌어 못 찾으면 빌드가 멈춰요. */
 function dropParts(code: string): string {
@@ -93,7 +96,10 @@ const dropUnused: Plugin = {
       if (used) this.error(`${used[1]}: 빌드에서 걷어 낸 효과예요. vite.config.ts의 UNUSED나 LOST에서 빼 주세요.`);
     }
     if (/\/three\.module\.js$/.test(id)) code = dropParts(code);
-    if (/\/three\.core\.js$/.test(id)) code = code.replace(TRACKS, '');
+    if (/\/three\.core\.js$/.test(id)) {
+      if (!COLOR_NAMES.test(code)) throw new Error(CHANGED);
+      code = code.replace(TRACKS, '').replace(COLOR_NAMES, '$1{};');
+    }
     return /\/three\/build\//.test(id) ? { code: code.replace(/"(?:[^"\\\n]|\\.)*#ifn?def(?:[^"\\\n]|\\.)*"/g, dropDead), map: null } : null;
   },
 };
@@ -109,15 +115,24 @@ function visitNodes(node: unknown, see: (node: Node) => void): void {
 }
 const cutOut = (code: string, cuts: Cut[]) => cuts.sort((a, b) => b[0] - a[0]).reduce((text, [start, end, put]) => text.slice(0, start) + put + text.slice(end), code);
 
-/** three에서 안 부르는 메서드: 장면을 JSON으로 담고 꺼내기(33 KB)와 광선으로 물건 집기(11 KB) */
+/** three에서 안 부르는 메서드: 장면을 JSON으로 담고 꺼내기(33 KB), 광선으로 물건 집기(11 KB), 그 밖의 셈(13 KB) */
+const JSON_AND_RAYS = '(?:to|from)JSON|raycast|_computeIntersections';
+const MATHS = `computeTangents|computeFrenetFrames|toNonIndexed|fromEquirectangularTexture|setAxisAngleFrom(?:RotationMatrix|Quaternion)|closestPointToPoint|slerpFlat|multiplyQuaternionsFlat|determinant
+  |transformUv|[sg]etMorphAt|intersectLine|intersectsLine|extractBasis|copyAt|clampLength|getInterpolatedAttribute|roundToZero|getStyle|lerpHSL|lerpColors|manhattan(?:Length|DistanceTo)|setFromMatrixScale
+  |rotateAround|randomDirection|setFromAttributeAndIndices|setFromCenterAndSize|setFocalLength|loadAsync|attach`.replace(/\s/g, '');
+const UNCALLED = new RegExp(`^(${JSON_AND_RAYS}|${MATHS})$`), CALLED = new RegExp(`\\.(${MATHS})\\(`);
 const dropMethods: Plugin = {
   name: 'drop-methods',
   apply: 'build',
   transform(code, id) {
-    if (!/\/three\//.test(id) || !/\b((to|from)JSON|raycast)\(/.test(code)) return;
+    if (!/\/three\//.test(id)) return;
     const cuts: Cut[] = [];
-    visitNodes(this.parse(code), ({ type, start, end, key }) => { if (type === 'MethodDefinition' && /^((to|from)JSON|raycast)$/.test(key?.name ?? '')) cuts.push([start, end, '']); });
-    return { code: cutOut(code, cuts), map: null };
+    visitNodes(this.parse(code), ({ type, start, end, key }) => { if (type === 'MethodDefinition' && UNCALLED.test(key?.name ?? '')) cuts.push([start, end, '']); });
+    return cuts.length ? { code: cutOut(code, cuts), map: null } : null;
+  },
+  renderChunk(code) {
+    const call = CALLED.exec(code);
+    if (call) this.error(`${call[1]}: 빌드에서 걷어 낸 메서드를 불러요. vite.config.ts의 MATHS에서 빼 주세요.`);
   },
 };
 

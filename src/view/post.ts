@@ -147,10 +147,10 @@ const Mirror = {
             p = uProject * vec4(from + ray * mid, 1.); at = p.xy / p.w * .5 + .5;
             if (place(at).z > from.z + ray.z * mid) far = mid; else near = mid;
           }
-          // 거친 얼음에서는 비친 그림이 위아래로 번져요. 멀리서 온 빛일수록 더 번져요.
-          float blur = (.004 + .02 * (1. - ice)) * far / (far + 6.);
+          // 눈길의 얼음은 바퀴에 긁히고 서리가 앉아서, 비친 그림이 위아래로 길게 번져요. 닿는 데서 멀어질수록 더 번져서 차는 바퀴 둘레만 알아볼 수 있어요.
+          float blur = (isPaint ? .004 + .02 * (1. - ice) : .012 + .075 * (1. - ice * .55)) * far / (far + (isPaint ? 6. : 2.5));
           vec4 sum = vec4(0.);
-          for (float k = -1.5; k <= 1.5; k++) { vec4 s = texture2D(tDiffuse, at + vec2(0., (k + shift - .5) * blur * 2.)); sum += vec4(min(s.rgb, 8.), 1.) * step(.9, s.a) * step(s.a, 1.1); }
+          for (float k = -2.5; k <= 2.5; k++) { float o = (k + shift - .5) * .4; vec4 s = texture2D(tDiffuse, at + vec2(isPaint ? 0. : blur * .16 * sin(k * 2.4 + shift * 6.28), o * blur * 2.)); sum += vec4(min(s.rgb, 8.), 1.) * step(.9, s.a) * step(s.a, 1.1); }
           vec2 rim = smoothstep(vec2(0.), vec2(.06), at) * smoothstep(vec2(0.), vec2(.06), 1. - at);
           if (sum.a > 0.) seen = mix(uSky, sum.rgb / sum.a, rim.x * rim.y);
           break;
@@ -163,10 +163,10 @@ const Mirror = {
 };
 
 const Grade = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFade: { value: 1 }, uLens: { value: 1 }, uLight: { value: 1 }, uGain: { value: 1 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFade: { value: 1 }, uLens: { value: 1 }, uLight: { value: 1 }, uGain: { value: 1 }, uGrain: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime, uFade, uLens, uLight, uGain; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime, uFade, uLens, uLight, uGain, uGrain; varying vec2 vUv;
     // 낟알은 영상처럼 1초에 서른 번만 바뀌어요. 그림마다 바꾸면 빠른 화면에서 섞여 사라져요.
     vec3 hash(vec2 p) { vec3 q = fract(vec3(p.xyx + floor(uTime * 30.) * 7.) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx) - .5; }
     vec3 film(vec3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
@@ -193,7 +193,7 @@ const Grade = {
       vec2 at = floor(gl_FragCoord.xy / max(1., floor(float(textureSize(tDiffuse, 0).y) / 1000. + .5)));
       vec3 grain = hash(at) + .7 * hash(at + vec2(1., 0.)) + .7 * hash(at + vec2(0., 1.)) + .5 * hash(at + 1.);
       float shown = dot(color, vec3(.3, .6, .1)), rough = .007 + .06 * sqrt(max(shown, 0.)) * (1. - .75 * shown);
-      color += mix(vec3(grain.g), grain, .3) * rough * (.3 + .7 * uLens);
+      color += mix(vec3(grain.g), grain, .3) * rough * uGrain * (.3 + .7 * uLens);
       gl_FragColor = vec4(color * uFade, 1.);
     }`,
 };
@@ -242,6 +242,9 @@ export class Post {
 
   /** 조리개를 연 정도. 1이 달릴 때예요. */
   set gain(gain: number) { this.grade.uniforms.uGain.value = gain; }
+
+  /** 낟알의 굵기. 1이 밤이에요. 밝을수록 카메라가 감도를 낮춰서 고와져요. */
+  set grain(grain: number) { this.grade.uniforms.uGrain.value = grain; }
 
   /** 옆 창을 보는 정도 0..1. 길가가 바로 앞이라, 앞을 볼 때만큼 셔터를 열면 눈둑이 통째로 뭉개져요. */
   aside = 0;
