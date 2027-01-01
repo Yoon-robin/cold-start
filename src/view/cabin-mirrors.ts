@@ -10,8 +10,8 @@ export function mirrors(body: THREE.Group, m: Finishes, rear: THREE.Texture) {
   part(body, m.trim, tube([[-32, 1317, -452], [-32, 1413, -308]], 9), 0x282a2f);
   for (const s of [-1, 1]) {
     const wing = group(body, s*935, 969, -627, .05, -s*.46);
-    part(body, m.carbon, tube([[s*789, 867, -667], [s*826, 897, -674], [s*914, 948, -653]], 12, 8, 5), 0x474b55);
-    part(wing, m.carbon, pad(171, 91, 69, 30, 21, 5).translate(0, 0, -34), 0x343842);
+    part(body, m.trim, tube([[s*789, 867, -667], [s*826, 897, -674], [s*914, 948, -653]], 12, 8, 5), 0x2a2d33);
+    part(wing, m.trim, pad(171, 91, 69, 30, 21, 5).translate(0, 0, -34), 0x343842);
     const u = s<0?1:.42;
     part(wing, reflection, face(145, 68, 20, u, .12, u-.42, .88).translate(0, 0, 2));
   }

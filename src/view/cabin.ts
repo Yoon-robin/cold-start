@@ -17,7 +17,9 @@ export const EYE = new THREE.Vector3(-0.37, 1.15, 0.3);
 const WHEEL = { ratio: 8, most: 2.05, pace: 20 } as const;
 /** steer는 앞바퀴의 각(rad, 오른쪽이 +) */
 interface CabinState extends Readout {
-  steer: number; gust: { x: number; z: number }; wetness: number; light: THREE.Color;
+  steer: number; gust: { x: number; z: number }; wetness: number;
+  /** 둘레의 빛과, 그 가운데 하늘에서만 오는 빛 */
+  light: THREE.Color; sky: THREE.Color;
 }
 
 export class Cabin {
@@ -25,6 +27,7 @@ export class Cabin {
   /** 보닛 시점에서는 숨겨요. */
   private readonly inside = new THREE.Group();
   private readonly outside = new THREE.Color();
+  private readonly sky = new THREE.Color();
   private readonly spin: THREE.Group;
   private readonly hands: Hands;
   private readonly lever: THREE.Group;
@@ -36,7 +39,7 @@ export class Cabin {
   private readonly sideGlass: THREE.ShaderMaterial;
   readonly cracks: ReturnType<typeof cracks>;
   private readonly hood: { mesh: THREE.Mesh; whole: THREE.BufferGeometry }[];
-  private readonly screens = displays();
+  private readonly screens: ReturnType<typeof displays>;
   private isWiping = true;
   /** 막 켜서 바로 쓸 차례인지 */
   private isDue = false;
@@ -47,7 +50,8 @@ export class Cabin {
   constructor(rear: THREE.Texture, lamps: SnowLight) {
     const mm = group(this.inside);
     mm.scale.setScalar(0.001);
-    const m = finishes(this.group, this.outside);
+    const m = finishes(this.group, this.outside, this.sky, lamps.uBeam);
+    this.screens = displays(m);
     const dash = group(mm);
     const { wheel, hands } = steering(mm, dash, m);
     this.spin = wheel;
@@ -131,6 +135,7 @@ export class Cabin {
 
   update(state: CabinState, dt: number): void {
     this.outside.copy(state.light);
+    this.sky.copy(state.sky);
     this.screens.update(state, dt, this.isInside);
     if (this.isInside) this.navigator(state.now, state.gust.z);
     // 누른 쪽이 아니라 앞바퀴를 따라가요. 드리프트하면 차가 도는 반대로 핸들이 감겨요.

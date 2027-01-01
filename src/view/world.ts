@@ -655,10 +655,12 @@ export class World {
     this.own.driver.visible = !this.stand && !this.portrait;
     if (this.isOutside) this.own.update(drive, beam, this.lit, this.tint, dt);
     if (!this.replay) {
-      light.add(new THREE.Color(0.086, 0.109, 0.154).multiplyScalar(weather.lit * (1 - tunnel)));
+      // 달밤의 눈밭은 환해도 하늘은 어두워요. 하늘만 보는 대시보드는 그만큼 덜 밝아요.
+      const day = new THREE.Color(0.086, 0.109, 0.154).multiplyScalar(weather.lit * (1 - tunnel)), sky = light.clone().add(day.clone().multiplyScalar(lerp(0.55, 1, weather.dawn)));
+      light.add(day);
       this.cabin.isInside = this.view === 'cabin' && !this.isOutside;
       this.cabin.update({
-        steer: car.steer, gear: car.gear, kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light,
+        steer: car.steer, gear: car.gear, kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light, sky,
         wait: drive.wait, time: drive.time, distance: drive.distance,
         gust: { x: car.ay, z: -car.ax }, wetness: (0.45 + storm * 0.4) * (1 - tunnel),
       }, dt);

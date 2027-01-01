@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { seat } from './cabin-light.ts';
 import { livery } from './rally.ts';
 
 // 구름 낀 하늘의 달은 어디라 할 것 없이 넓게 비춰요. 한 점으로 두면 까만 보닛에 까닭 없는 푸른 얼룩이 맺혀요.
@@ -50,72 +51,66 @@ function lacquer(car: THREE.Group, light: THREE.Color) {
   return mat;
 }
 
-export function finishes(car: THREE.Group, light: THREE.Color) {
+/** 겉의 종류. 셰이더가 이 번호로 결을 골라요. */
+const KIND = { carbon: 0, cloth: 1, metal: 2, trim: 3, glow: 4, suede: 5 } as const;
+
+/** 차 안의 겉들. beam은 전조등이 켜진 정도예요. */
+export function finishes(car: THREE.Group, light: THREE.Color, sky: THREE.Color, beam: THREE.IUniform<number>) {
   const base = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, vertexColors: true, fog: false });
   base.onBeforeCompile = shader => {
-    shader.uniforms.carWorld = { value: car.matrixWorld };
-    shader.uniforms.outside = { value: light };
-    const common = `uniform mat4 carWorld;
-      varying vec3 cabP, cabN, cabV;
-      varying vec2 cabUV;
-      varying float kind;
-    `;
-    shader.vertexShader = common + 'attribute float finish;\n' + shader.vertexShader.replace('#include <project_vertex>', `
-      #include <project_vertex>
-      mat3 basis = mat3(viewMatrix * carWorld);
-      cabP = (mvPosition.xyz - (viewMatrix * carWorld)[3].xyz) * basis;
-      vec3 axis = normal;
-      #ifdef USE_INSTANCING
-        axis = mat3(instanceMatrix) * axis;
-      #endif
-      cabN = normalize(normalMatrix * axis) * basis;
-      cabV = -mvPosition.xyz * basis;
-      cabUV = uv;
-      kind = finish;
-    `);
-    shader.fragmentShader = common + `uniform vec3 outside;
-      float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-      float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + 1.), f.x), f.y); }
-    ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    seat(shader, car, light, sky, beam);
+    shader.vertexShader = 'attribute float finish; varying vec2 cabUV; varying float kind;\n'
+      + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ncabUV = uv; kind = finish;');
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', `
+      varying vec2 cabUV; varying float kind;
+      // 높이 h(m)만큼 솟은 결을 따라 면을 기울여요.
+      vec3 dent(vec3 n, float h) {
+        vec3 x = dFdx(cabP), y = dFdy(cabP), a = cross(y, n), b = cross(n, x); float det = dot(x, a);
+        return normalize(abs(det) * n - sign(det) * (dFdx(h) * a + dFdy(h) * b));
+      }
+      void main() {`).replace('#include <opaque_fragment>', `
       vec3 n = normalize(cabN), v = normalize(cabV);
-      float up = .5 + .5 * n.y, edge = pow(max(0.,1. - abs(dot(v,n))), 3.);
-      vec3 dash = cabP - vec3(-.37,.84,-.45);
-      float lcd = 1. / (1. + 24. * dot(dash,dash));
-      vec3 lamp = cabP - vec3(.36,.72,-.08);
-      float pool = 1. / (1. + 23. * dot(lamp,lamp));
-      // 빛은 앞유리와 옆 창에서만 들어요. 운전자를 보는 면은 창밖의 1할쯤이고, 발치로 갈수록 더 어두워요.
-      float open = smoothstep(-.55, .95, n.y * .75 - n.z * .62 + .22 * abs(n.x)) * mix(.3, 1., smoothstep(.25, .85, cabP.y));
-      vec3 ambient = outside * vec3(.88,.98,1.14) * (.55 + 8.4 * open) / (1. + outside * 6.);
-      vec3 keys = cabP - vec3(.11,.72,-.47);
-      vec3 bounce = vec3(.117,.154,.161) * lcd + vec3(.27,.16,.073) * pool * pool
-        + vec3(.085,.077,.063) / (1. + 25. * dot(keys,keys));
-      float dust = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711,.00584))));
-      float spec = .16;
-      float side = .3 + .7 * abs(dot(n,normalize(vec3(-.5,.83,-.27))));
-      vec3 spill = ambient + bounce;
-      vec3 nap = vec3(0.);
+      if (dot(n, v) < 0.) n = -n;
+      float blur = length(fwidth(cabUV)), gloss = .16, rough = .3, nap = 0.;
       if (kind < .5) {
         // 2올씩 건너고 다음 줄에서 한 올 밀려요. 한 화소보다 작아지면 평균으로 녹여요.
         vec2 st = cabUV * 24.;
-        float a = mod(floor(st.x) + floor(st.y),4.) < 2. ? st.x : st.y;
-        float fiber = sin(fract(a)*3.14159) * .55 + .6;
-        outgoingLight *= mix(fiber,1.,smoothstep(.32,1.,length(fwidth(st))));
-        spec = .43;
+        bool isWarp = mod(floor(st.x) + floor(st.y), 4.) < 2.;
+        float fiber = mix(sin(fract(isWarp ? st.x : st.y) * 3.14159) * .55 + .6, 1., smoothstep(.32, 1., blur * 24.));
+        outgoingLight *= fiber;
+        // 올의 방향이 엇갈려서 한쪽 올만 번들거려요.
+        gloss = .5 * mix(isWarp ? 1.2 : .7, .95, smoothstep(.32, 1., blur * 24.)); rough = .16;
       } else if (kind < 1.5) {
-        float flock = step(.83,cabP.y) * step(cabP.z,-.56) * step(.84,n.y);
         // 옷은 접히고 장갑은 눌려서 한 가지 색으로 보이지 않아요.
-        float fold = .62 * soft(cabUV * vec2(4.2, 7.5)) + .38 * soft(cabUV * 19.);
-        nap = (1. - flock) * spill * (.012 + .13 * edge) * side * fold;
-        outgoingLight *= (.83 + dust * .48) * (1. - flock * .64) * (.42 + 1.1 * fold);
-        spec = 0.;
-      } else if (kind < 2.5) spec = .9;
+        // 접힌 줄은 가늘고 어두워요. 팔과 손목을 가로질러 나요.
+        vec2 bent = cabUV * vec2(1.7, 5.2) + 1.3 * soft(cabUV * 1.6);
+        float crease = smoothstep(.0, .3, abs(2. * soft(bent) - 1.)) * (.5 + .5 * smoothstep(.0, .22, abs(2. * soft(bent * 1.9 + 9.) - 1.)));
+        float fold = .62 * soft(cabUV * vec2(4.2, 7.5)) + .38 * soft(cabUV * 19.), knit = sin(cabUV.x * 380.) * sin(cabUV.y * 300.) * (1. - smoothstep(.002, .007, blur));
+        outgoingLight *= (.5 + .8 * fold) * (.4 + .72 * crease) * (1. + .22 * knit);
+        n = dent(n, .0014 * fold + .0024 * crease + .00006 * knit);
+        gloss = 0.; nap = .35;
+      } else if (kind < 2.5) { gloss = .9; rough = .2; }
+      else if (kind > 4.5) {
+        // 짧은 털. 쓸린 쪽으로 누워서 얼룩덜룩하고, 비스듬히 보면 털끝이 뿌옇게 떠요.
+        float brushed = soft(cabUV * vec2(1.3, 2.3)) * .3 + soft(cabUV * vec2(9., 14.)) * .3 + soft(cabUV * 60.) * .4;
+        float lint = step(.9965, hash(floor(cabUV * 46.))) * (1. - smoothstep(.1, .45, length(fract(cabUV * 46.) - .5))) * (1. - smoothstep(.01, .03, blur));
+        outgoingLight = outgoingLight * (.55 + .9 * brushed) + lint * .05;
+        gloss = 0.; nap = .3 + .5 * brushed;
+      }
       // 손때와 먼지
-      if (kind < .5 || kind > 1.5) { float wear = .6 * soft(cabUV * 2.3) + .4 * soft(cabUV * 13.); outgoingLight *= .6 + .8 * wear; spec *= .45 + wear; }
-      vec3 sky = reflect(-v,n);
-      float strip = pow(max(0.,1.-abs(sky.y-.38)),12.);
-      outgoingLight = outgoingLight * spill * (.45 + side) + nap
-        + spec * (ambient*.6 + bounce*.42) * (.16 + 1.2*edge + strip);
-      if (kind > 3.5) outgoingLight = diffuseColor.rgb * .24;
+      if (kind < .5 || kind > 1.5 && kind < 4.5) { float wear = .55 * soft(cabUV * 2.3) + .45 * soft(cabUV * 13.); outgoingLight *= .84 + .32 * wear; gloss *= .6 + .8 * wear; }
+      vec3 dash = cabP - vec3(-.37, .84, -.45), lamp = cabP - vec3(.36, .72, -.08), keys = cabP - vec3(.11, .72, -.47);
+      float pool = 1. / (1. + 23. * dot(lamp, lamp));
+      // 화면과 길잡이의 등에서 오는 빛
+      vec3 glow = vec3(.04, .052, .055) / (1. + 24. * dot(dash, dash)) * (.35 + .65 * max(0., -dot(n, normalize(dash))))
+        + vec3(.27, .16, .073) * pool * pool + vec3(.03, .027, .022) / (1. + 25. * dot(keys, keys));
+      // 창으로 든 빛은 차 안을 한 번 더 돌아서, 창을 등진 면도 아주 까맣지는 않아요.
+      float deep = mix(.3, 1., smoothstep(.25, .85, cabP.y));
+      vec3 day = deep * (daylight(n) + outside * .035 * smoothstep(.1, .9, cabP.y)) * vec3(1.06, 1., .94) * 17. / (1. + outside * 6.);
+      float graze = 1. - abs(dot(v, n));
+      vec3 back = (deep * mirrored(reflect(-v, n), rough) * 3. + glow * .3) * gloss * (.05 + .95 * graze * graze * graze * graze * graze + (kind > 1.5 && kind < 2.5 ? .3 : 0.));
+      outgoingLight = outgoingLight * (day + glow) + .021 * nap * graze * graze * (day + glow) + back;
+      if (kind > 3.5 && kind < 4.5) outgoingLight = diffuseColor.rgb * .24;
       #include <opaque_fragment>`);
   };
   // 표면 종류만 정점에 남겨 움직임이 같은 부품은 한 번에 그려요.
@@ -124,6 +119,29 @@ export function finishes(car: THREE.Group, light: THREE.Color) {
     tag.userData = { base, kind };
     return tag;
   };
-  return { carbon: finish(0), cloth: finish(1), metal: finish(2), trim: finish(3), glow: finish(4), lacquer: lacquer(car, light) };
+  /** 보호 유리 뒤의 화면. 글자 둘레로 빛이 번지고, 유리에 창밖과 손자국이 비쳐요. */
+  const screen = (map: THREE.Texture) => {
+    const mat = new THREE.MeshBasicMaterial({ map, fog: false, color: new THREE.Color(.36, .36, .36) });
+    // 거울의 재질과 셰이더를 나눠 쓰지 않게 해요(위의 lacquer처럼).
+    mat.defines = { SCREEN: '' };
+    mat.onBeforeCompile = shader => {
+      seat(shader, car, light, sky, beam);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+        vec3 lit = texture2D(map, vMapUv, .5).rgb * .8 + texture2D(map, vMapUv, 2.6).rgb * .16 + texture2D(map, vMapUv, 4.).rgb * .2;
+        // 둘레가 어두우면 화면도 스스로 어두워져요.
+        diffuseColor.rgb *= (lit + vec3(.0045, .0055, .0075)) * mix(.55, 1., smoothstep(.01, .09, outside.g));`)
+      .replace('#include <opaque_fragment>', `
+        vec3 n = normalize(cabN), v = normalize(cabV);
+        float smear = soft(vMapUv * vec2(9., 23.)) * .6 + soft(vMapUv * vec2(61., 47.)) * .4;
+        float dust = step(.985, hash(floor(vMapUv * 330.)));
+        outgoingLight += mirrored(reflect(-v, n), .05) * .05 + (daylight(n) + outside * .05) * (.004 + .05 * smear * smear + .12 * dust);
+        #include <opaque_fragment>`);
+    };
+    return mat;
+  };
+  return {
+    carbon: finish(KIND.carbon), cloth: finish(KIND.cloth), metal: finish(KIND.metal), trim: finish(KIND.trim), glow: finish(KIND.glow), suede: finish(KIND.suede),
+    lacquer: lacquer(car, light), screen,
+  };
 }
 export type Finishes = ReturnType<typeof finishes>;

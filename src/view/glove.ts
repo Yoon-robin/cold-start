@@ -107,8 +107,7 @@ export function gloveSkin(radius: number, tint: THREE.Color): THREE.BufferGeomet
     // 손가락 사이와 테에 눌린 자리에는 빛이 덜 들어요.
     p.addScaledVector(n.fromBufferAttribute(geo.attributes.normal, i), 9);
     const open = Math.min(1, Math.max(0.06, Math.min(hide(p, radius), rim(p, radius)) / 9));
-    const red = p.z > 48 && p.z < 57;
-    color.set(red ? [.2 * open, .012 * open, .009 * open] : [tint.r * open, tint.g * open, tint.b * open], i * 3);
+    color.set([tint.r * open, tint.g * open, tint.b * open], i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -120,6 +119,7 @@ export function seam(radius: number, a: number, from: number, to: number, n = 14
   return Array.from({ length: n }, (_, i) => {
     const p = at(from + (to - from) * i / (n - 1), a * (1 - 0.35 * (1 - i / (n - 1))), 40);
     for (let j = 0; j < 12; j++) p.addScaledVector(back, -hide(p, radius) * 0.9);
-    return [p.x, p.y, p.z];
+    // 바깥으로 꿰맨 실이라 가죽 위로 도드라져요.
+    return p.addScaledVector(back, 0.9).toArray();
   });
 }

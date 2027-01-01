@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { Cabin } from '../src/view/cabin.ts';
+import { buildTop } from '../src/view/cabin-console.ts';
+import { PANE } from '../src/view/cabin-light.ts';
+import { Cabin, EYE } from '../src/view/cabin.ts';
 
 test('실내 두 화면은 한 번에 갱신하고, 출발 신호가 지난 뒤에만 GO가 떠요', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -26,9 +28,18 @@ test('실내 두 화면은 한 번에 갱신하고, 출발 신호가 지난 뒤�
       calls += Array.isArray(mesh.material) ? g.groups.length : 1;
     });
     assert.ok(triangles <= 60000 && calls <= 16, `${triangles}개, ${calls}번`);
+    // three.js는 셰이더를 만드는 함수의 글이 같으면 같은 셰이더로 봐요. 차 안의 재질은 모두 같은 함수로 감싸여서, 표식이 없으면 화면에 거울의 셰이더가 붙어요.
+    const kinds = new Map<string, THREE.Material>();
+    cabin.group.traverse((mesh) => {
+      if (!(mesh instanceof THREE.Mesh) || mesh.material instanceof THREE.ShaderMaterial) return;
+      const { type, defines, map, vertexColors } = mesh.material as THREE.MeshBasicMaterial, kind = JSON.stringify([type, defines, !!map, vertexColors]);
+      // 거울 둘은 그림만 다르고 하는 일이 같아요.
+      assert.ok(!kinds.has(kind) || kinds.get(kind) === mesh.material, `셰이더를 나눠 쓰는 재질: ${kind}`);
+      kinds.set(kind, mesh.material as THREE.Material);
+    });
     const draw = (now: number, wait: number, gear = 0) => {
       text.length = 0;
-      cabin.update({ now, wait, gear, time: 59.99, distance: 1750, kmh: 113, rpm: 5000, light: new THREE.Color(), steer: 0, wetness: .5, gust: { x: 0, z: 0 } }, 1/60);
+      cabin.update({ now, wait, gear, time: 59.99, distance: 1750, kmh: 113, rpm: 5000, light: new THREE.Color(), sky: new THREE.Color(), steer: 0, wetness: .5, gust: { x: 0, z: 0 } }, 1/60);
       return [...text];
     };
     cabin.settle(0);
@@ -51,4 +62,17 @@ test('실내 두 화면은 한 번에 갱신하고, 출발 신호가 지난 뒤�
     if (original) Object.defineProperty(globalThis, 'document', original);
     else Reflect.deleteProperty(globalThis, 'document');
   }
+});
+
+test('계기판 덮개는 화면 위로 솟되, 앉은 눈에서 앞유리를 가리지 않아요', () => {
+  const at = buildTop().attributes.position, slope = (y: number, z: number) => (EYE.y - y) / (EYE.z - z);
+  const glass = slope(PANE.low, -1);
+  let cowl = 0;
+  for (let i = 0; i < at.count; i++) {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)].map((n) => n / 1000);
+    if (z > -0.99) assert.ok(slope(y, z) > glass, `${[x, y, z].map((n) => n.toFixed(2))}이 앞유리를 가려요`);
+    if (Math.abs(x - EYE.x) < 0.05) cowl = Math.max(cowl, y);
+  }
+  // 화면의 위 끝은 높이 0.89 m예요.
+  assert.ok(cowl > 0.9, `덮개의 높이 ${cowl.toFixed(2)} m`);
 });

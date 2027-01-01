@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, createRng, noise1 } from '../sim/random.ts';
 import type { Finishes } from './cabin-finish.ts';
+import { PANE } from './cabin-light.ts';
 import { batch, bend, dial, pad, part, range, skin, tube, type Point } from './cabin-parts.ts';
 import { LAMPS } from './snowfall.ts';
 import { buildBonnet } from './rally.ts';
 import { paint } from './textures.ts';
 
 const PIVOTS = [-269, 218];
-const BASE = 900, RISE = 540, RUN = 678, PIVOT_Y = 886;
+const BASE = PANE.low * 1000, RISE = PANE.rise * 1000, RUN = PANE.run * 1000, PIVOT_Y = 886;
 const TILT = Math.atan2(RUN, RISE);
 const SPAN = Math.hypot(RISE, RUN);
 const OFFSET = (BASE - PIVOT_Y) / Math.cos(TILT);
@@ -300,7 +301,7 @@ export function windscreen(parent: THREE.Group, light: THREE.Color, lamps: THREE
       }`,
   });
   const pane = skin([0, 1].map(t => [-1, 1].map((s): Point =>
-    [s * (0.8 - 0.2 * t), (BASE + RISE * t) / 1000, -1 + RUN * t / 1000])));
+    [s * (PANE.wide + (PANE.narrow - PANE.wide) * t), (BASE + RISE * t) / 1000, -1 + RUN * t / 1000])));
   pane.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
   part(parent, mat, pane).renderOrder = 5;
   return mat;

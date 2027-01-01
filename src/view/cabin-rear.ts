@@ -6,7 +6,7 @@ import { smoothstep } from '../sim/random.ts';
 export function navigatorSeat(body: THREE.Group, mm: THREE.Group, m: Finishes) {
   const suit = 0x22293c;
   const oval = (parent: THREE.Group, x: number, y: number, z: number, w: number, h: number, d: number, c: number) => 
-    part(parent, m.cloth, new THREE.SphereGeometry(1, 14, 10).scale(w, h, d).translate(x, y, z), c);
+    part(parent, m.cloth, new THREE.SphereGeometry(1, 12, 8).scale(w, h, d).translate(x, y, z), c);
   for (const s of [-1, 1]) {
     part(body, m.carbon, pad(441, 814, 128, 62, 22).rotateX(.17).translate(s*372, 801, s>0?609:499), 0x242631);
     part(body, m.cloth, pad(424, 127, 491, 42, 13).translate(s*372, 409, s>0?358:247), 0x22242a);
@@ -40,7 +40,7 @@ export function navigatorSeat(body: THREE.Group, mm: THREE.Group, m: Finishes) {
 
   part(leaf, m.cloth, new THREE.BoxGeometry(145, 220, 1).translate(78, 0, 0), 0xffefd2);
   for (let j = -9;j<=9;j++)
-    part(book, m.metal, new THREE.TorusGeometry(9, 1, 4, 10).rotateX(Math.PI/2).translate(0, j*11, 9), 0x30323a);
+    part(book, m.metal, new THREE.TorusGeometry(9, 1, 3, 7).rotateX(Math.PI/2).translate(0, j*11, 9), 0x30323a);
   for (const s of [-1, 1]) for (let i = 0;i<7;i++) {
     const sheet = s<0?book: leaf;
     for (let j = 0;j<14;j++) part(sheet, m.cloth, new THREE.BoxGeometry(j%3?6:2, j%3?2:12, .4)

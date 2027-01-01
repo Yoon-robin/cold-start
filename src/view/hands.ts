@@ -19,8 +19,8 @@ const ELBOW_BACK = new THREE.Vector3(135, -15, 120);
 
 function glove(m: Finishes, radius: number) {
   const g = new THREE.Group();
-  part(g, m.cloth, gloveSkin(radius, new THREE.Color(0x292932)));
-  for (const a of [20, 1, -17]) part(g, m.cloth, tube(seam(radius, a, -62, -12), 1.4, 4, 16), 0x5d1f1b);
+  part(g, m.cloth, gloveSkin(radius, new THREE.Color(0x242529)));
+  for (const a of [20, 1, -17]) part(g, m.cloth, tube(seam(radius, a, -66, -4), 1.1, 4, 16), 0x6f6a5e);
   batch(g);
   return g;
 }
@@ -35,10 +35,13 @@ function sleeve(m: Finishes, side: number) {
       const r = radius + folds * wave;
       return [Math.cos(a) * r, (height + folds * (Math.sin(a * 2 + t * 0.6) + 0.6 * Math.cos(a - t))) / 410, Math.sin(a) * r * 0.92];
     });
-  const cuff = [[-12, 24], [-10, 32], [-6, 35], [-3, 34], [2, 35], [26, 34], [29, 36], [35, 34], [40, 31]];
-  part(arm, m.cloth, skin(cuff.map(([h, r]) => ring(h, r, 1)), true, true), 0x353640);
-  const rows = [[25, 32, 1], [27, 40, 2], [32, 44, 3], [36, 43, 3], [39, 46, 3], [51, 49, 5], [62, 48, 6],
-    [69, 44, 6], [76, 50, 7], [94, 55, 8], [108, 54, 9], [118, 48, 9], [123, 47, 9], [129, 52, 9],
+  // 장갑의 덮개. 손목에서 나팔처럼 벌어져 소매를 덮고, 손등 쪽에 띠를 둘렀어요.
+  const cuff: [rings: number[][], tint: number][] = [
+    [[[-14, 23], [-10, 31], [-4, 33], [8, 33], [20, 37], [30, 42]], 0x242529], [[[30, 42.4], [39, 46.4]], 0x62656b], [[[39, 46.4], [45, 49]], 0x5a1210],
+    [[[45, 49], [54, 53]], 0x62656b], [[[54, 52.6], [66, 57], [68, 56], [66, 54], [48, 46]], 0x242529],
+  ];
+  for (const [rings, tint] of cuff) part(arm, m.cloth, skin(rings.map(([h, r]) => ring(h, r, 1.6)), true), tint);
+  const rows = [[44, 38, 2], [56, 44, 4], [66, 47, 5], [76, 50, 7], [94, 55, 8], [108, 54, 9], [118, 48, 9], [123, 47, 9], [129, 52, 9],
     [149, 57, 10], [175, 60, 8], [190, 56, 8], [196, 53, 8], [203, 58, 8], [241, 64, 7], [264, 63, 8],
     [278, 58, 8], [286, 61, 7], [311, 69, 8], [347, 71, 9], [374, 66, 9], [394, 69, 8], [430, 72, 8]];
   const surface = rows.map(([h, r, f]) => ring(h, r, f));
@@ -46,15 +49,15 @@ function sleeve(m: Finishes, side: number) {
   surface.forEach((row, i) => row.forEach(([, y], j) => {
     jacket.attributes.uv.setXY(i * row.length + j, j / row.length * 3, y * 4.1);
   }));
-  part(arm, m.cloth, jacket, 0x1f2a40);
+  part(arm, m.cloth, jacket, 0x161a22);
   for (const j of [22, 23, 24]) {
     const welt = surface.map(row => [row[j], row[j + 1]].map(([x, y, z], k): Point => {
       const blend = k ? 1 : 0;
       return [x * blend + row[j][0] * (1.014 - blend), y * blend + row[j][1] * (1 - blend), z * blend + row[j][2] * (1.014 - blend)];
     }));
-    part(arm, m.cloth, skin(welt), 0x7d1b18);
+    part(arm, m.cloth, skin(welt), 0x3f100d);
   }
-  for (const i of [2, 4, 12, 17]) part(arm, m.cloth, skin([ring(rows[i][0], rows[i][1] + 0.65, rows[i][2]), ring(rows[i][0] + 1.5, rows[i][1] + 1, rows[i][2])], true), 0x192430);
+  for (const i of [7, 12]) part(arm, m.cloth, skin([ring(rows[i][0], rows[i][1] + 0.65, rows[i][2]), ring(rows[i][0] + 1.5, rows[i][1] + 1, rows[i][2])], true), 0x11151c);
   batch(arm);
   return arm;
 }

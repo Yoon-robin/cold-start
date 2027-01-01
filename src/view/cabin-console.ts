@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { dial, face, group, pad, part, shell } from './cabin-parts.ts';
+import { smoothstep } from '../sim/random.ts';
+import { dial, face, group, pad, part, range, shell, skin, type Point } from './cabin-parts.ts';
 import type { Finishes } from './cabin-finish.ts';
 
 const labels = ['LIGHT', 'WIPER', 'HEAT', 'FAN', 'IGN', 'START', 'FUEL', 'STAGE', 'ALS', 'RADIO', 'AUX', 'PUMP', 'MAP', 'RESET'];
@@ -18,7 +19,7 @@ export interface Readout {
 /** 화면 그림 한 변의 점 수. 아래의 좌표는 768을 기준으로 적어요. */
 const SIZE = 512;
 
-export function displays() {
+export function displays(m: Finishes) {
   // 그래픽 장치에 그린 그림을 질감으로 옮기면 그때마다 20 ms씩 멈춰요. 그래서 이 그림은 메모리에 그려요.
   const layer = () => {
     const canvas = document.createElement('canvas');
@@ -31,7 +32,7 @@ export function displays() {
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  const material = new THREE.MeshBasicMaterial({ map, fog: false, color: new THREE.Color(.36, .36, .36) });
+  const material = m.screen(map);
   const text = (value: string, x: number, y: number, size: number, color = white, width = 720, on = g) => {
     const g = on;
     g.fillStyle = color;
@@ -92,15 +93,36 @@ export function displays() {
   };
 }
 
+/** 대시보드 윗판. 계기판 위는 덮개처럼 솟아 앞으로 나오고, 앞 끝은 둥글게 말려 들어가요. */
+export function buildTop() {
+  const across = range(40).map((t) => -800 + 1600 * t), lip = 27;
+  const swell = (x: number, at: number, wide: number) => 1 / (1 + ((x - at) / wide) ** 6);
+  const at = (x: number, t: number): Point => {
+    const cowl = swell(x, -370, 176), tray = swell(x, 395, 290);
+    const end = -580 + 98 * cowl + 14 * tray;
+    return [x, 860 + 10 * (1 - (x / 800) ** 2) + 47 * cowl * smoothstep(0.05, 0.8, t) + 13 * tray * smoothstep(0.35, 0.62, t), -1004 + (end + 1004) * t];
+  };
+  return skin([
+    ...range(13).map((t) => across.map((x) => at(x, t))),
+    ...range(6).slice(1).map((t) => across.map((x): Point => { const [, y, z] = at(x, 1), a = t * 2.1; return [x, y - lip * (1 - Math.cos(a)), z + lip * Math.sin(a)]; })),
+    across.map((x): Point => [x, at(x, 1)[1] - 62, -612]),
+  ]);
+}
+
 export function dashboard(body: THREE.Group, m: Finishes, display: THREE.Material) {
   const screen = (parent: THREE.Group, w: number, h: number, z: number, x: number, y: number, a: number, b: number) =>
     part(parent, display, face(w, h, 2, x/768, 1-(y+b)/768, (x+a)/768, 1-y/768).translate(0, 0, z));
   const screw = (parent: THREE.Group, x: number, y: number, z: number) => {
-    part(parent, m.metal, dial([[5, 0], [5, 1], [4, 2], [0, 2]], 10).translate(x, y, z), 0xbbbec5);
+    part(parent, m.metal, dial([[5, 0], [5, 1], [4, 2], [0, 2]], 10).translate(x, y, z), 0x5d6168);
     part(parent, m.trim, new THREE.BoxGeometry(7, 1, 1).rotateZ(x*.1).translate(x, y, z+2), 0x161820);
   };
   part(body, m.carbon, pad(1580, 277, 329, 35, 9).translate(0, 697, -766), 0x35373d);
-  part(body, m.cloth, pad(1600, 43, 442, 21, 10).translate(0, 852, -786), 0x272931);
+  part(body, m.suede, buildTop(), 0x28292c);
+  for (const x of [-668, -92, 470, 690]) {
+    const vent = group(body, x, 762, -602);
+    part(vent, m.trim, dial([[41, 0], [41, 7], [37, 10], [33, 7], [31, -14]], 16), 0x23252a);
+    for (const y of [-16, 0, 16]) part(vent, m.trim, new THREE.BoxGeometry(58 - Math.abs(y) * 0.6, 3, 20).rotateX(0.5).translate(0, y, -2), 0x1a1c20);
+  }
   for (const x of [-726, -580, -172, 155, 519, 726]) screw(body, x, 812, -601);
   const lcd = group(body, -370, 823, -452, -.39);
   part(lcd, m.carbon, pad(222, 153, 44, 16, 5).translate(0, 3, -22), 0x26282d);
@@ -119,7 +141,7 @@ export function dashboard(body: THREE.Group, m: Finishes, display: THREE.Materia
   labels.forEach((_, i) => {
     const key = group(panel, (i%4-1.5)*51, 47-45*Math.floor(i/4));
     screen(group(key, 0, 19), 39, 12, 1, 430+82*(i%4), 526+41*Math.floor(i/4), 82, 35);
-    part(key, m.metal, dial([[14, 0], [14, 4], [12, 6], [10, 6], [10, 3]], 12), 0x7b808a);
+    part(key, m.metal, dial([[14, 0], [14, 4], [12, 6], [10, 6], [10, 3]], 12), 0x3b3f46);
     if (i>=10) {
       part(key, m.metal, dial([[4, 1], [3, 21], [5, 23], [4, 26], [0, 26]], 8).rotateX(i%2?.52:-.48), 0xacafb2);
     } else {
