@@ -17,12 +17,12 @@ import { compareBends, type Bend } from './sim/trace.ts';
 import { describeDamage, describeGap, describeFarthest, describeReach, formatDistance, formatGoal, findScore, formatTime, Hud, land, move, nameTarget } from './ui/hud.ts';
 import { Lobby } from './ui/lobby.ts';
 import { bindTaps, holdGas, Input, type Action } from './ui/input.ts';
-import { buildLink, parseLink, parseRoomLink } from './ui/link.ts';
+import { buildLink, parseLink, parseRoomLink, type Link } from './ui/link.ts';
 import { describeRoad, drawMap } from './ui/map.ts';
 import { signPhoto, type Driver } from './ui/photo.ts';
 import { Recorder } from './ui/recorder.ts';
 import { Rumble, STILL } from './ui/rumble.ts';
-import { hasUnsavedRecords, isNewcomer, loadBest, loadSettings, saveReach, saveResult, saveSettings, saveSlide } from './ui/store.ts';
+import { hasUnsavedRecords, isNewcomer, loadBest, loadPast, loadSettings, saveReach, saveResult, saveSettings, saveSlide } from './ui/store.ts';
 import { dayCode, listDays } from './ui/week.ts';
 import type { Room } from './view/shots.ts';
 import type { Crew } from './view/friends.ts';
@@ -35,7 +35,7 @@ const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getEle
 const COAST: Controls = { steer: 0, throttle: 0, brake: 0 };
 const CAUSE: Record<Cause, string> = { tree: '나무를 들이받았어요', lamp: '가로등을 들이받았어요', rail: '가드레일을 들이받았어요', wall: '터널 벽을 들이받았어요', bus: '버스 정류장을 들이받았어요', plough: '제설차를 들이받았어요', lost: '길을 벗어났어요', storm: '눈보라에 따라잡혔어요' };
 
-const readLink = () => parseLink(location.hash) ?? { code: dayCode(new Date()), time: undefined };
+const readLink = (): Link => parseLink(location.hash) ?? { code: dayCode(new Date()) };
 
 /** party는 친구와 모이는 방이에요. */
 type Screen = 'menu' | 'driving' | 'paused' | 'result' | 'party';
@@ -105,15 +105,16 @@ function paintMenu(): void {
   // 길을 바꾸면 카드의 길 이름과 그림도 배경과 함께 스며 바뀌어요.
   if (get('code').textContent && get('code').textContent !== String(code)) for (const each of [...document.querySelector('.road')!.children, get('bestSprint'), get('bestEndless')]) move(each as HTMLElement, { opacity: 0 }, 420);
   const goal = nextGoal(), rival = chooseTarget(best, goals, friend);
+  const past = loadPast(code);
   const next = rival?.name === '친구' ? `친구 기록 ${formatTime(rival.time)}` : '';
   get('code').textContent = String(code);
   get('sky').textContent = weatherOf(code).name;
   get('facts').textContent = `${describeRoad(course.road)[0]} km`;
   get('map').innerHTML = drawMap(course.road);
-  get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint.at(-1)!)}, ${next || (goal ? `다음 목표 ${formatGoal(goal)}` : '목표 모두 달성')}` : next || `목표 ${formatGoal(goals[0])}`;
+  get('bestSprint').textContent = best.sprint ? `최고 기록 ${formatTime(best.sprint.at(-1)!)}, ${next || (goal ? `다음 목표 ${formatGoal(goal)}` : '목표 모두 달성')}` : `${past.sprint ? `예전 차 기록 ${formatTime(past.sprint.at(-1)!)}, ` : ''}${next || `목표 ${formatGoal(goals[0])}`}`;
   get('pips').hidden = !best.sprint;
   if (best.sprint) get('pips').replaceChildren(...buildPips(goals, best.sprint.at(-1)!));
-  get('bestEndless').textContent = best.endless ? `최고 기록 ${formatDistance(best.endless)}` : '눈보라에 잡힐 때까지';
+  get('bestEndless').textContent = best.endless ? `최고 기록 ${formatDistance(best.endless)}` : past.endless ? `예전 차 기록 ${formatDistance(past.endless)}` : '눈보라에 잡힐 때까지';
   paintWeek();
 }
 
@@ -1163,9 +1164,11 @@ function skipOpening(): void {
 /** 주소가 가리키는 길이나 방을 열어요. */
 function openLink(): void {
   const room = lobby.canPlay ? parseRoomLink(location.hash) : null;
-  ({ code, time: friendTime } = readLink());
+  const link = readLink();
+  ({ code, time: friendTime } = link);
   lobby.quit();
   openMenu();
+  if (link.isOld) toast('예전 차로 세운 기록이라 길만 열었어요');
   if (room) openParty(room);
 }
 

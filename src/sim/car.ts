@@ -1,6 +1,9 @@
 import { clamp, lerp, smoothstep } from './random.ts';
 import type { Fitness } from './damage.ts';
 
+/** 차의 물리 버전. 같은 솜씨로 달린 시간이 달라질 만큼 바꾸면 올려요. 기록과 공유 링크, 같이 달리는 방이 이 번호로 예전 차와 나뉘어요. */
+export const MODEL: number = 2;
+
 /** 네바퀴굴림 랠리차. 앞이 +vx, 오른쪽이 +vy, 오른쪽으로 도는 각속도가 +r. track은 바퀴까지의 반 폭(m)이에요. */
 export const CAR = {
   mass: 1240, inertia: 1750, front: 1.22, rear: 1.36, height: 0.5, track: 0.78,

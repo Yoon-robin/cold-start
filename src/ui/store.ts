@@ -1,4 +1,4 @@
-import type { Assist } from '../sim/car.ts';
+import { MODEL, type Assist } from '../sim/car.ts';
 import type { DamageMode } from '../sim/damage.ts';
 import { SPLIT, SPRINT, type Mode } from '../sim/drive.ts';
 import { TRACE_STEP } from '../sim/trace.ts';
@@ -25,9 +25,10 @@ export interface Best { sprint: number[] | null; endless: number; reach: number;
 /** 자취만 뺀, 한자리에 모아 두는 기록 */
 type Score = Omit<Best, 'trace'>;
 
-const SETTINGS = 'cold-start.settings', RECORDS = 'cold-start.records';
+/** 차의 물리가 다르면 기록을 견줄 수 없어서 버전마다 따로 둬요. 예전 것은 읽기만 해요. MODEL을 올리면 PAST에 지난 열쇠를 보태요. */
+const SETTINGS = 'cold-start.settings', RECORDS = `cold-start.records.${MODEL}`, PAST = 'cold-start.records';
 /** 자취는 길마다 10 KB쯤이라 따로 둬요. 기록을 읽을 때마다 모든 길의 자취를 풀지 않게요. */
-const traceKey = (code: number) => `cold-start.trace.${code}`;
+const traceKey = (code: number) => `cold-start.trace.${MODEL}.${code}`;
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -118,17 +119,19 @@ export function loadBest(code: number): Best {
   return { ...score, trace: score.sprint ? loadTrace(code, timeOf(score.sprint)) : [] };
 }
 
+/** 물리가 바뀌기 전의 차로 세운 기록. 보여 주기만 하고 새 기록과 견주지 않아요. */
+export const loadPast = (code: number): Score => parseScore(read(PAST)[code]);
+
 /** 기록과 시간이 맞지 않는 자취(하나만 저장된 경우)는 쓰지 않아요. */
 function loadTrace(code: number, sprint: number): number[] {
   const { marks, time } = load(traceKey(code));
   if (!Array.isArray(marks) || !marks.every(Number.isFinite)) return [];
-  // 예전에 남긴 자취에는 시간이 없어서 길이만 봐요.
-  return Math.abs((marks.length / 3) * TRACE_STEP - sprint) < 1 && (time === undefined || time === sprint) ? marks : [];
+  return Math.abs((marks.length / 3) * TRACE_STEP - sprint) < 1 && time === sprint ? marks : [];
 }
 
-/** 정상에 가 본 적도, 무한 주행을 이만큼(m) 달려 본 적도 없으면 처음 온 사람이에요. 100 m에서 박은 기록 하나로 앞차와 안내가 사라지면 안 돼요. */
+/** 어느 버전의 차로든 정상에 가 본 적도, 무한 주행을 이만큼(m) 달려 본 적도 없으면 처음 온 사람이에요. 100 m에서 박은 기록 하나로 앞차와 안내가 사라지면 안 돼요. */
 const LEARNED = 1000;
-export const isNewcomer = () => ![...Object.values(read(RECORDS)).map(parseScore), ...unsavedScores.values()].some((best) => best.sprint || best.endless >= LEARNED);
+export const isNewcomer = () => ![...[RECORDS, PAST].flatMap((key) => Object.values(read(key))).map(parseScore), ...unsavedScores.values()].some((best) => best.sprint || best.endless >= LEARNED);
 
 /** 자취만 빼고 기록을 고쳐 저장해요. */
 function saveBest(code: number, { trace: _, ...best }: Best): void {
