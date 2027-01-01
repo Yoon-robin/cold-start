@@ -4,6 +4,7 @@ import { clamp, hash } from '../sim/random.ts';
 import type { Road } from '../sim/road.ts';
 import { V, frost, iron, mound, sides, steel, type Frame, type Parts } from './fixtures.ts';
 import { paint } from './textures.ts';
+import { SKINS, SPAN, type Skin } from './walls.ts';
 import { CELL, SHEET, type Cell } from './windows.ts';
 
 /** 창에서 새어 벽과 눈밭에 넓게 번지는 빛 */
@@ -13,23 +14,26 @@ export const softLight = () => paint(128, 128, (g) => {
   g.fillStyle = fall; g.fillRect(0, 0, 128, 128);
 });
 
-const WALLS = [0xd9d2c0, 0xb7a68a, 0xcfd3cf, 0x8a4f3a, 0xa9b9a4];
+/** 벽의 겉과 빛깔. 시골에는 바른 벽과 붉은 벽돌이 많아요. */
+const WALLS: readonly (readonly [Skin, number])[] = [['stucco', 0xd2c9b4], ['siding', 0xb7a68a], ['siding', 0xc9cdc8], ['brick', 0x8c5c4b], ['stucco', 0xa4b39e], ['brick', 0x9c7660], ['panel', 0xb4bab8]];
 /** 시골집의 함석지붕 색 */
 const ROOFS = [0x2c5f8c, 0x8c3d28, 0x3b6350, 0x55595d];
-const DIM = [0xffffff, 0xc4b6a0, 0x9c8a72, 0xe0d2ba, 0x857460];
+/** 방마다 전구의 밝기와 빛깔. 커튼 빛에 물들거나, 안쪽 복도의 등만 새어 나오는 방도 있어요. */
+const DIM = [0xffffff, 0xc4b6a0, 0x5c5144, 0xc8ccd2, 0xb0764e, 0x857460, 0x3a342e, 0x7c8698];
 /** 불을 켠 방들 */
 const ROOMS: readonly Cell[] = ['curtain', 'kitchen', 'lounge', 'bedside', 'office', 'blind', 'curtain', 'lounge', 'screen'];
-/** 방마다 [벽에 번지는 빛, 앞의 눈에 떨어지는 빛] */
-const LEAK: Partial<Record<Cell, readonly [number, number]>> = {
-  curtain: [0x6a3e18, 0x4a2c10], kitchen: [0x7a4a1e, 0x5c3814], lounge: [0x7a4a1e, 0x5c3814], blind: [0x4a2c12, 0x2e1c0a], bedside: [0x3a200c, 0x1e1006], office: [0x5c6056, 0x484c44], screen: [0x141e2c, 0x0a1018],
-};
+/** 방마다 앞의 눈에 떨어지는 빛. 불 켠 창은 제 둘레의 벽을 비추지 않아요. 벽까지 물들이면 발광판처럼 보여요. */
+const LEAK: Partial<Record<Cell, number>> = { curtain: 0x4a2c10, kitchen: 0x5c3814, lounge: 0x5c3814, blind: 0x2e1c0a, bedside: 0x1e1006, office: 0x484c44, screen: 0x0a1018 };
+
+/** 집의 마루에서 본 자리 [오른쪽, 길 쪽] */
+type Spot = readonly [x: number, z: number];
 
 /** 앞면(+z)이 길을 보는 마을 집 한 채 */
 export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi, variant }: House): void {
   const c = Math.cos(psi), s = Math.sin(psi);
   const f: Frame = (x, y, z = 0) => new V(x0 + x * c + z * s, y0 + y, z0 - x * s + z * c);
   const { concrete, snow, metal, pane, shine, lamp } = parts, pick = (n: number) => hash(Math.floor(variant * 997), n, 5);
-  const wall = WALLS[Math.floor(variant * WALLS.length)], roof = ROOFS[Math.floor(pick(12) * ROOFS.length)], trim = pick(11) < 0.5 ? 0xb9bab4 : 0x4a3a2c;
+  const [skin, wall] = WALLS[Math.floor(variant * WALLS.length)], start = SPAN * SKINS[skin] + 1 + 9 * pick(33), roof = ROOFS[Math.floor(pick(12) * ROOFS.length)], trim = pick(11) < 0.5 ? 0xb9bab4 : 0x4a3a2c;
 
   function glass(x: number, y: number, z: number, w: number, h: number, cell: Cell, turn = 0, tint = 0xffffff) {
     const [u, v, a, b] = CELL[cell], at = (dx: number, dy: number) => turn ? f(x, y + dy, z + dx * turn) : f(x + dx, y + dy, z);
@@ -45,19 +49,29 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
       if (i && j) shine.join(base + (i - 1) * 5 + j - 1, base + i * 5 + j - 1, base + i * 5 + j, base + (i - 1) * 5 + j);
     }
   }
-  function box(w: number, h: number, d: number, z = 0, y = 0, color = wall) {
-    const l = -w / 2, r = w / 2, b = y - (y ? 0 : 3.2), t = y + h, front = z + d / 2, back = z - d / 2;
-    for (const [p, q] of [[f(l, b, front), f(r, b, front)], [f(r, b, front), f(r, b, back)], [f(r, b, back), f(l, b, back)], [f(l, b, back), f(l, b, front)]] as const) {
-      const up = t - b;
-      concrete.quad(p, q, q.clone().setY(q.y + up), p.clone().setY(p.y + up), color, 0, 0, p.distanceTo(q) / 4, up / 4);
+  /** 벽 한 면을 p에서 q까지 b에서 t까지 세워요. 처마 밑 shade만큼은 하늘이 가려 어두워요. along은 모퉁이를 돌아 잰 자리(m)예요. */
+  function face([px, pz]: Spot, [qx, qz]: Spot, b: number, t: number, along = 0, shade = 0) {
+    const long = Math.hypot(qx - px, qz - pz), base = parts.wall.size, rows = shade ? [b, t - shade, t] : [b, t];
+    for (const [j, y] of rows.entries()) {
+      parts.wall.vertex(f(px, y, pz), wall, start + along, y, j === 2 ? 0.5 : 1); parts.wall.vertex(f(qx, y, qz), wall, start + along + long, y, j === 2 ? 0.5 : 1);
+      if (j) parts.wall.join(base + j * 2 - 2, base + j * 2 - 1, base + j * 2 + 1, base + j * 2);
     }
+    return along + long;
   }
+  function box(w: number, h: number, d: number, z = 0, y = 0, shade = 0) {
+    const x = w / 2, front = z + d / 2, back = z - d / 2, ring: Spot[] = [[-x, front], [x, front], [x, back], [-x, back], [-x, front]];
+    for (let i = 0, along = 0; i < 4; i++) along = face(ring[i], ring[i + 1], y - (y ? 0 : 3.2), y + h, along, shade);
+  }
+  /** 집을 받치는 콘크리트 기초 */
+  function footing(w: number, d: number) { concrete.box(f, 0xa39c90, 0, -1.3, 0, w, 3.84, d); }
   /** 마룻대가 x를 따라 놓인 맞배지붕. 눈은 처마 밖으로 둥글게 흘러내려요. */
-  function gable(at: Frame, w: number, d: number, eave: number, rise: number, end = wall, slid = 0) {
+  function gable(at: Frame, w: number, d: number, eave: number, rise: number, slid = 0) {
     const half = d / 2, over = 0.62, drop = rise * over / half, lift = 0.34;
     for (const side of sides) {
       const x = side * w / 2;
-      concrete.quad(at(x, eave, -half), at(x, eave, half), at(x, eave + rise, 0), at(x, eave + rise, 0), end, 0, 0, d / 4, rise / 4);
+      const i = parts.wall.size;
+      for (const [out, up] of [[-half, 0], [half, 0], [0, rise]] as const) parts.wall.vertex(at(x, eave + up, out), wall, start + half + out, eave + up, up ? 0.6 : 0.85);
+      parts.wall.triangle(i, i + 1, i + 2);
       const long = w / 2 + 0.45, hasSlid = side === slid, steps = hasSlid ? 16 : 7, base = snow.size;
       // 눈이 미끄러져 내린 쪽에는 골이 진 함석이 드러나요.
       if (hasSlid) {
@@ -83,7 +97,7 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
   function drift(x: number, z: number, w: number, h: number, d: number) { const at = f(x, 0, z); mound(snow, f, x, road.hill(at.x, at.z) - y0 - 0.05, z, w, h, d, frost, 13); }
   function drifts(w: number, d: number, door: number) {
     for (let i = 0; i < 6; i++) { const x = (i / 5 - 0.5) * w, tall = 0.3 + 0.55 * pick(20 + i); if (Math.abs(x - door) > 1.5) drift(x, d / 2 + 0.2, 1.1 + 0.5 * pick(30 + i), tall, 0.75); }
-    for (const side of sides) for (let i = 0; i < 4; i++) drift(side * (w / 2 + 0.15), (i / 3 - 0.5) * d, 0.7, 0.35 + 0.5 * pick(40 + i + side * 4), 1.25);
+    for (const side of sides) for (let i = 0; i < 5; i++) drift(side * (w / 2 + 0.15), (i / 4 - 0.5) * d + 0.8 * (pick(46 + i + side * 5) - 0.5), 0.6 + 0.4 * pick(40 + i), 0.45 + 0.55 * pick(40 + i + side * 4) ** 2, 1.2 + 0.7 * pick(43 - i * side));
   }
   /** 처마 끝의 고드름. 길이가 제각각이고 군데군데 떨어져 나갔어요. */
   function icicles(w: number, y: number, z: number) {
@@ -94,6 +108,32 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
     metal.box(f, 0xc4c6c0, x, y, z + 0.2, 0.86, 0.6, 0.34);
     metal.rod(f(x - 0.12, y, z + 0.36), f(x - 0.12, y, z + 0.385), 0.23, 0x2c2e2d, 12, 0.23, true);
     mound(snow, f, x, y + 0.31, z + 0.2, 0.4, 0.13, 0.17);
+  }
+  /** 길을 비스듬히 달리면 앞벽보다 옆벽이 더 넓게 보여요. x는 벽의 자리, d는 집의 깊이, top은 벽의 높이예요. */
+  function fittings(side: 1 | -1, x: number, d: number, top: number) {
+    const out = (up: number, z: number, off = 0.05) => f(side * (x + off), up, z), pipe = 0xb9b08c, turn = pick(52 + side) * 0.5 - 0.25, riser = d * (0.3 + 0.1 * turn), low = 0.9 + 0.3 * turn;
+    // 바깥에 드러난 가스관과 계량기
+    metal.rod(out(-0.3, riser), out(top - 0.7, riser), 0.02, pipe, 5); metal.rod(out(low, riser), out(low, riser - d * 0.34), 0.02, pipe, 5); metal.rod(out(top - 0.7, riser), out(top - 0.7, riser - 1.3), 0.02, pipe, 5);
+    metal.box((a, b, c = 0) => out(b, c, a), 0xc9c9c2, 0.1, low + 0.02, riser - d * 0.34, 0.16, 0.3, 0.24);
+    // 부엌과 화장실의 환기구. 그 밑으로 기름때와 김이 흘러요.
+    for (let up = 1.9, i = 0; up < top; up += 3.1, i++) {
+      const z = -d * (0.3 + 0.06 * pick(54 + i));
+      metal.rod(out(up, z, 0), out(up, z, 0.16), 0.085, 0x8e918e, 8, 0.1, true);
+      glass(side * (x + 0.03), up + 0.1, d * 0.16 + 0.3 * turn, 0.62, 0.5, pick(56 + i + side) < 0.25 ? 'blind' : 'dark', side, 0x9c8a72);
+      metal.box((a, b, c = 0) => out(b, c, a), trim, 0.03, up - 0.2, d * 0.16 + 0.3 * turn, 0.1, 0.05, 0.76);
+    }
+  }
+  /** 박공벽: 지붕 밑의 환기창과 모서리를 덮은 널. rise는 처마에서 마루까지예요. */
+  function gableEnd(side: 1 | -1, w: number, d: number, eave: number, rise: number) {
+    const at: Frame = (a, b, c = 0) => f(side * (w / 2 + c), b, a), up = eave + rise * 0.42;
+    metal.box(at, 0x1c1d1e, 0, up, 0.02, 0.5, 0.42, 0.03);
+    for (let i = 0; i < 4; i++) metal.box(at, trim, 0, up - 0.16 + i * 0.11, 0.05, 0.54, 0.035, 0.06);
+    for (const end of sides) metal.box(at, trim, end * (d / 2 - 0.03), eave / 2, 0.02, 0.14, eave, 0.06);
+  }
+  /** 위성 접시. 집이 어디를 보든 접시는 모두 같은 하늘을 봐요. */
+  function dish(x: number, y: number, z: number) {
+    const foot = f(x, y, z), at = foot.clone().setY(foot.y + 0.42), aim = new V(0.56, 0.62, 0.55).normalize(), to = (k: number) => at.clone().addScaledVector(aim, k);
+    metal.rod(foot, at, 0.022, iron, 5); metal.rod(to(0.02), to(0.1), 0.06, 0xc8cbc8, 14, 0.29); metal.rod(at, to(0.4), 0.01, iron, 4); metal.rod(to(0.37), to(0.45), 0.035, 0x6a6e6e, 6);
   }
   /** 담장과 지붕 난간 위에 도톰하게 얹힌 눈 */
   function cap(x: number, y: number, z: number, long: number) {
@@ -107,7 +147,7 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
   const isFenced = kind === 'house' && pick(18) < 0.7;
   // 한 집의 창끼리는 같은 방이 이웃하지 않아요.
   const lit = (n: number): Cell => ROOMS[(n + Math.floor(pick(50) * ROOMS.length)) % ROOMS.length];
-  const light = (n: number): Cell => (pick(n) < 0.36 ? 'dark' : lit(n));
+  const light = (n: number): Cell => (pick(n) < 0.45 ? 'dark' : lit(n));
   function window_(x: number, y: number, z: number, w: number, h: number, cell: Cell, turn = 0) {
     // 방마다 전구의 밝기와 색이 달라요.
     glass(x, y, z, w, h, cell, turn, DIM[Math.floor(hash(x * 9, y * 9, z * 9 + variant * 50) * DIM.length)]);
@@ -119,7 +159,7 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
     metal.box(f, trim, x, y - h / 2 - 0.05, z + 0.06, w + 0.22, 0.09, 0.2);
     mound(snow, f, x, y - h / 2 + 0.01, z + 0.08, w / 2, 0.07, 0.1);
     const leak = LEAK[cell];
-    if (leak) { spill(x, y, z + 0.25, w * 2.6, h * 2.6, leak[0]); pool(x, z + (isFenced ? 1.15 : 2.6), w * 2.4, isFenced ? 2.3 : 5.4, leak[1]); }
+    if (leak) pool(x, z + (isFenced ? 1.15 : 2.6), w * 2.4, isFenced ? 2.3 : 5.4, leak);
   }
 
   /** 블록 담장과 철대문. 땅을 따라 층이 져요. */
@@ -186,11 +226,21 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
       metal.vertex(f(a[0], 10.7, 4.6 + a[1]), 0x5d6b6c); metal.vertex(f(b[0], 10.7, 4.6 + b[1]), 0x5d6b6c); metal.vertex(f(0, 14.6, 4.6), 0x788586);
       metal.triangle(i, i + 1, i + 2);
     }
-    // 네온 십자가. 밤길에서 마을이 있다는 것을 가장 먼저 알려 줘요.
-    metal.rod(f(0, 14.3, 4.6), f(0, 15.2, 4.6), 0.05, iron, 6);
-    parts.neon.box(f, 0xffffff, 0, 16.2, 4.6, 0.16, 2.2, 0.12);
-    parts.neon.box(f, 0xffffff, 0, 16.6, 4.6, 1.24, 0.16, 0.12);
-    spill(0, 16.3, 4.72, 9, 9, 0x8a0f08);
+    // 종탑의 띠와 모서리 기둥, 비늘살 창. 띠마다 눈이 앉아요.
+    for (const [y, w] of [[5.1, 3.24], [7.7, 3.2]] as const) { metal.box(f, 0xa9a59a, 0, y, 4.6, w, 0.16, w); snow.box(f, frost, 0, y + 0.12, 4.6, w - 0.03, 0.09, w - 0.03); }
+    for (const a of sides) for (const b of sides) metal.box(f, 0xa9a59a, a * 1.5, 6.9, 4.6 + b * 1.5, 0.2, 6.9, 0.2);
+    for (const side of sides) for (const at of [(a, b, c = 0) => f(a, b, 4.6 + side * 1.5 + c * side), (a, b, c = 0) => f(side * 1.5 + c * side, b, 4.6 + a)] as Frame[]) {
+      metal.box(at, 0x17191a, 0, 9, 0, 1.25, 1.7, 0.03);
+      for (let i = 0; i < 7; i++) metal.box(at, 0x8d8a80, 0, 8.3 + i * 0.23, 0.05, 1.3, 0.07, 0.1);
+      mound(snow, at, 0, 8.12, 0.07, 0.66, 0.1, 0.1);
+    }
+    snow.box(f, frost, 0, 10.78, 4.6, 3.05, 0.14, 3.05);
+    // 네온 십자가. 밤길에서 마을이 있다는 것을 가장 먼저 알려 줘요. 가는 관이 테두리를 돌고, 빛은 반 미터 안에서 사그라들어요.
+    metal.rod(f(0, 14.3, 4.6), f(0, 15.1, 4.6), 0.05, iron, 6);
+    metal.box(f, 0x5a1a12, 0, 16.25, 4.6, 0.4, 2.3, 0.1); metal.box(f, 0x5a1a12, 0, 16.65, 4.6, 1.36, 0.4, 0.1);
+    const rim: Spot[] = [[-0.16, 15.14], [0.16, 15.14], [0.16, 16.49], [0.64, 16.49], [0.64, 16.81], [0.16, 16.81], [0.16, 17.36], [-0.16, 17.36], [-0.16, 16.81], [-0.64, 16.81], [-0.64, 16.49], [-0.16, 16.49]];
+    for (const face of sides) for (const [i, [a, b]] of rim.entries()) { const [c, d] = rim[(i + 1) % rim.length], z = 4.6 + face * 0.08; parts.neon.rod(f(a, b, z), f(c, d, z), 0.028, 0xffffff, 5); }
+    spill(0, 16.35, 4.74, 3.4, 4.2, 0x4a0a05);
     glass(0, 1.5, 6.13, 1.7, 2.9, 'door');
     glass(0, 6.4, 6.13, 1, 2.1, 'arch');
     spill(0, 1.6, 6.5, 6, 6, 0x6a421c);
@@ -220,7 +270,7 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
   if (kind === 'block') {
     box(8.8, 6.3, 7.4);
     metal.box(f, 0x9b978e, 0, 3.15, 0, 9, 0.16, 7.6);
-    box(9, 0.75, 7.6, 0, 6.2, 0xc2bfb6);
+    box(9, 0.75, 7.6, 0, 6.2);
     snow.box(f, frost, 0, 6.86, 0, 8.7, 0.34, 7.3);
     // 옥상의 물탱크
     const tank = pick(9) < 0.5 ? 0xd8a52a : 0x2f6a9c;
@@ -235,28 +285,29 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
     cooler(-3.3, 3.72, 3.75); cooler(1.4, 0.42, 3.72);
     icicles(8.4, 3.22, 4.95);
     for (const side of sides) metal.rod(f(side * 4.3, -0.4, 3.8), f(side * 4.3, 6.2, 3.8), 0.055, 0x8b8d88, 7);
+    for (const side of sides) fittings(side, 4.4, 7.4, 6.2);
+    dish(-3.9, 6.95, 3.6); if (pick(19) < 0.5) dish(3.6, 4.28, 4.92);
     drifts(8.8, 7.4, 0);
     return;
   }
   const deep = 6.6, w = 9.4;
   const hasWing = pick(16) < 0.42, slid = pick(17) < 0.55 ? 1 : 0;
-  box(w, 2.75, deep);
-  box(w + 0.08, 0.62, deep + 0.08, 0, 0, 0x6b6258);
-  gable(f, w, deep, 2.75, 1.7, wall, slid);
+  box(w, 2.75, deep, 0, 0, 0.8);
+  footing(w + 0.08, deep + 0.08);
+  gable(f, w, deep, 2.75, 1.7, slid);
   if (hasWing) {
     // 앞으로 꺾여 나온 ㄱ자 채
     const wing: Frame = (x, y, z = 0) => f(3.3 - z, y, 4.3 + x);
     const long = 3.4, wide = 2.9;
-    for (const [a, b] of [[[1.85, 6], [4.75, 6]], [[4.75, 6], [4.75, 2.6]], [[1.85, 2.6], [1.85, 6]]] as const) {
-      const p = f(a[0], -3.2, a[1]), q = f(b[0], -3.2, b[1]);
-      concrete.quad(p, q, q.clone().setY(y0 + 2.4), p.clone().setY(y0 + 2.4), wall, 0, 0, p.distanceTo(q) / 4, 1.4);
-    }
+    for (const [a, b] of [[[1.85, 6], [4.75, 6]], [[4.75, 6], [4.75, 2.6]], [[1.85, 2.6], [1.85, 6]]] as const) face(a, b, -3.2, 2.4, a[0], 0.6);
     gable(wing, long, wide, 2.4, 1.05);
   }
   if (isFenced) fence(hasWing ? 7.1 : 5.9, 0.5);
   glass(0.5, 1.12, 3.32, 1.05, 2.1, 'door');
   for (const [i, x] of [-3, 3].entries()) window_(hasWing && i ? 3.3 : x, 1.55, hasWing && i ? 6.02 : 3.32, hasWing && i ? 1.5 : 1.9, 1.3, i === Math.floor(variant * 2) ? lit(i) : light(i));
   for (const side of sides) window_(side * (w / 2 + 0.03), 1.6, -0.4, 1.3, 1.1, light(4 + side), side);
+  for (const side of sides) { fittings(side, w / 2, deep, 2.6); gableEnd(side, w, deep, 2.75, 1.7); }
+  if (pick(19) < 0.6) dish(-w / 2 - 0.12, 2.3, 2.2);
   drifts(w, deep, 0.5);
   icicles(w, 2.5, deep / 2 + 0.66);
   // 처마의 물받이와 홈통, 벽 옆의 가스통
@@ -274,4 +325,4 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
   mound(snow, f, -3.8, 0.5, 3.95, 0.75, 0.16, 0.42);
 }
 
-export const NEON = new THREE.Color(9, 0.55, 0.3);
+export const NEON = new THREE.Color(8, 0.9, 0.22);

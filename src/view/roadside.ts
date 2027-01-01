@@ -16,6 +16,7 @@ import type { Tape } from '../sim/stage.ts';
 import { layRoad, LENGTH } from './roadbed.ts';
 import { pasture } from './pasture.ts';
 import { house, NEON, softLight } from './village.ts';
+import { createWall } from './walls.ts';
 import { pane } from './windows.ts';
 import type { Ruts } from './ruts.ts';
 import { createSlope, createSurface } from './snow.ts';
@@ -166,6 +167,7 @@ export class Roadside {
       snow: new THREE.MeshStandardMaterial({ ...shared, map: wear, roughness: 0.92 }),
       zinc: crusted(new THREE.MeshStandardMaterial({ ...shared, map: zinc(), roughness: 0.46, metalness: 0.39 })),
       concrete: new THREE.MeshStandardMaterial({ ...shared, map: castWall(), roughness: 0.92 }),
+      wall: createWall(wear),
       tunnel: lining(wallLight),
       lamp: new THREE.MeshBasicMaterial({ ...shared, color: new THREE.Color(13, 8, 3) }),
       led: new THREE.MeshBasicMaterial({ ...shared, color: new THREE.Color(8, 10.5, 13) }),

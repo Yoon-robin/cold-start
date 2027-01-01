@@ -14,6 +14,10 @@ import type { Hands } from './hands.ts';
 import type { SnowLight } from './snowfall.ts';
 
 export const EYE = new THREE.Vector3(-0.37, 1.15, 0.3);
+/** 운전석의 눈 자리. 세로 화면에서는 앞유리에 다가앉아요. 제자리에 앉으면 까만 천장과 핸들이 화면의 3분의 2를 가려요. */
+export function eyeAt(aspect: number): THREE.Vector3 {
+  return EYE.clone().setZ(EYE.z - 0.2 * (1 - smoothstep(0.6, 1.1, aspect)));
+}
 /** 앞바퀴 1rad에 핸들이 도는 만큼(ratio). 손목이 꺾이지 않게 most(rad)에 다가갈수록 덜 돌아요. pace는 손이 따라가는 빠르기(매 초) */
 const WHEEL = { ratio: 6, most: 2.05, pace: 20 } as const;
 /** 손 브레이크 손잡이가 서 있는 각과 다 당겼을 때 운전자 쪽으로 눕는 각(rad) */

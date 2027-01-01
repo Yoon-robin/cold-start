@@ -11,7 +11,7 @@ import type { Reel, Tape } from '../sim/tape.ts';
 import { Burst } from './burst.ts';
 import type { Neighbour } from '../audio/other.ts';
 import type { Ear } from '../audio/sound.ts';
-import { Cabin, EYE, HOOD_EYE, REACH } from './cabin.ts';
+import { Cabin, eyeAt, HOOD_EYE, REACH } from './cabin.ts';
 import { Chase } from './chase.ts';
 import { BARE_REACH, TUNNEL_REACH, shadedReach, air } from './haze.ts';
 import { MOMENTS, momentAt } from './exposure.ts';
@@ -996,7 +996,7 @@ export class World {
     const turn = lean.clone().multiply(euler(neck.glance.y.at, turnHead(neck.glance.x.at, look), -look * 0.05 * life));
     const local = new THREE.Vector3(noise1(this.now * 24, 5) * 0.03 * kick + right.at * life, noise1(this.now * 22, 6) * 0.03 * kick + up.at * life + breath * 0.0012, -ahead.at * life);
     if (isCabin) local.add(FACE.clone().applyQuaternion(turn)).sub(FACE);
-    this.camera.position.copy(isCabin ? EYE : HOOD_EYE).add(local).applyMatrix4(body.matrixWorld);
+    this.camera.position.copy(isCabin ? eyeAt(this.camera.aspect) : HOOD_EYE).add(local).applyMatrix4(body.matrixWorld);
     this.camera.quaternion.copy(body.quaternion).multiply(euler(steady.pitch, steady.yaw, steady.roll)).multiply(turn).multiply(euler(isCabin ? -0.1 : -0.06, 0, 0));
     this.sky.mesh.position.copy(this.camera.position);
     this.widen(speed, 7);

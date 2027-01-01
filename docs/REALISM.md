@@ -2,13 +2,14 @@
 
 보이는 것은 우리의 지난 버전이 아니라 **진짜 밤길 사진**과 견줘요. 여기에는 지금 꼽히는 흠, 재는 법, 진짜 사진에서 잰 값을 둬요. 규칙은 [LOOP.md](LOOP.md), 지난 점수는 [HISTORY.md](HISTORY.md)에 있어요.
 
-## 지금 (205차례)
+## 지금 (206차례)
 
 아직 사진에 못 미쳐요. 진짜 사진 넷과 섞어 "사진 같은 순서"로 줄 세우면 진짜가 늘 앞의 네 자리(평균 2.5등)를 차지하고, 한 장이라도 앞선 우리 그림은 없어요. 가장 낮은 것은 차가 크게 보이는 장면이에요(`mixed`의 replay 19등).
 
 묶음마다 지금 어디까지 왔는지예요. 차례마다의 점수는 [HISTORY](HISTORY.md)에 있어요.
 
 - **보닛에서 본 눈길(`snow`)**은 205차례에 처음 나아졌어요(128번 모두 앞섬). 갓 칠한 주황색이던 앞차가 눈을 뒤집어쓰면서, 24번 꼽히던 앞차가 한 번도 안 꼽혔어요.
+- **마을(`village`)**은 206차례에 까만 상자 같던 벽과 붉게 번지던 십자가를 고쳐 77번 앞섰지만, 80번을 못 넘어 그대로예요.
 - **밖에서 본 차(`replay`)**는 193차례(113번)와 198차례(92번)에 나아졌고 그 뒤로 그대로예요.
 - **숲(`woods`)**은 190차례(86번)에 나아졌고, 198차례부터 여섯 번을 고쳐도 그대로예요. 나무 하나하나를 고쳐도 되풀이돼 보이는 것이 남아요.
 - **관중(`crowd`, 105번)과 절개지(`rocks`, 97번)**는 192차례에 나아졌어요.
@@ -27,7 +28,7 @@
 | 5 | 차체가 각지고 표면이 매끈한 플라스틱 같아요 | `replay`의 tunnel, hood, `snow`의 replay | 판마다 비침이 어긋나고 눈과 때가 얼룩져요 |
 | 6 | 깜깜한 데서 미끄러질 때의 눈가루가 아직 반투명한 막 같아요 | `replay`의 dark | 바퀴 뒤는 거의 안 비치고, 위 끝만 깃털처럼 갈라져요 |
 | 7 | 눈길이 보닛 앞에서 방사형으로 고르게 늘어나요(`snow`에서 36번). 셔터를 짧게(200차례), 결을 길게(204차례) 해 봤지만 둘 다 크게 밀렸어요. 천천히 달리는 마을에서는 바퀴 자국이 붓질 같아요 | `snow`의 start, tunnel, `road`의 plain | 자국은 끊기고 겹치고, 가장자리에 부스러기가 있어요. 다져진 데와 덜 다져진 데의 밝기가 달라요 |
-| 8 | 마을의 집이 벽이 평평한 까만 상자 같고, 창문 불빛이 고르대요 | `snow`의 dark | 벽에 널과 물받이와 때가 있고, 창은 등이 있는 자리만 하얗게 타요(브라스타드의 베란다) |
+| 8 | 마을의 집과 교회가 모형처럼 반듯해요. 벽이 까만 상자라는 말은 206차례에 없어졌어요(7 → 0번) | `village`의 tunnel, hood, start | 지붕선이 처지고 벽에 덧댄 데가 있어요. 집 둘레에 창고, 차, 장작, 치운 눈이 어질러져 있어요 |
 | 9 | 보닛 위 보조등 네 개가 새까만 반원으로 뭉치고 서로 똑같아요(`snow`에서 5번) | `snow`의 lamp | 아직 사진으로 안 쟀어요 |
 | 10 | 까만 장갑과 핸들, 대시보드에 결이 안 보여 한 덩어리 같아요(25번) | `woods`의 lamp, start, bend | 까만 천과 고무도 창에서 드는 빛에 주름과 닳은 자리가 드러나요 |
 | 11 | 난간 기둥이 자로 잰 듯 고르게 서 있어요 | `replay`의 bend, lamp | 간격은 진짜도 고르지만, 눈에 묻히거나 휜 곳이 섞여 끊겨 보여요 |
@@ -95,6 +96,8 @@
 | 눈 오는 밤의 가로등 넷(뉴저지): [나트륨등, 굵은 눈](https://commons.wikimedia.org/wiki/File:2025-12-14_05_13_01_A_sodium_vapor_street_light_during_a_heavy_snowfall_at_night_along_Pioneer_Boulevard_in_Westampton_Township,_Burlington_County,_New_Jersey.jpg), [나트륨등, 보통 눈](https://commons.wikimedia.org/wiki/File:2024-02-17_03_56_22_A_sodium-vapor_street_light_during_a_moderate_snowfall_at_night_along_Aquetong_Lane_in_the_Mountainview_section_of_Ewing_Township,_Mercer_County,_New_Jersey.jpg), 유도등, LED등 | 심지 둘레만 밝고, 그 밖은 빛 받은 눈송이 낱낱이에요. 별 모양 줄기는 없어요. 등에서 2 m 떨어진 데의 가운데 밝기는 84~126, 밝은 1%는 160~247, 낱알(표준편차)은 14~41이에요. 우리는 63과 8.6이에요(199차례) |
 | 길가 전봇대 셋: [온타리오](https://commons.wikimedia.org/wiki/File:Road_(4394930695).jpg), [눈 오는 밤 골목](https://commons.wikimedia.org/wiki/File:Let_It_Snow_-_Christmas_Scene_(23706997221).jpg), [일본 405번 국도](https://commons.wikimedia.org/wiki/File:Route_405_2006_Winter_005.jpg) | 기둥은 저마다 1~2도씩 다른 쪽으로 기울고 높이와 완금의 수가 달라요. 전선은 칸마다, 가닥마다 처진 깊이가 달라요. 가까운 기둥은 나뭇결과 때로 얼룩져요 |
 | 눈길의 경주차 둘(Trophée Andros): [2015 헤이키넨](https://commons.wikimedia.org/wiki/File:Troph%C3%A9e_Andros_-_Lans-en-Vercors_-_Toomas_Heikkinen_-_2015.jpg), [2016 안도라](https://commons.wikimedia.org/wiki/File:Andorre2016-106.jpg) | 타이어가 눈에 3~5 cm 파묻히고 닿은 자리가 가장 어두워요. 꽁무니와 바퀴 뒤에 눈이 얼어붙어 칠이 잿빛으로 죽어요 |
+| [서울 교회의 네온 십자가](https://commons.wikimedia.org/wiki/File:Red_neon_cross_on_church,_Seoul_(49175254717).jpg) | 통짜 막대가 아니라 가는 관이 테두리를 돌아요. 관의 속은 노르스름하게 타고(255, 254, 224), 번짐은 0.2 m에서 100, 반 미터에서 47로 꺼져요 |
+| 저녁 눈 마을의 집 여섯: [툰토르프의 첫눈](https://commons.wikimedia.org/wiki/File:First_snow_on_houses_in_Tuntorp,_Brastad.jpg), [툰토르프의 밤길](https://commons.wikimedia.org/wiki/File:House_by_a_road_at_night_in_Tuntorp_1.jpg), [퀘벡 메제레](https://commons.wikimedia.org/wiki/File:Building_of_the_Domaine_de_Maizerets_at_dusk_in_winter,_Quebec_City_02.jpg), [바이버리](https://commons.wikimedia.org/wiki/File:Bibury_after_snowfall_at_dusk_-_geograph.org.uk_-_1158863.jpg), [조하나역](https://commons.wikimedia.org/wiki/File:Snow_and_houses_from_platform_of_Johana_Station_at_dusk.JPG), [시라카와고](https://commons.wikimedia.org/wiki/File:Night_in_Shirakawago_-_Flickr_-_tsuda.jpg) | 빛 안 받은 벽도 까맣지 않아요. 눈의 0.3~0.8배예요. 불 켠 창은 제 둘레의 벽을 비추지 않고, 벽등만 2 m 안에서 245 → 62로 떨어져요. 먼 집의 창은 대부분 어둡고 벽에는 골과 널의 줄이 보여요 |
 | 저녁과 맑은 밤의 가로등 셋: [뒬멘](https://commons.wikimedia.org/wiki/File:D%C3%BClmen,_Alte_Sparkasse_--_2021_--_4978-81.jpg)(푸른 저녁), [헬싱키](https://commons.wikimedia.org/wiki/File:Yellow_Snow_(6865892177).jpg), [툰토르프](https://commons.wikimedia.org/wiki/File:Street_lights_along_a_road_in_Tuntorp.jpg)(오래 연 것) | 저녁 하늘이 168이면 등에서 1 m가 벌써 173으로 번짐이 안 보여요. 맑은 밤은 1 m에 27~125, 2 m에 14~54예요. 눈이 없으면 등은 작은 점이에요 |
 | [눈 오는 밤의 빈 길](https://commons.wikimedia.org/wiki/File:Empty_road_in_winter_night_(48960058942).jpg) | 등에서 1, 2, 3, 4 m가 161, 86, 71, 38이고 낱알(표준편차)은 40~58이에요. 잘고 촘촘한 눈송이 수천 개가 번짐처럼 보이는 거예요 |
 | [밤의 계기판](https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search=car+dashboard+night) | 눈금만 빛나고 둘레는 까매요 |
@@ -119,6 +122,7 @@
 | 터널의 천장 | 45, 54, 72, 55 | 60 | 177 |
 | 터널의 길 | 130, 156, 141, 123 | 126 | 177 |
 | 터널에서 대시보드 | 100, 14, 없음, 134 | 31 | 177 |
+| 집의 벽÷둘레 눈 | 0.3~0.8 | 0.4~0.9(205차례 0.06~0.15) | 206 |
 | 새벽 눈의 빨강÷파랑 | 0.76~0.87 | 0.73~0.82 | 180 |
 | 새벽의 하늘(우리는 숲까지) | 152~165 | 129~150 | 198 |
 | 낮은 빛의 대시보드 윗면÷창밖 | 0.79(회색 플라스틱) | 0.25(검은 스웨이드) | 187 |

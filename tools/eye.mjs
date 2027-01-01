@@ -1,9 +1,9 @@
 // 고치는 동안 창 하나를 열어 두고 시키는 자리만 찍어요. 여는 시간이 없어 여섯 장에 6초쯤이에요.
-//   node tools/eye.mjs [화질 high]      뒤에서 켜요. 25분 뒤에 스스로 꺼져요. 찍기와 끄기는 snap.py
+//   node tools/eye.mjs [화질 high] [크기 pc]   뒤에서 켜요. 크기는 browser.mjs의 SIZE에서 골라요(tall은 세로 휴대폰). 25분 뒤에 스스로 꺼져요. 찍기와 끄기는 snap.py
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { visit } from './browser.mjs';
-await visit({ size: 'pc', quality: process.argv[2] ?? 'high' }, async ({ run, call, capture, errors }) => {
+await visit({ size: process.argv[3] ?? 'pc', quality: process.argv[2] ?? 'high' }, async ({ run, call, capture, errors }) => {
   const nap = (ms) => new Promise((r) => setTimeout(r, ms));
   /** 코드를 고치면 페이지가 새로 열려요. 그때만 다시 기다려요. */
   const ready = async () => {

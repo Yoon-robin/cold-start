@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { INTACT } from '../src/sim/damage.ts';
 import { buildTop } from '../src/view/cabin-console.ts';
 import { PANE } from '../src/view/cabin-light.ts';
-import { Cabin, EYE } from '../src/view/cabin.ts';
+import { Cabin, EYE, eyeAt } from '../src/view/cabin.ts';
 
 test('실내 두 화면은 한 번에 갱신하고, 출발 신호가 지난 뒤에만 GO가 떠요', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -67,14 +67,20 @@ test('실내 두 화면은 한 번에 갱신하고, 출발 신호가 지난 뒤�
 });
 
 test('계기판 덮개는 화면 위로 솟되, 앉은 눈에서 앞유리를 가리지 않아요', () => {
-  const at = buildTop().attributes.position, slope = (y: number, z: number) => (EYE.y - y) / (EYE.z - z);
-  const glass = slope(PANE.low, -1);
+  const at = buildTop().attributes.position, eyes = [eyeAt(16 / 9), eyeAt(393 / 740)];
+  const slope = (eye: THREE.Vector3, y: number, z: number) => (eye.y - y) / (eye.z - z);
   let cowl = 0;
   for (let i = 0; i < at.count; i++) {
     const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)].map((n) => n / 1000);
-    if (z > -0.99) assert.ok(slope(y, z) > glass, `${[x, y, z].map((n) => n.toFixed(2))}이 앞유리를 가려요`);
+    if (z > -0.99) for (const eye of eyes) assert.ok(slope(eye, y, z) > slope(eye, PANE.low, -1), `${[x, y, z].map((n) => n.toFixed(2))}이 앞유리를 가려요`);
     if (Math.abs(x - EYE.x) < 0.05) cowl = Math.max(cowl, y);
   }
   // 화면의 위 끝은 높이 0.89 m예요.
   assert.ok(cowl > 0.9, `덮개의 높이 ${cowl.toFixed(2)} m`);
+});
+
+test('세로 화면에서는 앞유리에 다가앉아서, 앞유리가 위아래로 더 넓게 보여요', () => {
+  const view = (aspect: number) => { const eye = eyeAt(aspect); return Math.atan2(PANE.low + PANE.rise - eye.y, eye.z + 1 - PANE.run) + Math.atan2(eye.y - PANE.low, eye.z + 1); };
+  assert.deepEqual(eyeAt(1440 / 810), EYE);
+  for (const aspect of [393 / 740, 320 / 568]) assert.ok(view(aspect) > view(1440 / 810) * 1.3, `${(view(aspect) / view(1440 / 810)).toFixed(2)}배`);
 });
