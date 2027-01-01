@@ -380,9 +380,10 @@ export class Sound {
   /** wait초 뒤에 문을 열고 타서 닫아요. shut은 여는 때부터 닫힐 때까지의 시간(초)이에요. */
   board(shut: number, wait = 0): void {
     const now = this.ctx.currentTime + wait;
-    this.pop(now + 0.02, this.volume, DOOR_OPEN, -0.4, this.buttons);
+    // 중계 화면을 건너뛰거나 메뉴로 나가면 미리 맡겨 둔 문소리도 cut이 끊어요.
+    this.pop(now + 0.02, this.volume, DOOR_OPEN, -0.4, this.leave(this.buttons));
     // 타다가 멈추면 문 닫히는 소리도 같이 조용해져요.
-    this.pop(now + shut, 1, DOOR_SHUT, -0.3, this.master);
+    this.pop(now + shut, 1, DOOR_SHUT, -0.3, this.leave(this.master));
   }
 
   /** 단추를 눌렀을 때 */

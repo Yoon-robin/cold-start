@@ -1,11 +1,13 @@
 import * as T from 'three';
 import { SPRINT, type Drive } from '../sim/drive.ts';
-import { START, STEP, YARD, type Road } from '../sim/road.ts';
+import { START, STEP, type Road } from '../sim/road.ts';
 import { buildStage, hearFans, type Board, type Fans, type Stage, type Tape } from '../sim/stage.ts';
 import { Crowd } from './crowd.ts';
 import { Batch, frame, frost, iron, mound, rubber, sides, steel, V, type Frame } from './fixtures.ts';
 import { paint } from './textures.ts';
 import type { Crew } from './friends.ts';
+import type { Parts } from './other.ts';
+import { buildPlates, livery, poseWheel, repaint, SUNK } from './rally.ts';
 
 const red = 0xc21f25, orange = 0xff6511, blue = 0x152945;
 
@@ -139,33 +141,8 @@ function tent(b: Batch, lamp: Batch, f: Frame) {
   lamp.box(f, 0xdfaf73, 0, .85, .21, 1.21, .008, .24);
 }
 
-function parking(b: Batch, road: Road) {
-  const yard = road.yard;
-  if (!yard) return;
-  const { from, side } = yard;
-  for (const [i, offset] of [5, 19, 26].entries()) {
-    const p = road.at(from + offset), lat = side * (YARD.near + 2.55);
-    const f = frame(p, lat, ground(road, p.s, lat).y - p.y);
-    const truck = i === 0, l = truck ? 3.3 : 2.12, r = truck ? .46 : .325;
-    const color = truck ? orange : i === 1 ? 0x414963 : 0x89362d;
-    b.box(f, color, 0, r + .31, 0, 1.86, .63, 2 * l);
-    const cab: Frame = (x, y, z = 0) => f(x * (1 - .21 * (y - r - .58)), y, z * (1 - .67 * (y - r - .58)) + (truck ? 2.16 : 0));
-    b.box(cab, 0x25313c, 0, r + .93, 0, 1.82, .67, truck ? 2.02 : 3.24);
-    b.box(cab, color, 0, r + 1.24, 0, 1.87, .12, truck ? 2.12 : 3.32);
-    mound(b, cab, 0, r + 1.32, 0, .95, .21, truck ? 1.24 : 1.82);
-    for (const d of sides) {
-      b.box(f, frost, d * .65, r + .39, l + .016, .43, .16, .035);
-      for (const a of sides) b.rod(f(d * .72, r, a * l * .66), f(d * 1.01, r, a * l * .66), r, rubber, 12, r, true);
-      b.box(cab, iron, d * .89, r + .89, 0, .059, .68, .092);
-    }
-    if (truck) {
-      b.box(f, steel, 0, 1, -1.12, 2.18, .16, 4.44);
-      b.rod(f(0, 1.06, .54), f(0, 2.7, -2.78), .19, orange, 6, .12, true);
-      b.rod(f(0, 2.7, -2.78), f(0, 1.6, -2.78), .026, rubber);
-      b.box(f, orange, 0, 2.05, 2.16, 1.12, .18, .36);
-    } else for (const d of sides) mound(b, f, 0, .968, 1.68 * d, 1, .136, .64);
-  }
-}
+/** 먼저 들어와 마당 끝에 나란히 세워 둔 선수들의 차: 칠, 번호, 마당 가운데에서 떨어진 거리(m) */
+const GUESTS = [[0x24604d, '9', 11.2], [0x9c2f22, '21', 14.6]] as const;
 
 export class Stageworks {
   readonly group = new T.Group();
@@ -180,14 +157,26 @@ export class Stageworks {
   private readonly sections = new T.Group();
   private current?: Road;
   private stage: Stage | null = null;
+  /** 관중과 표지를 세워 둔 길 */
+  private built?: Road;
+  private readonly guests = new T.Group();
+  /** 다른 선수들의 차를 보일지. 기념사진에는 함께 달린 차만 서요. */
+  hasGuests = true;
   private crew: Crew | null = null;
   private wait = -1;
 
-  constructor() {
+  constructor(parts: Parts) {
+    // 달리는 다른 차(other.ts)와 같은 재질이라 셰이더를 함께 써요.
+    const coat = new T.MeshLambertMaterial({ vertexColors: true, map: livery(), transparent: true });
+    for (const [hue, number] of GUESTS) {
+      const car = new T.Group().add(new T.Mesh(repaint(parts.shell, hue), coat), new T.Mesh(buildPlates(number), coat), new T.Mesh(parts.shade, coat));
+      for (let i = 0; i < 4; i++) { const wheel = new T.Mesh(parts.wheel, coat); wheel.matrixAutoUpdate = false; poseWheel(wheel.matrix, i, i < 2 ? .3 : 0, i); car.add(wheel); }
+      this.guests.add(car);
+    }
     this.letters.emissiveMap = this.letters.map;
     this.letters.emissive.setScalar(.19);
     this.face.material.color.setScalar(2);
-    this.group.add(this.crowd.group, this.sections, this.face);
+    this.group.add(this.crowd.group, this.sections, this.face, this.guests);
     // 첫 주행이 연습이어도 결승선 재료까지 미리 준비해요.
     const sample = new Batch();
     sample.box((x, y, z) => new V(x, y, z), frost, 0, 0, 0, 1, 1, 1);
@@ -214,15 +203,24 @@ export class Stageworks {
   /** 지금 자리에서 들리는 관중. 관중이 없는 주행이면 null */
   hear(drive: Drive): Fans | null { return drive.mode === 'sprint' && this.stage ? hearFans(this.stage, drive) : null; }
 
+  /** 관중이 서는 자리. 길가의 바위가 비켜요. */
+  get tapes(): readonly Tape[] { return this.stage?.tapes ?? []; }
+
   reset(drive: Drive, crew: Crew | null) {
     this.crew = crew;
     const { road } = drive;
-    if (drive.mode !== 'sprint' || this.current === road) return;
-    this.current = road;
-    road.extend(SPRINT + 500);
-    road.extend(0, road.at(SPRINT).z - 240);
-    const stage = this.stage = buildStage(road, drive.course.forest);
+    // 출발선 둘레의 길가는 달리는 방식이 바뀌어도 그대로 써서, 관중 자리는 늘 찾아 둬요.
+    if (this.current !== road) {
+      this.current = road;
+      road.extend(SPRINT + 500);
+      road.extend(0, road.at(SPRINT).z - 240);
+      this.stage = buildStage(road, drive.course.forest);
+    }
+    if (drive.mode !== 'sprint' || this.built === road) return;
+    this.built = road;
+    const stage = this.stage!;
     this.crowd.reset(road, stage);
+    this.park(road);
     for (const mesh of this.sections.children) (mesh as T.Mesh).geometry.dispose();
     this.sections.clear();
     const b = new Batch(), ink = new Batch(), lamp = new Batch();
@@ -265,7 +263,6 @@ export class Stageworks {
           tent(b, lamp, frame(p, lat, floor, p.psi + Math.sign(lat) * Math.PI / 2));
         }
       } else {
-        parking(b, road);
         for (const side of sides) for (let j = 0; j < 6; j++) {
           const at = s - 4 - j * 3, p = road.at(at);
           if (p.tunnel || p.rail === side) continue;
@@ -279,12 +276,25 @@ export class Stageworks {
     }
   }
 
+  /** 다른 선수들의 차를 마당 끝에 비스듬히 세워요. 코는 길 쪽이에요. */
+  private park(road: Road) {
+    const { yard } = road;
+    this.guests.userData.s = yard ? (yard.from + yard.to) / 2 + 13 : Infinity;
+    if (!yard) return;
+    for (const [i, car] of this.guests.children.entries()) {
+      const p = road.at((yard.from + yard.to) / 2 + GUESTS[i][2]), lat = yard.side * 10.6, y = (d: number, a: number) => ground(road, p.s + d, lat + a).y;
+      car.position.copy(frame(p, lat)(0, 0)).setY((y(-1.2, 0) + y(1.2, 0)) / 2 - SUNK);
+      car.rotation.set(0, -p.psi + yard.side * 1.02, Math.atan((y(1.2, 0) - y(-1.2, 0)) / 2.4) * yard.side, 'YXZ');
+    }
+  }
+
   update(dt: number, now: number, drive: Drive) {
     this.group.visible = drive.mode === 'sprint';
     if (!this.group.visible) return;
     this.crowd.update(dt, now, drive);
     const s = drive.spot.s;
     for (const mesh of this.sections.children) mesh.visible = (this.hasGate || !mesh.userData.isGate) && Math.abs(mesh.userData.s - s) < (mesh.userData.s === SPRINT ? 270 : 180);
+    this.guests.visible = this.hasGuests && Math.abs(this.guests.userData.s - s) < 180;
     this.face.visible = this.hasGate && s < 120;
     if (this.face.visible) {
       this.setClock(Math.max(0, Math.ceil(this.crew ? -this.crew.clock() : drive.wait)));

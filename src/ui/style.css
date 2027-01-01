@@ -415,7 +415,9 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
 /* 낮은 노트북 창에서도 순위표부터 단추까지 한 번에 보여요. */
 @media (min-height: 35.01em) and (max-height: 54em) and (orientation: landscape) {
   .panel { padding-block: 1.25rem; } #resultMain { font-size: clamp(3.5rem, 12vh, 5.5rem); margin-block: .625rem .75rem; } #board { margin-bottom: .5rem; } #board li { padding-block: .25rem .1875rem; } #resultMore div { padding-block: .3125rem .25rem; }
-  #bends { margin-top: .5rem; } #bends svg { width: 84%; } #result .row { grid-template-columns: repeat(4, auto); margin-top: .75rem; } #result .go { grid-column: auto; }
+  #bends { margin-top: .5rem; } #bends svg { width: 84%; } #result .row { margin-top: .75rem; }
+  /* 순위표가 있을 때만 단추를 한 줄로 모아요. 사고 결과의 "이어서 달리기"는 길어서 한 줄에 넣으면 세 줄로 꺾여요. */
+  #result:has(#board:not([hidden])) .row { grid-template-columns: repeat(4, auto); } #result:has(#board:not([hidden])) .go { grid-column: auto; }
 }
 @media (max-height: 35em) and (orientation: landscape) {
   #menu { gap: .375rem; padding-block: max(.75rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-bottom)); } h1, .title { font-size: min(14vh, 3.75rem); }
@@ -434,7 +436,7 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   .pages section { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.75rem; align-content: start; } form > .pages > section > label { padding-block: .4375rem; } .pick { padding-block: .1875rem; } input[type=range] { width: 10rem; } #homeNote { grid-column: 1 / -1; }
   .panel { inset: 0 auto 0 0; width: min(39rem, 100vw); padding: .9375rem max(4rem, var(--right)) var(--foot) var(--left); background: linear-gradient(90deg, #070d17f0, #070d17d9 calc(100% - 6rem), #070d1700); } #resultMain { font-size: 3.125rem; margin-block: .5rem .625rem; } #resultMore div { padding-block: .3125rem .25rem; }
   #result:not([hidden]) { width: min(39rem, 80vw); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.75rem; align-content: safe center; align-items: center; }
-  #resultMore { border-top: 0; } #bends { margin-top: .5rem; } #bends figcaption { font-size: .8125rem; } #board { margin-bottom: .5rem; } #result .row { grid-column: 1 / -1; grid-template-columns: repeat(4, auto); column-gap: 1rem; } #result .go { grid-column: auto; } #carryOn span { display: block; } #carryOn span:first-child { display: none; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
+  #resultMore { border-top: 0; } #bends { margin-top: .5rem; } #bends figcaption { font-size: .8125rem; } #board { margin-bottom: .25rem; } #board li { grid-template-columns: 1.625rem 2.125rem 1fr auto; column-gap: .25rem; padding-block: .1875rem .125rem; font-size: .9375rem; } #board span { white-space: nowrap; } #board span:last-child, #board span:first-child { font-size: 1rem; } #result .row { grid-column: 1 / -1; grid-template-columns: repeat(4, auto); column-gap: 1rem; } #result .go { grid-column: auto; } #carryOn span { display: block; } #carryOn span:first-child { display: none; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
 }
 /* 가장 작은 눕힌 화면에서는 안내 글이 두 엄지 단추 사이에 딱 들어가야 해요. */
 @media (max-width: 47.5em) and (min-aspect-ratio: 3/2) { .touch #hint { padding-inline: .5625rem; letter-spacing: -.03em; } }

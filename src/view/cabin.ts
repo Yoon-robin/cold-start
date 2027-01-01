@@ -92,6 +92,8 @@ export class Cabin {
     }
   }
 
+  /** 실내가 보이는지. 안 보이는 동안에는 손과 계기판을 새로 그리지 않아요. */
+  get isInside(): boolean { return this.inside.visible; }
   set isInside(value: boolean) { this.inside.visible = value; }
 
   /** 새 주행을 시작할 때: 손을 핸들에 두고 기어봉을 가운데 놓아요. 앞유리에 쌓인 눈도 지워요. */
@@ -120,7 +122,7 @@ export class Cabin {
     const reach = clamp(Math.min(t / .15, (.45 - t) / .2), 0, 1);
     this.lever.rotation.x = shift.direction * .18 * (smoothstep(.15, .25, t) - smoothstep(.25, .34, t));
     const knob = this.lever.localToWorld(new THREE.Vector3(0, 240, 0));
-    this.hands.update(this.spin.rotation.z, smoothstep(0, 1, reach), this.hands.group.worldToLocal(knob));
+    if (this.isInside) this.hands.update(this.spin.rotation.z, smoothstep(0, 1, reach), this.hands.group.worldToLocal(knob));
   }
 
   paintRadio(title: string | null): void {
@@ -129,8 +131,8 @@ export class Cabin {
 
   update(state: CabinState, dt: number): void {
     this.outside.copy(state.light);
-    this.screens.update(state, dt);
-    this.navigator(state.now, state.gust.z);
+    this.screens.update(state, dt, this.isInside);
+    if (this.isInside) this.navigator(state.now, state.gust.z);
     // 누른 쪽이 아니라 앞바퀴를 따라가요. 드리프트하면 차가 도는 반대로 핸들이 감겨요.
     const turned = -WHEEL.most * Math.tanh((state.steer * WHEEL.ratio) / WHEEL.most);
     this.spin.rotation.z += (turned - this.spin.rotation.z) * (1 - Math.exp(-WHEEL.pace * dt));

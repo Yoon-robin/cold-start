@@ -8,6 +8,7 @@
 //   node tools/look.mjs site 이름           올라간 사이트가 dist와 같은지 보고, 열어서 PC와 세로로 달려요
 //   node tools/look.mjs press               단추를 누른 뒤 가장 오래 걸린 한 장(느린 휴대폰 흉내). 화면이 그만큼 멈춰요
 //   node tools/look.mjs late [길 번호] [출발 자리] [끝 자리]   달리는 동안 뒤늦게 만들어지는 셰이더와 그때 걸린 시간. 0개여야 처음 보는 순간에 안 멈칫해요
+//   node tools/look.mjs count              출발을 세는 동안 다시 시작하거나, 창을 떠나거나, 메뉴로 나가도 꼬이지 않는지
 //   node tools/look.mjs leak                네 바퀴 달리며 GPU 버퍼와 질감 수
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { INSETS, SIZE, sleep, visit } from './browser.mjs';
@@ -218,6 +219,31 @@ const jobs = {
       }
       for (const [name, list] of Object.entries(lists)) console.log(`${name} 가장 긴 한 장 ${list.toSorted((a, b) => a - b)[1]} ms (${list.join(' ')}), ${spread[name]}장에 나눔`);
     });
+  },
+  async count() {
+    const wrong = [], check = (what, isRight, seen) => { console.log(isRight ? 'O' : 'X', what, seen); if (!isRight) wrong.push(what); };
+    await visit({ size: 'pc', quality: 'low' }, async ({ run }) => {
+      await run(STILL);
+      // 한국어 목소리가 없는 PC에서도 부른 말을 잡아요.
+      await run(`(() => { const P = Object.getPrototypeOf(speechSynthesis); window.said = []; P.speak = ({ text }) => { said.push(text); }; P.getVoices = () => [{ lang: 'ko-KR', name: '한국어', localService: true }];
+        window.SpeechSynthesisUtterance = function (text) { this.text = text; }; speechSynthesis.dispatchEvent(new Event('voiceschanged'));
+        const calls = document.querySelector('[name=hasCalls]'); calls.checked = true; for (const type of ['input', 'change']) calls.dispatchEvent(new Event(type, { bubbles: true }));
+        rally.input.read = () => ({ steer: 0, throttle: 0, brake: 0 }); window.go = (seconds) => { for (let i = 0; i < seconds * 60; i++) rally.frame(1 / 60); };
+        window.heard = (mode, seconds) => { said.length = 0; rally.start(mode); go(seconds); return said.join(' '); }; })()`);
+      const hear = (mode, seconds) => run(`heard('${mode}', ${seconds})`), IS_OPEN = `!document.getElementById('slate').hidden || document.documentElement.classList.contains('opening')`;
+      const isSame = async (what, mode, seconds, calls) => { const heard = await hear(mode, seconds); check(what, heard === calls, `"${heard}"`); };
+      await isSame('다섯부터 세요', 'sprint', 11, '다섯 넷 셋 둘 하나 출발');
+      await hear('sprint', 1.5); await isSame('세다가 다시 시작해도 셋부터 세요', 'sprint', 4, '셋 둘 하나 출발');
+      await hear('sprint', 1.2); await isSame('이어서 자유 주행을 하면 세지 않아요', 'free', 2, '');
+      await hear('sprint', 1);
+      const [was, now, isPaused] = JSON.parse(await run(`(() => { const was = rally.drive.wait; dispatchEvent(new Event('blur')); go(1); return JSON.stringify([was, rally.drive.wait, document.getElementById('pause').open]); })()`));
+      check('세는 동안 창을 떠나면 멈춰요', isPaused && now === was, `${was.toFixed(1)} → ${now.toFixed(1)}초`);
+      await run(`document.getElementById('quit').click(); go(.5)`);
+      const isShown = await run(`document.querySelector('.way[data-mode=sprint]').click(); go(1); ${IS_OPEN}`);
+      await run(`dispatchEvent(new Event('blur')); document.getElementById('quit').click(); go(.5)`);
+      check('중계 화면에서 메뉴로 나가면 자막이 걷혀요', isShown && !await run(IS_OPEN), isShown ? '' : '중계 화면이 안 떴어요');
+    });
+    if (wrong.length) process.exitCode = 1;
   },
   async leak() {
     const laps = await visit({ size: 'tall', quality: 'low' }, async ({ run }) => {

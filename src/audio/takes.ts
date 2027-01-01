@@ -36,5 +36,7 @@ export async function readTakes(ctx: BaseAudioContext, sound: ArrayBuffer): Prom
     return { kind, marks, hz: Float64Array.from({ length: marks.length - 1 }, (_, i) => (FIRES * rate) / (marks[i + 1] - marks[i])) };
   });
   const end = Math.ceil(Math.max(...takes.map(({ marks }) => marks.at(-1)!)) + rate * 0.05);
+  // 받다가 끊긴 파일도 앞부분만 풀리는 수가 있어요. 없는 자리를 읽으면 모든 소리가 죽어서, 아예 안 써요.
+  if (all.length < end) throw new Error(`녹음이 ${(all.length / rate).toFixed(1)}초뿐이에요`);
   return { buffer, engine: { data: all.slice(0, end), takes }, clip: (name) => ({ from: click / rate + list.clips[name][0], length: list.clips[name][1] }) };
 }

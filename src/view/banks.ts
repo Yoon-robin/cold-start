@@ -2,6 +2,8 @@ import type { Vector3 } from 'three';
 import { clamp, createRng, noise1, type Rng } from '../sim/random.ts';
 import { crossSection, type Road, type Sample } from '../sim/road.ts';
 import { V, frame, sides, type Batch, type Frame } from './fixtures.ts';
+import type { Tape } from '../sim/stage.ts';
+import { ledges } from './ledge.ts';
 import { brokenSnow, LENGTH } from './roadbed.ts';
 
 // 덩어리의 양 끝도 눈둑 단면을 따라야 급한 쪽에서 뜨거나 바퀴를 덮지 않아요.
@@ -196,7 +198,8 @@ function hasRoom(road: Road, at: Vector3, psi: number, w: number, d: number) {
   return true;
 }
 
-export function* banks(b: Batch, road: Road, from: number) {
+/** crowds는 관중이 서는 자리예요. 바위와 풀 대신 밟아 다진 눈 계단을 둬요. */
+export function* banks(b: Batch, road: Road, from: number, crowds: readonly Tape[] = []) {
   b.clear();
   const rng = createRng(road.seed + from * 97), grass = createRng(road.seed + from * 71);
   const cut = createRng(road.seed + from * 173);
@@ -207,14 +210,15 @@ export function* banks(b: Batch, road: Road, from: number) {
     if (m % 6 === 1) yield;
     const s = from + m + rng(), p = road.at(s);
     if (p.tunnel || road.at(s - 2).tunnel || road.at(s + 2).tunnel) continue;
+    const isTrodden = (side: number) => crowds.some((c) => c.side === side && s > c.from - 3 && s < c.to + 3);
     plough(b, road, p, rng);
     if (grass() < 0.36) {
       const side = (Math.sign(p.slope) || 1) * (grass() < 0.74 ? 1 : -1);
       const lat = side * (8.32 + grass() ** 2 * 3.35), root = frame(p, lat)(0, 0);
       const site = road.survey(root.x, root.z);
-      if (site.gap > Math.abs(lat) - 0.08 && !site.tunnel && !road.inYard(s, lat)) brush(b, frame(p, lat, site.y - p.y + 0.11), grass);
+      if (site.gap > Math.abs(lat) - 0.08 && !site.tunnel && !road.inYard(s, lat) && !isTrodden(side)) brush(b, frame(p, lat, site.y - p.y + 0.11), grass);
     }
-    if (Math.abs(p.slope) < 0.34) continue;
+    if (Math.abs(p.slope) < 0.34 || isTrodden(Math.sign(p.slope))) continue;
     if (Math.abs(p.slope) + noise1(s / 12, 45) * 0.17 > 0.45) {
       const side = Math.sign(p.slope), dip = noise1(s / 24, 84) * 0.31;
       if (chips() < 0.26) {
@@ -245,5 +249,6 @@ export function* banks(b: Batch, road: Road, from: number) {
     }
   }
   yield;
+  for (const c of crowds) ledges(b, road, c, from, from + LENGTH);
   if (b.size) return b.geometry();
 }

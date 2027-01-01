@@ -126,7 +126,8 @@ export function buildStage(road: Road, forest: Forest): Stage {
   }
   /** 길가 한쪽에 모여 선 사람들. 자리가 모자라면 null */
   function gather(s: number, side: Side, target: number): Person[] | null {
-    for (const base of [BEHIND.rail, BEHIND.bank, BEHIND.tape]) {
+    // 난간 뒤는 발 디딜 데가 한 줄뿐이에요. 산비탈에서는 층층이 서고, 비탈이 아니면 눈밭으로 물러나요.
+    for (const base of road.at(s).rail === side ? [BEHIND.rail] : [BEHIND.bank, BEHIND.tape]) {
       const people: Person[] = [], isOpen = base !== BEHIND.rail;
       // 줄을 맞추면 복제한 인형 같아요. 아는 사람끼리 두세 무리로 뭉치고 사이는 비어요.
       const knots = [-6.6 + rng() * 2.4, -.8 + rng() * 2.2, 5 + rng() * 2.4];
@@ -157,7 +158,7 @@ export function buildStage(road: Road, forest: Forest): Stage {
     if (!turn && s > 2650 && crowds.some(c => c.s > 2650)) continue;
     if (crowds.some(c => Math.abs(c.s - s) < 138) || road.at(s).tunnel) continue;
     const p = road.at(s);
-    const uphill: Side = p.slope < 0 ? -1 : 1, target = 10 + Math.floor(rng() * 26);
+    const uphill: Side = p.slope < 0 ? -1 : 1, target = 16 + Math.floor(rng() * 21);
     const people = gather(s, uphill, target) ?? gather(s, -uphill as Side, target);
     if (!people) continue;
     const side = Math.sign(people[0].lat) as Side;

@@ -11,6 +11,7 @@ import type { Mode } from '../sim/drive.ts';
 import { housesOf, type Land } from '../sim/land.ts';
 import { hash } from '../sim/random.ts';
 import { GATE, LAMP_GAP, lampSide, START, TUNNEL_LAMP_GAP, type Road, type Sample } from '../sim/road.ts';
+import type { Tape } from '../sim/stage.ts';
 import { layRoad, LENGTH } from './roadbed.ts';
 import { pasture } from './pasture.ts';
 import { house, NEON, softLight } from './village.ts';
@@ -135,6 +136,8 @@ export class Roadside {
   private readonly uCar = { value: new THREE.Matrix4() };
   private road!: Road;
   private mode!: Mode;
+  /** 관중이 서는 자리. 바위를 두지 않아요. */
+  private crowds: readonly Tape[] = [];
   private readonly ahead: number;
   private readonly gate = new THREE.Group();
 
@@ -170,11 +173,12 @@ export class Roadside {
   }
 
   /** 달리는 방식만 바뀌었으면 출발선 둘레는 그대로 써요. 방식마다 다른 표지는 1 km부터 나와요. */
-  reset(road: Road, mode: Mode): void {
+  reset(road: Road, mode: Mode, crowds: readonly Tape[]): void {
     const isSame = this.road === road;
     // 남겨 둘 조각이 만들다 만 채로 있으면 안 되니 마저 만들어요.
     if (isSame && this.job) while (!this.job.next().done);
     this.road = road;
+    this.crowds = crowds;
     this.mode = mode;
     this.gate.visible = mode !== 'sprint';
     this.job = undefined;
@@ -240,7 +244,7 @@ export class Roadside {
     this.group.add(piece);
     this.pieces.set(i, piece);
     yield;
-    const edge = yield* banks(this.bank, road, from);
+    const edge = yield* banks(this.bank, road, from, this.crowds);
     if (edge) {
       const bank = new THREE.Mesh(edge, this.materials.bank);
       bank.receiveShadow = true;

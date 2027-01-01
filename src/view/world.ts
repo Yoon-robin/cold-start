@@ -136,10 +136,12 @@ export class World {
   private readonly friends = new Friends(this.parts, this.rival.beam);
   private readonly surround: Surround;
   private readonly own: Own;
+  /** 기념사진에 함께 서는 다른 차들. 찍을 때만 있어요. */
+  private readonly twins = new THREE.Group();
   private readonly flares = new Flares();
   private readonly summit = new Summit();
   private readonly stops = new Stops();
-  private readonly stage = new Stageworks();
+  private readonly stage = new Stageworks(this.parts);
   private readonly deer = new Deer();
   private readonly wreck = new Wreck();
   private readonly sky = new Sky();
@@ -162,6 +164,8 @@ export class World {
   private ignition = Infinity;
   /** 사고가 난 뒤 지난 시간. 멀쩡하면 null */
   private wrecked: number | null = null;
+  /** 앞이 부딪힌 자리(가운데에서 오른쪽으로, m)와 세기(0..1). 앞이 멀쩡하면 null */
+  private dent: { at: number; amount: number } | null = null;
   private now = 0;
   private frame = 0;
   private fade = 0;
@@ -249,7 +253,7 @@ export class World {
     this.spray = new Burst(this.preset.burst * 1.5, this.snowfall.light);
     this.front = new Stormfront(this.snowfall.light);
     this.scene.add(this.body, this.hemi, this.moon, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.front.mesh, this.terrain.group, this.roadside.group, this.trees.group, this.rival.group, this.friends.group, this.friends.tags, this.rival.beam, this.rival.beam.target, this.summit.group, this.stops.group, this.deer.group, this.flares.group, this.wreck.group, this.sky.mesh, this.shore.group, this.turbines.group);
-    this.scene.add(this.stage.group);
+    this.scene.add(this.stage.group, this.twins);
     this.post = new Post(this.renderer, this.scene, this.camera, this.preset.samples, this.preset.shades);
     this.rearCamera.position.set(0, 1.2, 2.4);
     this.rearCamera.rotation.set(0.05, Math.PI, 0, 'YXZ');
@@ -285,11 +289,16 @@ export class World {
 
   get view(): View { return this.seat; }
   set view(view: View) {
-    // 멈춘 화면은 한 장만 다시 그려서, 눈이 옮겨 간 것이 번진 채로 남아요.
-    if (view !== this.seat) this.post.isCut = true;
+    // 설정을 하나 바꿀 때마다 불려요. 보던 자리 그대로면 카메라를 다시 앉히지 않아요.
+    if (view === this.seat) return;
+    // 뒤에서 달리는 동안 목은 쉬고 있었어요. 그사이 오르고 돈 것을 한꺼번에 받으면 고개가 튀어요.
+    if (this.seat === 'chase') this.neck.reset();
     this.seat = view;
     if (!this.stand && !this.replay && !this.portrait) this.isOutside = view === 'chase';
     this.chase.settle();
+    this.bend();
+    // 멈춘 화면은 한 장만 다시 그려서, 눈이 옮겨 간 것이 번진 채로 남아요.
+    this.post.isCut = true;
   }
 
   /** 차 뒤를 따라가며 달리는 중인지. 다시 보기나 메뉴처럼 밖에서 보지만, 달리는 화면이에요. */
@@ -310,7 +319,7 @@ export class World {
     this.friends.follow(crew);
     this.stage.reset(drive, crew);
     const isSameRoad = this.drive?.course === drive.course;
-    if (!isSameRoad || this.drive.mode !== drive.mode) this.roadside.reset(drive.road, drive.mode);
+    if (!isSameRoad || this.drive.mode !== drive.mode) this.roadside.reset(drive.road, drive.mode, this.stage.tapes);
     this.drive = drive;
     if (!isSameRoad) {
       this.weather = weatherOf(drive.course.code);
@@ -422,17 +431,18 @@ export class World {
     this.isOutside = true;
     camera.clearViewOffset();
     this.settle();
-    const twins = seats.flatMap((seat, i) => i === me ? [] : [this.own.buildTwin(seat, this.rest(portrait.cars[i], portrait.near), still)]);
-    if (twins.length) this.scene.add(...twins);
+    for (const [i, seat] of seats.entries()) if (i !== me) this.twins.add(this.own.buildTwin(seat, this.rest(portrait.cars[i], portrait.near), still));
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(width, height, false);
     this.post.resize(width, height, 1);
     camera.aspect = width / height;
+    this.stage.hasGuests = false;
     // 눈송이와 굴뚝 김이 자리를 잡고 차 둘레의 빛이 따라올 때까지 몇 장 그려요.
     for (let i = 0; i < 6; i++) { this.post.isCut = true; this.fade = 1; this.render(1 / 60); }
     const photo = Object.assign(document.createElement('canvas'), { width, height });
     photo.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0);
-    this.scene.remove(...twins);
+    this.twins.clear();
+    this.stage.hasGuests = true;
     this.portrait = null;
     this.stand = stand;
     this.drive = drive;
@@ -516,7 +526,7 @@ export class World {
     Object.assign(this.suspension, { y: drive.height(car.x, car.z), vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 });
     this.neck.reset();
     this.jolt = 0;
-    this.wrecked = null;
+    this.wrecked = this.dent = null;
     this.post.isCut = true;
     this.ruts.lay(car, drive.road, drive.spot.index);
     this.burst.clear();
@@ -646,7 +656,7 @@ export class World {
     if (this.isOutside) this.own.update(drive, beam, this.lit, this.tint, dt);
     if (!this.replay) {
       light.add(new THREE.Color(0.086, 0.109, 0.154).multiplyScalar(weather.lit * (1 - tunnel)));
-      this.cabin.isInside = this.view === 'cabin';
+      this.cabin.isInside = this.view === 'cabin' && !this.isOutside;
       this.cabin.update({
         steer: car.steer, gear: car.gear, kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light,
         wait: drive.wait, time: drive.time, distance: drive.distance,
@@ -691,12 +701,17 @@ export class World {
     if (!isFatal) return;
     this.wrecked = 0;
     const side = (x - car.x) * c + (z - car.z) * s;
-    // 스친 사고에서는 앞이 멀쩡해요. 보이는 쪽만 꺾어 부딪힌 순간의 셈을 줄여요.
-    if (ahead < -0.4) {
-      if (this.isOutside) this.own.crumple(clamp(side, -0.7, 0.7), push / 18);
-      else this.cabin.crumple(push / 18);
-    }
+    // 스친 사고에서는 앞이 멀쩡해요.
+    if (ahead < -0.4) this.dent = { at: clamp(side, -0.7, 0.7), amount: push / 18 };
+    this.bend();
     this.cabin.cracks.open(clamp(side * 0.7, -0.5, 0.5), 0.35 + push * 0.035);
+  }
+
+  /** 부딪힌 앞을 꺾어요. 보이는 쪽만 꺾어 부딪힌 순간의 셈을 줄이고, 시점을 바꾸면 다시 불러요. */
+  private bend(): void {
+    if (!this.dent) return;
+    const { at, amount } = this.dent;
+    if (this.isOutside) this.own.crumple(at, amount); else this.cabin.crumple(amount);
   }
 
   /** 불 꺼진 차에 시동을 걸어요. 잠시 뒤 등이 켜져요. */
@@ -904,7 +919,8 @@ export class World {
 
   /** 밖에서 본 내 차에 비칠 둘레를 찍어요. 장면이 바뀌면 여섯 쪽을 다, 그 뒤로는 한 쪽씩이에요. */
   private renderSurround(): void {
-    const hidden = [this.own.group, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.friends.tags].filter(({ visible }) => visible);
+    // 비춘 그림을 칠에 쓰는 차는 그 그림을 찍을 때 함께 있으면 안 돼요.
+    const hidden = [this.own.group, this.twins, this.snowfall.mesh, this.burst.mesh, this.spray.mesh, this.friends.tags].filter(({ visible }) => visible);
     for (const each of hidden) each.visible = false;
     const { x, y, z } = this.body.position;
     this.surround.render(this.renderer, this.scene, new THREE.Vector3(x, y + 0.9, z), this.post.isCut);

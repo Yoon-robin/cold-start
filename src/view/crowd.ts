@@ -2,7 +2,8 @@ import * as T from 'three';
 import type { Drive } from '../sim/drive.ts';
 import { START, STEP, type Road } from '../sim/road.ts';
 import { SHINE } from './snowfall.ts';
-import type { Person, Site, Stage } from '../sim/stage.ts';
+import type { Person, Site, Stage, Tape } from '../sim/stage.ts';
+import { stepAt } from './ledge.ts';
 import { coats, spectator } from './spectator.ts';
 
 const capacity = 480;
@@ -29,13 +30,15 @@ vec3 moveFan(vec3 p, float arm, float kind) {
   p.z+=smoothstep(.8,1.65,p.y)*(three-.62)*.16;
   if(arm!=0. && (pose==1. || (pose>=3. && arm>0.))) {
     float wave=sin(t*(4.6+seed*2.7)+arm);
-    float lift=pose==1.?1.52:pose==3.?.42:.12;
+    float lift=pose==1.?1.52:pose==3.?.42:.12, which=fract(seed*91.7);
+    // 신난 사람 셋 가운데 하나만 두 팔을 들어요. 나머지는 한 팔만 흔들고 다른 팔은 내려 둬요.
+    float raised=nearCar*(pose==1. && which>.34 && (arm>0.)==(which>.67) ? .16 : 1.);
     if(action.y==3.) {
       p.yz=turnBy(.54)*(p.yz-vec2(1.35,.018))+vec2(1.35,.018);
       p.x-=.16*smoothstep(1.36,1.65,p.y);
     }
-    p.yz=turnBy(lift*(1.-nearCar)+.12*nearCar*wave)*(p.yz-vec2(1.35,.018))+vec2(1.35,.018);
-    p.xy=turnBy(arm*.13*wave*nearCar)*(p.xy-vec2(.2*arm,1.35))+vec2(.2*arm,1.35);
+    p.yz=turnBy(lift*(1.-raised)+.12*raised*wave)*(p.yz-vec2(1.35,.018))+vec2(1.35,.018);
+    p.xy=turnBy(arm*.13*wave*raised)*(p.xy-vec2(.2*arm,1.35))+vec2(.2*arm,1.35);
     if(kind==12.) p.z+=max(0.,p.x-.5)*.145*sin(7.*p.x-t*4.);
   }
   float body=smoothstep(.68,1.37,p.y);
@@ -58,9 +61,13 @@ bool official=action.y==1., camera=action.y==2.;
 bool hidden=(kind==6. && seed<.57) || (kind==7. && seed>.42) ||
   (kind==8. && fract(seed*17.)>.13) || ((kind==9. || kind==10.) && camera) ||
   (kind==11. && !camera) || (kind==13. && !official) || (kind==14. && action.y!=3.) || (kind==15. && seed<.74);
-vec3 transformed=hidden ? vec3(0.) : moveFan(position,part.y,kind);
+// 발밑의 눌린 눈은 사람이 비켜서도 그 자리에 있어요.
+vec3 transformed=hidden ? vec3(0.) : kind==16. ? position : moveFan(position,part.y,kind);
 if(kind==1.) {
   vColor.rgb*=outfit.rgb;
+  // 겨울 외투의 어깨는 넷에 하나쯤 다른 천이에요.
+  float yoke=fract(seed*61.3);
+  if(!official && yoke<.27 && position.y>1.2) vColor.rgb*=yoke<.17 ? .38 : 2.1;
   if(official && (abs(position.y-1.13)<.032 || abs(position.y-1.24)<.03)) vColor.rgb=vec3(1.7,1.8,1.45);
 }
 if(kind==2.) vColor.rgb*=.35+1.4*fract(seed*3.);
@@ -174,13 +181,14 @@ export class Crowd {
       if (c.fire) sources.push(c.fire);
       for (const p of c.people) if (p.mood === 'flare') sources.push(p);
     }
-    const place = (q: Site, p?: Person) => {
+    const place = (q: Site, p?: Person, tape?: Tape) => {
       const pose = p ? ['still', 'cheer', 'film', 'flag', 'flare', 'horn'].indexOf(p.mood) : -1;
       const role = p?.role === 'marshal' ? 1 : p?.role === 'photographer' ? 2 : pose === 5 ? 3 : 0;
       const v = p?.variant ?? 0, scale = p ? p.height / 1.77 : 1;
       const matrix = new T.Matrix4().makeRotationY(p?.facing ?? 0).scale(new T.Vector3(scale * (.94 + .015 * (v%9)), scale, scale));
-      // 다져지지 않은 눈이라 발목까지 빠져요.
-      matrix.setPosition(q.x, q.y - .16, q.z);
+      // 비탈에서는 눈 계단을 딛고, 눈밭에서는 다져지지 않은 눈에 발목까지 빠져요.
+      const step = tape && stepAt(road, tape, q.s, q.lat), { psi } = road.at(q.s), shift = step ? step.lat - q.lat : 0;
+      matrix.setPosition(q.x + Math.cos(psi) * shift, step ? step.y - .04 : q.y - .16, q.z + Math.sin(psi) * shift);
       const color = new T.Color(role === 1 ? 0xff6006 : coats[v%coats.length]);
       // 같은 외투라도 바랜 정도가 달라요.
       if (!role) color.multiplyScalar(.7 + .6 * ((v * 7) % 32) / 32);
@@ -197,8 +205,8 @@ export class Crowd {
       const dz = hot ? (ground(q.x, q.z + 1) - ground(q.x, q.z - 1)) * .5 : 0;
       this.figures.push({ site: q, matrix, outfit, action, dx, dz, flash: 0, ahead: true });
     };
-    for (const c of stage.crowds) {
-      for (const p of c.people) place(p, p);
+    for (const [i, c] of stage.crowds.entries()) {
+      for (const p of c.people) place(p, p, stage.tapes[i]);
       if (c.fire) place(c.fire);
     }
     for (const m of stage.marshals) place(m, m);
@@ -234,9 +242,13 @@ export class Crowd {
     for (const mesh of this.meshes) {
       mesh.visible = !!mesh.count;
       if (!mesh.count) continue;
-      mesh.instanceMatrix.needsUpdate = true;
-      const a = mesh.geometry.attributes;
-      a.outfit.needsUpdate = a.action.needsUpdate = a.puff.needsUpdate = true;
+      // 480명 자리를 다 보내면 장마다 0.27 MB예요. 지금 보이는 사람만 보내요.
+      const { outfit, action, puff } = mesh.geometry.attributes as Record<string, T.InstancedBufferAttribute>;
+      for (const each of [mesh.instanceMatrix, outfit, action, puff]) {
+        each.clearUpdateRanges();
+        each.addUpdateRange(0, mesh.count * each.itemSize);
+        each.needsUpdate = true;
+      }
     }
   }
 }

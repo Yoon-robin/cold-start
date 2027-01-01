@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parseMarks } from '../src/audio/takes.ts';
+import { parseMarks, readTakes } from '../src/audio/takes.ts';
 import { createRng } from '../src/sim/random.ts';
 
 const RATE = 48000, BLOCK = 128;
@@ -37,4 +37,11 @@ test('차 안팎을 아무 때나 오가도 엔진 소리가 끊기지 않는다
       if (!out.every(Number.isFinite)) assert.fail(`씨앗 ${seed}, ${((block * BLOCK) / RATE).toFixed(2)}초에 소리가 수가 아니에요`);
     }
   }
+});
+
+test('받다가 끊겨 짧게 풀린 녹음은 쓰지 않는다', async () => {
+  const decode = (seconds: number) => ({ decodeAudioData: async () => ({ sampleRate: 48000, getChannelData: () => new Float32Array(48000 * seconds) }) }) as unknown as BaseAudioContext;
+  await assert.rejects(readTakes(decode(1), new ArrayBuffer(8)), /녹음이 1\.0초뿐이에요/);
+  const { engine } = await readTakes(decode(46), new ArrayBuffer(8));
+  assert.ok(engine.data.length > Math.max(...engine.takes.map(({ marks }) => marks.at(-1)!)));
 });

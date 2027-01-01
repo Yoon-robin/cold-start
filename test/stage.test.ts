@@ -7,6 +7,10 @@ import { GATE, LAMP_GAP, lampSide, POLE_LAT, START, STEP } from '../src/sim/road
 import { buildStage, hearFans } from '../src/sim/stage.ts';
 import { stopAt } from '../src/sim/stops.ts';
 import { Crowd } from '../src/view/crowd.ts';
+import { banks } from '../src/view/banks.ts';
+import { Batch } from '../src/view/fixtures.ts';
+import { stepAt } from '../src/view/ledge.ts';
+import { LENGTH } from '../src/view/roadbed.ts';
 import { spectator } from '../src/view/spectator.ts';
 import { placeAt } from './place.ts';
 
@@ -68,6 +72,46 @@ test('마흔 길에서 관중이 테이프 뒤에 서고 나무·집·정류장�
       assert.deepEqual(d.outcome, { kind: 'crash', cause: 'rail' });
     }
   }
+});
+
+test('비탈의 관중은 층층이 나뉘어 눈 계단을 딛고, 바위에 묻히거나 길보다 낮은 데 숨지 않는다', () => {
+  const rows = [0, 0, 0, 0];
+  for (const code of [1234, 225, 50, 261231]) {
+    const { road, forest } = new Course(code);
+    road.extend(4800);
+    const { crowds, tapes } = buildStage(road, forest), batch = new Batch();
+    for (const [i, tape] of tapes.entries()) {
+      const people = crowds[i].people.flatMap((p) => { const step = stepAt(road, tape, p.s, p.lat); return step ? [{ ...step, s: p.s }] : []; });
+      if (!people.length) continue;
+      const isRail = road.at(crowds[i].s).rail === tape.side;
+      if (isRail) assert.ok(people.every((p) => p.y > road.at(p.s).y - .2), `${code}: 난간 뒤 관중이 길보다 낮아요`);
+      else for (const p of people) rows[Math.floor((Math.abs(p.lat) - 6.22) / .82)]++;
+      const found = people.map(() => -Infinity);
+      for (let from = Math.floor(tape.from / LENGTH) * LENGTH; from < tape.to; from += LENGTH) {
+        const job = banks(batch, road, from, tapes);
+        let step = job.next();
+        while (!step.done) step = job.next();
+        const { position: at, uv } = step.value!.attributes, index = step.value!.index!;
+        for (let j = 0; j < index.count; j += 3) {
+          const [a, b, c] = [0, 1, 2].map((k) => index.getX(j + k)), isRock = uv.getX(a) === 1;
+          for (const [k, { s, lat, y }] of people.entries()) {
+            const r = road.at(s), x = r.x + Math.cos(r.psi) * lat, z = r.z + Math.sin(r.psi) * lat;
+            if (Math.abs(at.getX(a) - x) > 3 || Math.abs(at.getZ(a) - z) > 3) continue;
+            const area = (at.getZ(b) - at.getZ(c)) * (at.getX(a) - at.getX(c)) + (at.getX(c) - at.getX(b)) * (at.getZ(a) - at.getZ(c));
+            const u = ((at.getZ(b) - at.getZ(c)) * (x - at.getX(c)) + (at.getX(c) - at.getX(b)) * (z - at.getZ(c))) / area, v = ((at.getZ(c) - at.getZ(a)) * (x - at.getX(c)) + (at.getX(a) - at.getX(c)) * (z - at.getZ(c))) / area;
+            if (!(u >= 0 && v >= 0 && u + v <= 1)) continue;
+            const top = u * at.getY(a) + v * at.getY(b) + (1 - u - v) * at.getY(c);
+            assert.ok(!isRock || top < y, `${code} ${s.toFixed(0)} m: 관중이 바위에 묻혀요`);
+            if (!isRock) found[k] = Math.max(found[k], top - y);
+          }
+        }
+      }
+      // 발밑과 눈이 한 뼘 넘게 벌어지면 떠 보이거나 묻혀 보여요.
+      for (const [k, gap] of found.entries()) assert.ok(Math.abs(gap) < .16, `${code} ${people[k].s.toFixed(0)} m: 발밑과 눈 계단이 ${gap.toFixed(2)} m 벌어져요`);
+    }
+  }
+  const all = rows.reduce((a, b) => a + b);
+  assert.ok(rows.every((n) => n > all * .1 && n < all * .5), `층마다 ${rows}`);
 });
 
 test('관중은 정상까지에서만 보이고 여섯 묶음 안에 들어간다', () => {

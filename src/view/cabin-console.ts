@@ -58,14 +58,14 @@ export function displays() {
     material,
     radio(value: string | null) { title = value ?? ''; },
     reset() { next = goUntil = -Infinity; waiting = false; water = 78; },
-    update(state: Readout, dt: number) {
+    update(state: Readout, dt: number, isShown: boolean) {
       const { now, gear, kmh, wait = 0, distance = 0, time = 0 } = state;
       const rpm = state.rpm * 1.043 + 1113;
       // 물 온도는 따로 모의하지 않아서 회전수에 따라 천천히 데워요.
       water+=(75+rpm*.0026-water)*(1-Math.exp(-dt/22));
       if (waiting && !wait) goUntil = now+.9;
       waiting = wait>0;
-      if (now<next) return;
+      if (now<next || !isShown) return;
       next = now+1/15;
       g.drawImage(under.canvas, 0, 0, 768, 768);
       for (let i = 0;i<10;i++) {

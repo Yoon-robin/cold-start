@@ -191,14 +191,22 @@ function openAudio(): Promise<void> {
   void audio.suspend();
   sound = new Sound(audio, samples);
   tuneSound();
-  const mine = sound;
-  void fetchTakes().then((takes) => takes && mine.useTakes(takes)).catch((error: unknown) => console.warn('녹음한 소리를 풀지 못해서 계산한 엔진 소리를 써요', error));
+  wearTakes();
   return audioReady = sound.load();
+}
+
+let wearing: Promise<void> | null = null;
+/** 진짜 녹음으로 바꿔 껴요. 인터넷이 잠깐 끊겨 못 받았으면 다음에 출발할 때 다시 받아 봐요. */
+function wearTakes(): void {
+  const mine = sound!;
+  wearing ??= fetchTakes().then((takes) => { if (takes) return mine.useTakes(takes); wearing = null; })
+    .catch((error: unknown) => console.warn('녹음한 소리를 풀지 못해서 계산한 엔진 소리를 써요', error));
 }
 
 /** 브라우저는 누른 바로 그때만 소리를 켜 줘서, 기다리지 않고 깨워요. */
 async function startAudio(): Promise<void> {
   const ready = openAudio();
+  wearTakes();
   void audio!.resume();
   try { await ready; } catch (error) {
     audioReady = Promise.resolve();
@@ -287,6 +295,8 @@ function start(mode: Mode, corner?: Corner): void {
   best = loadBest(code);
   resultDelay = 0;
   if (mode === 'sprint') drive.hold(isBoarding ? OPENING + COUNT : RECOUNT);
+  // 지난 판에서 세다 만 수가 남아 있으면 첫 수를 빼먹거나, 셀 것이 없는데 "출발"이라고 해요.
+  countdown = drive.wait ? Math.ceil(drive.wait) + 1 : 0;
   hud.reset();
   applySettings();
   pickTarget();
@@ -401,6 +411,7 @@ function startRace(slot: number, crew: Crew): void {
   const isBoarding = screen === 'party' && !isStill();
   if (!isBoarding) dissolve();
   drive = Drive.lineUp(course, slot);
+  countdown = Infinity;
   drive.ignite();
   caller = new Caller();
   best = loadBest(code);
@@ -414,6 +425,9 @@ function startRace(slot: number, crew: Crew): void {
   document.documentElement.classList.toggle('boarding', isBoarding);
   show('driving');
 }
+
+/** 친구와 달리다 부딪힌 때(경기 시계, 초). 화면이 느리거나 다른 창을 보고 와도 벌은 늘 같은 시간이에요. */
+let stuckAt = 0;
 
 /** 같이 달리는 한 순간. 창을 열어 둬도 판은 멈추지 않고 내 차만 힘없이 굴러가요. */
 function advanceRace(controls: Controls, dt: number): void {
@@ -437,10 +451,11 @@ function advanceRace(controls: Controls, dt: number): void {
     if (drive.outcome.kind === 'finish') { lobby.arrive(drive.time); sound?.notch(); }
     saveOutcome();
     if (isBest) toast('이 길 최고 기록 갱신');
+    stuckAt = clock;
   }
   resultDelay += dt;
   if (isOver) { if (resultDelay > 2.6 && screen !== 'party') showParty(); }
-  else if (resultDelay > STUCK) {
+  else if (clock - stuckAt > STUCK) {
     dissolve();
     drive.recover(0);
     caller = new Caller();
@@ -500,7 +515,7 @@ function openPause(): void {
   get('pauseTitle').textContent = screen === 'menu' || lobby.isRacing ? '설정' : '일시정지';
   get('pauseRow').hidden = screen === 'menu';
   get('restart').textContent = drive.mode === 'free' ? '길로 돌아가기' : '다시 시작';
-  get('restart').hidden = lobby.isRacing;
+  get('restart').hidden = lobby.isIn;
   get('quit').textContent = lobby.isIn ? '방 나가기' : '메뉴로';
   get('closeSettings').hidden = screen !== 'menu';
   if (screen === 'driving') show('paused');
@@ -614,7 +629,7 @@ async function openSongs(files: Iterable<File>): Promise<void> {
 
 /** 화면이 안 보이거나 키가 듣지 않게 되면 차가 혼자 달리지 않게 멈춰요. */
 function interrupt(): void {
-  if (screen === 'driving' && drive.started && !lobby.isRacing) openPause();
+  if (screen === 'driving' && (drive.started || drive.wait > 0) && !lobby.isRacing) openPause();
 }
 
 /** 결과 창이 뜨기 전에 다시 시작하거나 닫아도 남도록, 끝난 순간 저장해요. */
@@ -829,7 +844,8 @@ function toast(text: string): void {
 /** "끝까지"를 오래 달린 판은 옆 키를 잘못 눌러 잃지 않게 한 번 더 물어요. */
 let askedAt = -Infinity;
 function canRestart(): boolean {
-  if (lobby.isRacing) return false;
+  // 다 닿고 방으로 돌아가기 전에 눌러도 방을 두고 혼자 달리지 않아요.
+  if (lobby.isIn) return false;
   if (screen !== 'driving' || drive.mode !== 'endless' || drive.outcome || drive.distance < 500) return true;
   const now = performance.now();
   if (now - askedAt < 2600) return true;
@@ -1081,8 +1097,6 @@ function advance(dt: number): void {
     hud.update(drive, best, undefined, undefined, dt, lobby.stand(drive));
   } else if (screen === 'driving') {
     if (world.isOpening && (controls.throttle > 0.5 || controls.brake > 0.5)) skipOpening();
-    get('slate').hidden = !world.isOpening;
-    document.documentElement.classList.toggle('opening', world.isOpening);
     countDown(drive.wait);
     drive.step(settings.hasAutoGas ? holdGas(controls, drive.started) : controls, dt);
     tape.record(drive, dt);
@@ -1113,6 +1127,9 @@ function frame(dt: number): void {
   // 크기를 바꾸면 캔버스가 지워지니 그리기 바로 전에 해요.
   if (isResized) { isResized = false; isStale = true; world.resize(); if (screen === 'result' || screen === 'menu' || screen === 'party') world.room = findRoom(); }
   if (!isHeld()) advance(dt);
+  // 중계 화면을 보다가 메뉴나 방으로 가도 자막이 걷히고 달리는 표시가 돌아와요.
+  get('slate').hidden = !world.isOpening;
+  document.documentElement.classList.toggle('opening', world.isOpening);
   // "끝까지"에 손을 올리면 쫓아올 눈보라가 메뉴에도 몰아쳐요.
   world.bluster = screen === 'menu' && !isStill() && document.querySelector('.way[data-mode=endless]:is(:hover, :focus-visible)') ? STORM : 0;
   input.rumble(settings.hasShake && screen === 'driving' ? rumble.update(drive, dt) : STILL, performance.now());

@@ -4,7 +4,8 @@ import { clamp, createRng, noise2, smoothstep } from '../sim/random.ts';
 import { START, STEP, type Road } from '../sim/road.ts';
 import { Batch, frame, iron, mound, sides, steel, V, type Frame } from './fixtures.ts';
 import type { Lamp } from './roadside.ts';
-import { buildShell, HALF_TRACK, livery, MY_NUMBER } from './rally.ts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildPlates, buildShell, HALF_TRACK, livery, repaint } from './rally.ts';
 import { SHINE } from './snowfall.ts';
 import { plaster, shopfront } from './summitPaint.ts';
 
@@ -17,14 +18,15 @@ const STONE = 4.08;
 /** 자리에 놓기 전의 빈 모양. 법선까지 있는 모양으로 셰이더를 미리 만들어야 처음 보이는 순간 멈칫하지 않아요. */
 const plate: THREE.BufferGeometry = new THREE.PlaneGeometry();
 
+/** 휴게소 옆에 먼저 들어와 있는 다른 선수의 차 */
 function parkedCar() {
-  const body = buildShell(MY_NUMBER);
+  const body = mergeGeometries([repaint(buildShell(), 0x5788a6), buildPlates('18')]);
   const { color, normal, gloss, position } = body.attributes;
   // 밤에도 유리와 도장이 구분되도록 창의 반사광을 법선에 따라 칠해요.
   for (let i = 0; i < color.count; i++) {
     const g = gloss.getX(i);
     const t = Math.max(.045, .14 + .22 * normal.getY(i) + .08 * normal.getZ(i));
-    if (g >= 1 && g < 1.3) color.setXYZ(i, .39, .42, .45);
+    if (g >= 1 && g < 1.3) for (let j = 0; j < 3; j++) color.array[3 * i + j] *= .39 + .03 * j;
     const shine = g > 1.3 ? .008 + .037 * Math.sin(position.getY(i) * 11 + position.getZ(i) * .34) ** 8 : 0;
     for (let j = 0; j < 3; j++) color.array[3 * i + j] = color.array[3 * i + j] * t + shine * (1 - j * .29);
   }

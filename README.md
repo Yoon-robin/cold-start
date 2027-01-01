@@ -13,7 +13,7 @@ npm install
 npm run dev      # http://localhost:5183
 npm run build    # dist/index.html 하나로 묶여요. 더블클릭해도 열려요.
 npm test
-npm run check    # 올리기 전에 보는 것 전부(시험, 묶기, 브라우저로 걷기). 개발 서버를 켜 두고 8분쯤
+npm run check    # 올리기 전에 보는 것 전부(시험, 묶기, 브라우저로 걷기). 개발 서버를 켜 두고 5분쯤
 npm run party    # 같이 달리는 방의 서버(5186). 개발 서버의 게임이 여기에 이어져요.
 ```
 
