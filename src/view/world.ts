@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAR } from '../sim/car.ts';
+import { CAR, gearIn } from '../sim/car.ts';
 import { isLampBroken, wearOf } from '../sim/damage.ts';
 import { gazeAlong, turnHead, type Drive, type Impact } from '../sim/drive.ts';
 import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
@@ -11,7 +11,7 @@ import type { Tape } from '../sim/tape.ts';
 import { Burst } from './burst.ts';
 import type { Neighbour } from '../audio/other.ts';
 import type { Ear } from '../audio/sound.ts';
-import { Cabin, EYE, HOOD_EYE } from './cabin.ts';
+import { Cabin, EYE, HOOD_EYE, REACH } from './cabin.ts';
 import { Chase } from './chase.ts';
 import { BARE_REACH, TUNNEL_REACH, shadedReach } from './haze.ts';
 import { Own } from './own.ts';
@@ -687,7 +687,7 @@ export class World {
       this.cabin.isInside = this.view === 'cabin' && !this.isOutside;
       this.cabin.wear(drive.damage, false);
       this.cabin.update({
-        steer: car.steer, pull: car.pull, gear: car.gear, kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light, sky,
+        steer: car.steer, pull: car.pull, gear: car.gear, next: gearIn(car, REACH), kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light, sky,
         wait: drive.wait, time: drive.time, distance: drive.distance,
         gust: { x: car.ay, z: -car.ax }, wetness: (0.45 + storm * 0.4) * (1 - tunnel),
       }, dt);

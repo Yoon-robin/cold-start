@@ -332,7 +332,7 @@ export class Drive {
     const { car } = this;
     if (outcome.kind === 'crash' && !this.isBuried) {
       const calm = Math.exp(-9 * TICK);
-      car.vx *= calm; car.vy *= calm; car.r *= calm; car.slipRear *= calm; car.slipFront *= calm; car.wheelspin *= calm;
+      car.vx *= calm; car.vy *= calm; car.r *= calm; car.slipRear *= calm; car.slipFront *= calm;
       car.ax = car.ay = car.throttle = car.brake = car.rollFront = car.rollRear = 0;
       car.rpm *= Math.exp(-4.5 * TICK);
       return;

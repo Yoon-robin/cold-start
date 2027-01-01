@@ -74,18 +74,30 @@ export interface Car {
   rollFront: number; rollRear: number;
   /** 앞에서 뒤로 옮겨 간 하중(N) */
   squat: number;
-  wheelspin: number;
+  /** 바퀴가 향한 쪽과 가는 쪽이 벌어진 각(rad) */
   slipRear: number; slipFront: number;
   ax: number; ay: number;
 }
 
 export function createCar(x: number, z: number, psi: number): Car {
-  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, pull: 0, gear: 0, shift: 0, rpm: CAR.idle, rollFront: 0, rollRear: 0, squat: 0, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
+  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, pull: 0, gear: 0, shift: 0, rpm: CAR.idle, rollFront: 0, rollRear: 0, squat: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
 }
 
 const ratioOf = (gear: number): number => (gear < 0 ? 3.4 : CAR.gears[gear]) * CAR.final;
 /** 그 빠르기(m/s)와 기어로 바퀴에 꼭 맞물린 엔진의 회전수 */
 export const wheelRpmAt = (speed: number, gear: number): number => (Math.abs(speed) / CAR.wheelRadius) * ratioOf(gear) * 9.549;
+
+/** 바퀴가 이만큼 돌면 올리고, 내려서 이만큼도 안 돌면 내리는 회전수(rpm) */
+const SHIFT = { up: 5900, down: 3400 } as const;
+/** 지금처럼 빨라지거나 느려지면 soon초 뒤에 물려 있을 기어 */
+export function gearIn(car: Car, soon = 0): number {
+  if (car.gear < 0) return car.gear;
+  const more = car.ax * soon, speed = Math.hypot(car.vx, car.vy) + more;
+  // 헛도는 바퀴를 본 대로 믿으면 얼음에서 출발하다 5단까지 가요. 내리는 문턱은 올린 바로 뒤의 차 빠르기보다 낮아야 두 기어를 오가지 않아요.
+  const spinning = Math.max(speed, Math.min(Math.abs(car.rollFront) + more, speed * 1.5 + 1));
+  if (wheelRpmAt(spinning, car.gear) > SHIFT.up) return Math.min(car.gear + 1, CAR.gears.length - 1);
+  return car.gear > 0 && wheelRpmAt(speed, car.gear - 1) < SHIFT.down ? car.gear - 1 : car.gear;
+}
 
 /**
  * 클러치가 미끄러지는 동안 귀와 계기판에 보태는 회전수. 달리는 힘은 붙잡아 둔 car.rpm으로 셈하지만,
@@ -153,12 +165,8 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
   const held = Math.max(CAR.idle + car.throttle * CLUTCH.hold, wheelRpmAt(car.rollFront, car.gear));
   car.rpm += (Math.min(held, CAR.redline + 50) - car.rpm) * Math.min(1, 25 * dt);
   car.shift = Math.max(0, car.shift - dt);
-  if (!isReverse && car.shift === 0) {
-    // 헛도는 바퀴를 본 대로 믿으면 얼음에서 출발하다 5단까지 가요. 내리는 문턱은 올린 바로 뒤의 차 빠르기보다 낮아야 두 기어를 오가지 않아요.
-    const spinning = Math.max(speed, Math.min(Math.abs(car.rollFront), speed * 1.5 + 1));
-    if (wheelRpmAt(spinning, car.gear) > 5900 && car.gear < CAR.gears.length - 1) { car.gear++; car.shift = LINE.up; }
-    else if (car.gear > 0 && wheelRpmAt(speed, car.gear - 1) < 3400) { car.gear--; car.shift = LINE.down; }
-  }
+  const gear = car.shift > 0 ? car.gear : gearIn(car);
+  if (gear !== car.gear) { car.shift = gear > car.gear ? LINE.up : LINE.down; car.gear = gear; }
 
   const weight = CAR.mass * G * ground.load;
   const shifted = clamp(car.squat, -weight * 0.2, weight * 0.2);
@@ -213,10 +221,9 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
   car.rollFront = isSplit ? a.roll : both;
   car.rollRear = isSplit ? b.roll : both;
 
-  car.wheelspin += (clamp((spun - 0.08) * 1.5, 0, 1) - car.wheelspin) * Math.min(1, 9 * dt);
   const roll = clamp(speed / 4, 0, 1);
   car.slipFront = Math.atan(asideFront) * roll;
-  car.slipRear = Math.atan(asideRear) * roll + car.wheelspin * 0.5;
+  car.slipRear = Math.atan(asideRear) * roll;
 
   car.squat += ((pushX * CAR.height) / wheelbase - car.squat) * Math.min(1, dt / BODY.squat);
   pushX -= 0.42 * car.vx * Math.abs(car.vx) + car.vx * 12;

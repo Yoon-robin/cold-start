@@ -8,6 +8,7 @@ import engineSource from './engine-worklet.js?raw';
 import { findPlough, guessGear, hearNeighbour, type Neighbour } from './other.ts';
 import { CLOD, type Samples } from './samples.ts';
 import { readTakes, type Takes } from './takes.ts';
+import { hearTyres } from './tyres.ts';
 
 /** 알갱이 소리를 다른 층과 같은 크기로 맞추는 배수 */
 const GRIT = 2;
@@ -29,11 +30,11 @@ const ROADSIDE_WIND = 0.3;
 
 /** 걸러 낸 잡음 한 번: 높이(Hz), 뾰족한 정도, 크기, 길이(초) */
 type Pop = readonly [frequency: number, Q: number, size: number, length: number];
-/** 순차 변속기의 봉을 당기는 "틱", 톱니가 한 번에 맞물리는 "컥", 봉이 제자리로 튕기는 "톡". 기어가 바뀐 뒤의 초(at)는 손이 봉을 당기는 때(cabin.ts의 shiftGear)에 맞춰요. */
+/** 순차 변속기의 봉을 당기는 "틱", 톱니가 한 번에 맞물리는 "컥", 봉이 제자리로 튕기는 "톡". at은 기어가 바뀐 뒤의 초예요. 힘이 끊겨 회전수가 떨어지는 때이고, 손(cabin.ts의 moveHand)은 그보다 먼저 봉에 가 있어요. */
 const GATE: readonly { at: number; pops: readonly Pop[] }[] = [
-  { at: 0.16, pops: [[3100, 3, 0.26, 0.02], [1500, 2.5, 0.3, 0.03]] },
-  { at: 0.21, pops: [[2500, 2, 0.6, 0.03], [760, 2, 1.15, 0.05], [160, 1.5, 1.1, 0.1]] },
-  { at: 0.33, pops: [[1800, 3, 0.15, 0.025]] },
+  { at: 0, pops: [[3100, 3, 0.26, 0.02], [1500, 2.5, 0.3, 0.03]] },
+  { at: 0.035, pops: [[2500, 2, 0.6, 0.03], [760, 2, 1.15, 0.05], [160, 1.5, 1.1, 0.1]] },
+  { at: 0.14, pops: [[1800, 3, 0.15, 0.025]] },
 ];
 
 /** 운전석에서 듣는 자리 -1(왼쪽)..1(오른쪽). 기어봉은 오른손 옆에 있어요. */
@@ -109,8 +110,9 @@ export class Sound {
   private other: OtherVoice | null = null;
   private fans: { crowd: Voice; cheer: Voice } | null = null;
   private readonly tyre: Layer;
-  /** 바퀴가 눈을 긁는 소리. 미끄러질 때와 브레이크를 밟을 때 커져요. */
+  /** 앞바퀴와 뒷바퀴가 눈을 긁는 소리 */
   private readonly grit: Layer;
+  private readonly sweep: Layer;
   /** 눈밭을 헤치며 바닥과 문짝 아래로 눈이 쓸리는 소리 */
   private readonly wade: Layer;
   private readonly wind: Layer;
@@ -174,6 +176,8 @@ export class Sound {
     this.tyre = this.layer(this.noise, 'lowpass', 200, 0.2);
     const grit = samples.get('grit', ctx.sampleRate);
     this.grit = this.layer(grit, 'bandpass', 900, 0.5);
+    // 뒷바퀴가 쓸어 던진 눈은 흙받이를 바로 때려서 철판을 거치지 않고 들려요.
+    this.sweep = this.layer(grit, 'bandpass', 1300, 0.6, 1.3, 0, this.panel);
     this.wade = this.layer(grit, 'bandpass', 400, 0.8, 0.8, 0, this.panel);
     this.wind = this.layer(this.noise, 'lowpass', 300, 0.2);
     this.beside = { left: this.layer(this.noise, 'bandpass', 1500, 0.6, 0.6, -DOOR), right: this.layer(this.noise, 'bandpass', 1500, 0.6, 1.4, DOOR) };
@@ -277,16 +281,16 @@ export class Sound {
     set(this.echo.gain, p.tunnel * TUNNEL.echo * Math.min(1, near), 0.15);
     const deep = Math.max(smoothstep(3.7, 5, Math.abs(spot.lat)), Math.abs(drive.lean));
     const snow = 1 - p.tunnel;
-    set(this.tyre.gain.gain, clamp(v / 28, 0, 1) * (1.35 + deep * 0.7) * lerp(TUNNEL.tyre, 1, snow) * (1 - p.ice * 0.75) * near);
-    set(this.tyre.filter.frequency, 130 + v * 5 + deep * 160 + p.tunnel * TUNNEL.pitch);
-    const slip = clamp((Math.max(car.slipRear, car.slipFront * 0.9) - 0.09) * 1.4, 0, 1) * clamp(v / 9, 0.25 * car.wheelspin, 1);
-    // 브레이크는 앞바퀴로 눈을 밀며 낮게 긁고, 옆으로 미끄러지면 날카롭게 긁어요.
-    const dig = car.brake * clamp(v / 9, 0, 1) * 0.26, roll = clamp(v / 28, 0, 1) * 0.045 * snow;
-    set(this.grit.gain.gain, (slip * (0.55 + deep * 0.25) + dig + roll) * GRIT * (1 - p.ice * 0.6) * near);
-    set(this.grit.filter.frequency, lerp(650, 1400, clamp(v / 30, 0, 1)) * lerp(1, 0.55, dig / (dig + slip + 0.001)) + p.ice * 900, 0.08);
-    set(this.grit.source.playbackRate, 0.75 + clamp(v / 30, 0, 1) * 0.5, 0.1);
+    const { hum, front, rear } = hearTyres(car), skid = Math.max(front.size, rear.size);
+    set(this.tyre.gain.gain, clamp(hum / 28, 0, 1) * (1.35 + deep * 0.7) * lerp(TUNNEL.tyre, 1, snow) * (1 - p.ice * 0.75) * near);
+    set(this.tyre.filter.frequency, 130 + hum * 5 + deep * 160 + p.tunnel * TUNNEL.pitch);
+    for (const [layer, { size, pitch }, loud] of [[this.grit, front, 1], [this.sweep, rear, 0.7]] as const) {
+      set(layer.gain.gain, size * loud * (0.9 + deep * 0.3) * GRIT * (1 - p.ice * 0.6) * near);
+      set(layer.filter.frequency, pitch + p.ice * 900, 0.08);
+      set(layer.source.playbackRate, 0.75 + clamp(Math.max(v, hum) / 30, 0, 1) * 0.5, 0.1);
+    }
     // 단단한 길에서는 가끔, 미끄러지거나 눈둑을 헤치면 우수수 때려요. 얼음과 터널 바닥에는 던질 눈이 없어요.
-    const often = (clamp(v / 28, 0, 1) * 2 + slip * 9 + deep * clamp(v / 9, 0, 1) * 7) * snow * (1 - p.ice * 0.9);
+    const often = (clamp(v / 28, 0, 1) * 2 + skid * 7 + deep * clamp(v / 9, 0, 1) * 7) * snow * (1 - p.ice * 0.9);
     if (isRunning && Math.random() < often * Math.min(0.05, now - this.heard)) this.pelt(now, clamp(v / 28, 0.3, 1));
     this.heard = now;
     // 눈은 고르게 쌓이지 않아서, 헤치는 소리도 밀려왔다 잦아들어요.

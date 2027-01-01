@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadBest, saveResult } from '../src/ui/store.ts';
-import { createCar, stepCar, type Assist, type Car, type Controls, type Surface, type Wheels } from '../src/sim/car.ts';
+import { createCar, gearIn, stepCar, type Assist, type Car, type Controls, type Surface, type Wheels } from '../src/sim/car.ts';
 import { placeAt } from './place.ts';
 import { Course, Drive, PENALTY, SPLIT, SPRINT, steerAlong } from '../src/sim/drive.ts';
 import { Caller, isTooFast, paceOf, speakNote, speakNumber } from '../src/sim/notes.ts';
@@ -386,6 +386,19 @@ test('밟고 있으면 5단까지 올라가고, 천천히 세우면 1단까지 �
   drive(20, { brake: 1 });
   assert.equal(car.gear, -1);
   assert.ok(car.vx < -4 && car.vx > -8, `후진 ${car.vx.toFixed(1)} m/s`);
+});
+
+test('손이 기어봉에 먼저 가 있게, 기어가 바뀌기 0.1초쯤 전에 바뀔 기어를 안다', () => {
+  const car = rolling(4, 0), ahead: number[] = [];
+  let since = NaN;
+  for (let i = 0; i < 10 * 240; i++) {
+    const before = car.gear;
+    stepCar(car, { ...idle, throttle: 1 }, flat, 'normal', 1 / 240);
+    if (car.gear !== before) { ahead.push((i - since) / 240); since = NaN; }
+    else if (gearIn(car, 0.15) === car.gear) since = NaN;
+    else if (Number.isNaN(since)) since = i;
+  }
+  assert.ok(ahead.length >= 3 && ahead.every((t) => t > 0.08 && t < 0.25), ahead.map((t) => t.toFixed(2)).join(' '));
 });
 
 test('보조를 끄고 빙판에서 바퀴가 헛돌아도 엔진 회전수는 한계에서 더 오르지 않는다', () => {

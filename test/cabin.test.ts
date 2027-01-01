@@ -41,7 +41,7 @@ test('실내 두 화면은 한 번에 갱신하고, 출발 신호가 지난 뒤�
     });
     const draw = (now: number, wait: number, gear = 0) => {
       text.length = 0;
-      cabin.update({ now, wait, gear, time: 59.99, distance: 1750, kmh: 113, rpm: 5000, light: new THREE.Color(), sky: new THREE.Color(), pull: 0, steer: 0, wetness: .5, gust: { x: 0, z: 0 } }, 1/60);
+      cabin.update({ now, wait, gear, next: gear, time: 59.99, distance: 1750, kmh: 113, rpm: 5000, light: new THREE.Color(), sky: new THREE.Color(), pull: 0, steer: 0, wetness: .5, gust: { x: 0, z: 0 } }, 1/60);
       return [...text];
     };
     cabin.settle(0);

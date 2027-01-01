@@ -78,7 +78,7 @@ class Engine extends AudioWorkletProcessor {
       const { rpm, pedal } = this, hz = (rpm + 1150) / 30, step = hz / 4 / sampleRate;
       this.phase += step;
       const alive = Math.min(1, Math.max(0, (rpm - 520) / 220)), low = Math.min(1, Math.max(0, (112 - hz) / 27)), size = 0.5 + hz / 500;
-      const driven = isOutside ? road.run(this.phase, step) * (0.55 + pedal * 0.45) : pull.run(this.phase, step) * pedal + lift.run(this.phase, step) * (1 - pedal) * 0.75;
+      const driven = isOutside ? road.run(this.phase, step) * (0.55 + pedal * 0.45) : pull.run(this.phase, step) * pedal + lift.run(this.phase, step) * (1 - pedal) * 0.42;
       const x = idle.run(this.phase, step) * low * 1.1 + driven * (1 - low) * size;
       // 세게 밟다 발을 떼거나 기어를 바꾸면 뜨거운 배기관에 남은 연료가 몇 번 터져요.
       this.heat += (pedal - this.heat) * 0.00009;

@@ -18,10 +18,12 @@ export const EYE = new THREE.Vector3(-0.37, 1.15, 0.3);
 const WHEEL = { ratio: 6, most: 2.05, pace: 20 } as const;
 /** 손 브레이크 손잡이가 서 있는 각과 다 당겼을 때 운전자 쪽으로 눕는 각(rad) */
 const BRAKE_LEVER = { rest: -0.12, throw: 0.3 } as const;
+/** 핸들을 쥔 손이 기어봉까지 가는 시간(초) */
+export const REACH = 0.15;
 /** steer는 앞바퀴의 각(rad, 오른쪽이 +) */
 interface CabinState extends Readout {
-  /** pull은 손 브레이크를 당긴 만큼 0..1 */
-  steer: number; pull: number; gust: { x: number; z: number }; wetness: number;
+  /** next는 REACH초 뒤의 기어, pull은 손 브레이크를 당긴 만큼 0..1 */
+  steer: number; next: number; pull: number; gust: { x: number; z: number }; wetness: number;
   /** 둘레의 빛과, 그 가운데 하늘에서만 오는 빛 */
   light: THREE.Color; sky: THREE.Color;
 }
@@ -36,8 +38,8 @@ export class Cabin {
   private readonly hands: Hands;
   private readonly lever: THREE.Group;
   private readonly brake: THREE.Group;
-  /** 기어가 바뀐 뒤 지난 시간과 봉을 당기는 방향이에요. */
-  private readonly shift = { gear: 0, direction: 0, since: Infinity };
+  /** 기어가 바뀐 뒤 지난 시간과 봉을 당기는 방향, 손이 봉까지 간 정도예요. */
+  private readonly shift = { gear: 0, direction: 0, since: Infinity, reach: 0 };
   private readonly navigator: ReturnType<typeof navigatorSeat>;
   private readonly wipe: ReturnType<typeof wipers>;
   private readonly glass: THREE.ShaderMaterial;
@@ -114,12 +116,12 @@ export class Cabin {
 
   /** 새 주행을 시작할 때: 손을 핸들에 두고 기어봉을 가운데 놓아요. 앞유리에 쌓인 눈도 지워요. */
   settle(gear: number): void {
-    Object.assign(this.shift, { gear, since: Infinity });
+    Object.assign(this.shift, { gear, since: Infinity, reach: 0 });
     this.spin.rotation.z = 0;
     // 막 한 번 쓸고 멈춘 때예요. 처음부터 두면 꺼 둔 와이퍼도 한 번 움직여요.
     this.cycle = 2 * STROKE;
     this.isDue = false;
-    this.moveHand(gear, 0, 0);
+    this.moveHand({ gear, next: gear, pull: 0 }, 0);
     this.screens.reset();
   }
 
@@ -130,18 +132,19 @@ export class Cabin {
     this.isWiping = isOn;
   }
 
-  /** 오른손: 기어를 바꿀 때는 기어봉으로, 손 브레이크를 당기는 동안에는 그 손잡이로 가요. */
-  private moveHand(gear: number, pull: number, dt: number): void {
+  /** 오른손: 기어가 바뀌기 REACH초 전부터 기어봉으로 가고, 손 브레이크를 당기는 동안에는 그 손잡이를 쥐어요. */
+  private moveHand({ gear, next, pull }: Pick<CabinState, 'gear' | 'next' | 'pull'>, dt: number): void {
     const { shift } = this;
     if (gear !== shift.gear) Object.assign(shift, { direction: Math.sign(gear - shift.gear), gear, since: 0 });
-    shift.since += dt;
-    const t = shift.since;
-    const reach = clamp(Math.min(t / .15, (.45 - t) / .2), 0, 1);
-    this.lever.rotation.x = shift.direction * .18 * (smoothstep(.15, .25, t) - smoothstep(.25, .34, t));
+    else shift.since += dt;
+    const isBusy = next !== gear || shift.since < .1, t = shift.since;
+    shift.reach = clamp(shift.reach + (isBusy ? dt / (REACH * .85) : -dt / .24), 0, 1);
+    // 봉을 당기는 순간 힘이 끊기고 톱니가 물려요. 소리(sound.ts의 GATE)와 회전수도 이때예요.
+    this.lever.rotation.x = shift.direction * .18 * (smoothstep(-.02, .035, t) - smoothstep(.07, .16, t));
     this.brake.rotation.x = BRAKE_LEVER.rest + BRAKE_LEVER.throw * smoothstep(.4, 1, pull);
     if (!this.isInside) return;
-    const grip = pull > reach ? this.brake.localToWorld(new THREE.Vector3(0, 290, 0)) : this.lever.localToWorld(new THREE.Vector3(0, 240, 0));
-    this.hands.update(this.spin.rotation.z, smoothstep(0, 1, Math.max(reach, pull)), this.hands.group.worldToLocal(grip));
+    const grip = pull > shift.reach ? this.brake.localToWorld(new THREE.Vector3(0, 290, 0)) : this.lever.localToWorld(new THREE.Vector3(0, 240, 0));
+    this.hands.update(this.spin.rotation.z, smoothstep(0, 1, Math.max(shift.reach, pull)), this.hands.group.worldToLocal(grip));
   }
 
   paintRadio(title: string | null): void {
@@ -156,7 +159,7 @@ export class Cabin {
     // 누른 쪽이 아니라 앞바퀴를 따라가요. 드리프트하면 차가 도는 반대로 핸들이 감겨요.
     const turned = -WHEEL.most * Math.tanh((state.steer * WHEEL.ratio) / WHEEL.most);
     this.spin.rotation.z += (turned - this.spin.rotation.z) * (1 - Math.exp(-WHEEL.pace * dt));
-    this.moveHand(state.gear, state.pull, dt);
+    this.moveHand(state, dt);
     this.cycle += dt;
     if (this.isWiping && (this.isDue || this.cycle >= CYCLE)) { this.glass.uniforms.uPeriod.value = this.cycle; this.cycle = 0; this.isDue = false; this.onWipe?.(STROKE); }
     this.wipe(wiperAngle(this.cycle));
