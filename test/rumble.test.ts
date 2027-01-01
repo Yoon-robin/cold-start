@@ -6,7 +6,7 @@ import { Rumble } from '../src/ui/rumble.ts';
 const DT = 1 / 60;
 const cruise = () => {
   const drive = new Drive('sprint', new Course(42));
-  drive.car.vx = 18;
+  Object.assign(drive.car, { vx: 18, rollFront: 18, rollRear: 18 });
   return drive;
 };
 const hit = (what: Impact['what'], speed: number): Impact => ({ what, speed, x: 0, z: 0, nx: 1, nz: 0, crush: 0, isFatal: false });
@@ -14,13 +14,22 @@ const hit = (what: Impact['what'], speed: number): Impact => ({ what, speed, x: 
 test('곧게 달릴 때는 떨지 않고, 많이 미끄러질수록 잔떨림이 커진다', () => {
   const drive = cruise();
   const felt = [0, 0.05, 0.2, 0.35, 0.5].map((angle) => {
-    drive.car.vy = Math.tan(angle) * drive.car.vx;
+    Object.assign(drive.car, { vy: -Math.tan(angle) * drive.car.vx, slipRear: angle });
     return new Rumble().update(drive, DT);
   });
   assert.deepEqual(felt[0], { heavy: 0, light: 0 });
   assert.equal(felt[1].light, 0);
   assert.ok(felt[1].light < felt[2].light && felt[2].light < felt[3].light && felt[3].light < felt[4].light);
   assert.ok(felt.every(({ heavy }) => heavy === 0));
+});
+
+test('앞이 밀리면 묵직하게, 뒷바퀴만 잠기면 잘게 떨린다', () => {
+  const push = cruise(), hand = cruise();
+  push.car.slipFront = 0.4;
+  hand.car.rollRear = 0;
+  assert.ok(new Rumble().update(push, DT).heavy > 0.1);
+  const { heavy, light } = new Rumble().update(hand, DT);
+  assert.ok(heavy === 0 && light > 0.4);
 });
 
 test('시동을 거는 동안 떨리고, 걸리면 그친다', () => {
@@ -54,7 +63,7 @@ test('눈둑을 밟으면 떨리고, 터널 벽 옆에서는 눈둑이 없어 �
   const tunnel = new Drive('endless', new Course(42));
   tunnel.road.extend(20_000);
   const note = tunnel.road.notes.find((n) => n.kind === 'tunnel')!;
-  tunnel.car.vx = 18;
+  Object.assign(tunnel.car, { vx: 18, rollFront: 18, rollRear: 18 });
   Object.assign(tunnel.spot, { s: (note.s + note.end) / 2, lat: 4.6 });
   assert.ok(new Rumble().update(tunnel, DT).heavy < 0.05);
 });

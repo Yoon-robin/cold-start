@@ -87,6 +87,14 @@ const ratioOf = (gear: number): number => (gear < 0 ? 3.4 : CAR.gears[gear]) * C
 /** 그 빠르기(m/s)와 기어로 바퀴에 꼭 맞물린 엔진의 회전수 */
 export const wheelRpmAt = (speed: number, gear: number): number => (Math.abs(speed) / CAR.wheelRadius) * ratioOf(gear) * 9.549;
 
+/** 미끄러지는 빠르기(m/s). from까지는 구르는 타이어가 늘 조금 미끄러지는 것이라 못 느끼고, most면 다 미끄러진 것이에요. */
+const SKID = { from: 1, most: 9 } as const;
+/** 앞뒤 바퀴가 땅 위에서 미끄러지는 정도 0..1. 잠기거나, 헛돌거나, 옆으로 쓸리면 커져요. */
+export function skidOf(car: Pick<Car, 'vx' | 'vy' | 'rollFront' | 'rollRear' | 'slipFront' | 'slipRear'>): { front: number; rear: number } {
+  const of = (roll: number, slip: number) => clamp((Math.hypot(roll - car.vx, Math.hypot(car.vx, car.vy) * Math.sin(slip)) - SKID.from) / (SKID.most - SKID.from), 0, 1);
+  return { front: of(car.rollFront, car.slipFront), rear: of(car.rollRear, car.slipRear) };
+}
+
 /** 바퀴가 이만큼 돌면 올리고, 내려서 이만큼도 안 돌면 내리는 회전수(rpm) */
 const SHIFT = { up: 5900, down: 3400 } as const;
 /** 지금처럼 빨라지거나 느려지면 soon초 뒤에 물려 있을 기어 */
