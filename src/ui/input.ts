@@ -3,11 +3,11 @@ import { clamp } from '../sim/random.ts';
 import type { Shake } from './rumble.ts';
 
 export type Action = 'pause' | 'restart' | 'view' | 'mute' | 'confirm' | 'back' | 'previous' | 'next' | 'less' | 'more' | 'hud' | 'full' | 'record' | 'wiper' | 'lens' | 'play' | 'nextSong' | 'previousSong';
-type Pedal = 'left' | 'right' | 'gas' | 'brake';
+type Pedal = 'left' | 'right' | 'gas' | 'brake' | 'hand';
 
 const KEYS: Record<string, Pedal> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake',
+  KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', Space: 'hand',
 };
 const ACTIONS: Record<string, Action> = { Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'view', KeyM: 'mute', Enter: 'confirm', ArrowUp: 'previous', ArrowDown: 'next',
   KeyH: 'hud', KeyF: 'full', KeyV: 'record', KeyE: 'wiper', KeyB: 'lens', KeyK: 'play', BracketRight: 'nextSong', BracketLeft: 'previousSong',
@@ -99,6 +99,8 @@ export class Input {
       if (isControl && !isMove && (e.target as HTMLInputElement).type === 'text') return;
       if (KEYS[e.code]) {
         if (isControl && !isMove) return;
+        // 메뉴에서는 Space가 고른 단추를 눌러요. 숨은 단추에 남은 초점은 달리는 동안 눌리지 않아야 해요.
+        if (e.code === 'Space' && e.target instanceof HTMLElement && e.target.matches('button, a, summary') && e.target.getClientRects().length) return;
         if (!e.repeat) this.spent.delete(e.code);
         if (!this.spent.has(e.code)) this.held.add(e.code);
         e.preventDefault();
@@ -172,8 +174,8 @@ export class Input {
 
   read(): Controls {
     const is = (pedal: Pedal) => this.held.has(`touch-${pedal}`) || [...this.held].some((code) => KEYS[code] === pedal);
-    const controls: Controls = {
-      steer: clamp(Number(is('right')) - Number(is('left')) + this.thumb, -1, 1), throttle: Number(is('gas')), brake: Number(is('brake')),
+    const controls: Required<Controls> = {
+      steer: clamp(Number(is('right')) - Number(is('left')) + this.thumb, -1, 1), throttle: Number(is('gas')), brake: Number(is('brake')), handbrake: Number(is('hand')),
     };
     const pad = findPad();
     if (!pad) return controls;
@@ -182,6 +184,7 @@ export class Input {
     if (!controls.steer && Math.abs(x) > 0.08) controls.steer = clamp(Math.sign(x) * ((Math.abs(x) - 0.08) / 0.92) ** 1.4, -1, 1);
     controls.throttle = Math.max(controls.throttle, pad.buttons[7].value);
     controls.brake = Math.max(controls.brake, pad.buttons[6].value);
+    controls.handbrake = Math.max(controls.handbrake, pad.buttons[5].value);
     return controls;
   }
 

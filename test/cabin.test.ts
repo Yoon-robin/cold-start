@@ -28,7 +28,8 @@ test('실내 두 화면은 한 번에 갱신하고, 출발 신호가 지난 뒤�
       triangles += (g.index?.count ?? g.attributes.position.count) / 3 * (mesh instanceof THREE.InstancedMesh ? mesh.count : 1);
       calls += Array.isArray(mesh.material) ? g.groups.length : 1;
     });
-    assert.ok(triangles <= 60000 && calls <= 16, `${triangles}개, ${calls}번`);
+    // 따로 움직이는 조각마다 한 번씩 그려요. 열일곱째는 당기면 움직이는 손 브레이크 손잡이예요.
+    assert.ok(triangles <= 60000 && calls <= 17, `${triangles}개, ${calls}번`);
     // three.js는 셰이더를 만드는 함수의 글이 같으면 같은 셰이더로 봐요. 차 안의 재질은 모두 같은 함수로 감싸여서, 표식이 없으면 화면에 거울의 셰이더가 붙어요.
     const kinds = new Map<string, THREE.Material>();
     cabin.group.traverse((mesh) => {
@@ -40,7 +41,7 @@ test('실내 두 화면은 한 번에 갱신하고, 출발 신호가 지난 뒤�
     });
     const draw = (now: number, wait: number, gear = 0) => {
       text.length = 0;
-      cabin.update({ now, wait, gear, time: 59.99, distance: 1750, kmh: 113, rpm: 5000, light: new THREE.Color(), sky: new THREE.Color(), steer: 0, wetness: .5, gust: { x: 0, z: 0 } }, 1/60);
+      cabin.update({ now, wait, gear, time: 59.99, distance: 1750, kmh: 113, rpm: 5000, light: new THREE.Color(), sky: new THREE.Color(), pull: 0, steer: 0, wetness: .5, gust: { x: 0, z: 0 } }, 1/60);
       return [...text];
     };
     cabin.settle(0);

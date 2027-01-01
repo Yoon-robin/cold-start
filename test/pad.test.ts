@@ -78,3 +78,9 @@ test('놓아도 쏠려 있는 스틱이 키로 꺾는 것을 덮지 않는다', 
   listeners.get('keyup')!({ code: 'ArrowLeft' });
   assert.ok(input.read().steer > 0);
 });
+
+test('RB는 손 브레이크이고, 다른 페달과 함께 눌린다', () => {
+  Object.assign(pad.buttons[7], { pressed: true, value: 0.6 });
+  Object.assign(pad.buttons[5], { pressed: true, value: 1 });
+  assert.deepEqual(input.read(), { steer: 0, throttle: 0.6, brake: 0, handbrake: 1 });
+});

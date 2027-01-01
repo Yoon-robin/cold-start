@@ -45,6 +45,9 @@ const HELP: Record<Assist, Help> = {
 /** 보조가 누운 차를 붙드는 손: 남은 각의 firm배를 꺾고, 도는 기세는 feel(초)만큼 앞질러 봐요. 브레이크를 밟는 동안에는 braking배만 눕혀요. 지나치면 counter(rad)까지 맞대요. */
 const HANDS = { firm: 2, feel: 0.7, braking: 0.6, counter: 0.25 } as const;
 
+/** 손 브레이크를 당기거나 놓는 빠르기(1/s) */
+const HAND_PULL = 6;
+
 /** handbrake는 당긴 만큼 0..1이에요. */
 export interface Controls { steer: number; throttle: number; brake: number; handbrake?: number }
 /** 앞 왼쪽, 앞 오른쪽, 뒤 왼쪽, 뒤 오른쪽 바퀴 */
@@ -64,8 +67,8 @@ export interface Car {
   x: number; z: number; psi: number;
   vx: number; vy: number; r: number;
   steer: number; hand: number;
-  /** brake는 밟은 만큼 0..1. 후진은 제외해요. */
-  throttle: number; brake: number;
+  /** brake는 밟은 만큼, pull은 손 브레이크를 당긴 만큼 0..1. 후진은 제외해요. */
+  throttle: number; brake: number; pull: number;
   gear: number; shift: number; rpm: number;
   /** 앞뒤 바퀴가 구르는 빠르기(m/s). 헛돌면 차보다 빠르고 잠기면 0이에요. */
   rollFront: number; rollRear: number;
@@ -77,7 +80,7 @@ export interface Car {
 }
 
 export function createCar(x: number, z: number, psi: number): Car {
-  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, gear: 0, shift: 0, rpm: CAR.idle, rollFront: 0, rollRear: 0, squat: 0, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
+  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, pull: 0, gear: 0, shift: 0, rpm: CAR.idle, rollFront: 0, rollRear: 0, squat: 0, wheelspin: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
 }
 
 const ratioOf = (gear: number): number => (gear < 0 ? 3.4 : CAR.gears[gear]) * CAR.final;
@@ -136,7 +139,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
   car.steer = approach(car.steer, aimWheels(car, help), STEER.rate * dt);
 
   // 변속기와 엔진
-  const pulled = clamp(input.handbrake ?? 0, 0, 1);
+  car.pull = approach(car.pull, clamp(input.handbrake ?? 0, 0, 1), HAND_PULL * dt);
   let gas = input.throttle, stop = input.brake;
   // 미끄러지는 중이면 먼저 브레이크로 세우고 나서 후진해요.
   if (speed < 0.6 && stop > 0.1 && gas < 0.1) car.gear = -1;
@@ -191,7 +194,7 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
   }
 
   // 엔진은 묶인 네 바퀴를 함께 돌리고 브레이크는 축마다 붙잡아요. 바퀴는 가벼워서 땅의 힘이 달라지는 것까지 넣어 풀어야 떨지 않아요.
-  const isSplit = pulled > 0.05, clutch = car.shift > 0 ? 0.1 : 1, gearing = (clutch * ratio) / CAR.wheelRadius;
+  const isSplit = car.pull > 0.05, clutch = car.shift > 0 ? 0.1 : 1, gearing = (clutch * ratio) / CAR.wheelRadius;
   const spun = Math.max(front.spun, isSplit ? 0 : rear.spun, 0) * (isReverse ? 0 : 1) + (isReverse ? Math.max(-front.spun, -rear.spun, 0) : 0);
   const isOver = car.rpm > CAR.redline || (isReverse && car.vx < -7);
   const push = isOver ? 0 : way * torque(car.rpm) * fit.power * LINE.loss * car.throttle * ease(spun, help.spin);
@@ -205,12 +208,12 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
   const brakeOn = (axle: typeof front, share: number) => press * share * ease(Math.hypot(Math.max(0, -axle.spun * Math.sign(car.vx)), axle.aside), help.lock);
   const engine = LINE.engine * ratio * ratio * clutch, drive = gearing * (push - back);
   const a = turn(car.rollFront, front, isSplit ? drive : drive / 2, brakeOn(front, BRAKE.front), isSplit ? engine : engine / 2);
-  const b = turn(car.rollRear, rear, isSplit ? 0 : drive / 2, brakeOn(rear, 1 - BRAKE.front) + pulled * BRAKE.hand * CAR.mass * G, isSplit ? 0 : engine / 2);
+  const b = turn(car.rollRear, rear, isSplit ? 0 : drive / 2, brakeOn(rear, 1 - BRAKE.front) + car.pull * BRAKE.hand * CAR.mass * G, isSplit ? 0 : engine / 2);
   const both = (a.roll * a.heavy + b.roll * b.heavy) / (a.heavy + b.heavy);
   car.rollFront = isSplit ? a.roll : both;
   car.rollRear = isSplit ? b.roll : both;
 
-  car.wheelspin += (clamp(spun * 1.6 - 0.4, 0, 1) - car.wheelspin) * Math.min(1, 9 * dt);
+  car.wheelspin += (clamp((spun - 0.08) * 1.5, 0, 1) - car.wheelspin) * Math.min(1, 9 * dt);
   const roll = clamp(speed / 4, 0, 1);
   car.slipFront = Math.atan(asideFront) * roll;
   car.slipRear = Math.atan(asideRear) * roll + car.wheelspin * 0.5;

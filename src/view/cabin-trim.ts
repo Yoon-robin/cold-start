@@ -39,9 +39,10 @@ export function trim(body: THREE.Group, mm: THREE.Group, m: Finishes) {
   part(lever, m.metal, dial([[18, -29], [18, 32], [11, 57], [8, 217], [16, 222], [16, 229]], 16).rotateX(-Math.PI/2), 0x6b7077);
   part(lever, m.trim, new THREE.SphereGeometry(26, 20, 14).translate(0, 240, 0), 0x25262b);
   batch(lever);
-  const brake = group(body, 76, 480, -241, -.12);
+  const brake = group(mm, 76, 480, -241, -.12);
   part(brake, m.metal, dial([[25, 0], [18, 52], [10, 224], [15, 238]], 12).rotateX(-Math.PI/2), 0x969daa);
   part(brake, m.cloth, dial([[16, 207], [17, 213], [16, 329], [18, 334], [18, 343], [0, 346]], 14).rotateX(-Math.PI/2), 0x303039);
+  batch(brake);
   part(body, m.cloth, new THREE.BoxGeometry(1620, 612, 65).translate(0, 566, -836), 0x141622);
-  return lever;
+  return { lever, brake };
 }

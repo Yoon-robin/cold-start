@@ -68,8 +68,8 @@ const OPEN = 3, WIDER = 1.5;
 const BOUNCE = 0.21;
 /** 차 뒤를 따라갈 때 남기는 눈가루. 진짜로는 앞이 안 보여요. */
 const THIN = 0.5;
-/** 출발하며 눈을 파헤치는 바퀴가 뒤로 던지는 빠르기(m/s) */
-const ROOST = 11;
+/** 헛도는 바퀴가 눈을 뒤로 던지는 빠르기(m/s)와 1초에 던지는 눈가루 */
+const ROOST = 11, DIG = 110;
 /** 떠 있는 눈가루가 되비추는 몫 */
 const SNOW_WHITE = 0.8;
 /** 길가에서 찍을 때 결승 불꽃의 세기. 카메라가 불꽃 옆에 서면 온 화면이 빨개져서 차가 안 보여요. */
@@ -687,7 +687,7 @@ export class World {
       this.cabin.isInside = this.view === 'cabin' && !this.isOutside;
       this.cabin.wear(drive.damage, false);
       this.cabin.update({
-        steer: car.steer, gear: car.gear, kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light, sky,
+        steer: car.steer, pull: car.pull, gear: car.gear, kmh: speed * 3.6, rpm: drive.rpm, now: this.now, light, sky,
         wait: drive.wait, time: drive.time, distance: drive.distance,
         gust: { x: car.ay, z: -car.ax }, wetness: (0.45 + storm * 0.4) * (1 - tunnel),
       }, dt);
@@ -781,12 +781,15 @@ export class World {
     const { car, slideAngle } = this.drive;
     const kick = smoothstep(0.12, 0.6, slideAngle), s = Math.sin(car.psi), c = Math.cos(car.psi);
     const amount = (1 - tunnel) * (this.preset.burst / 1200) * (this.isChase ? THIN : 1) * dt, roll = smoothstep(4, 18, speed);
-    const dig = car.throttle * smoothstep(0, 0.6, car.vx) * smoothstep(15, 3, car.vx), spin = 110 * dig, along = car.vx - ROOST * dig, vx = along * s + car.vy * c, vz = car.vy * s - along * c;
     const suck = smoothstep(6, 18, speed);
     // 앞바퀴의 눈은 문턱 아래로만 말려 나와요.
-    for (const [back, count, lift, pull] of [[CAR.rear + 0.3, roll * (90 + 170 * kick) + spin, kick, suck], [0.3 - CAR.front, roll * 30 + spin, 0, 0]]) for (const side of [-HALF_TRACK, HALF_TRACK]) {
-      const x = car.x - s * back + c * side, z = car.z + c * back + s * side;
-      this.burst.wake(x, this.drive.height(x, z), z, vx, vz, count * amount, lift, pull);
+    for (const [back, pace, count, lift, pull] of [[CAR.rear + 0.3, car.rollRear, 90 + 170 * kick, kick, suck], [0.3 - CAR.front, car.rollFront, 30, 0, 0]]) {
+      // 차보다 빨리 도는 바퀴는 헛도는 만큼 눈을 파헤쳐 뒤로 던져요.
+      const dig = smoothstep(1, 9, Math.abs(pace) - Math.abs(car.vx)), along = car.vx - Math.sign(pace) * ROOST * dig, vx = along * s + car.vy * c, vz = car.vy * s - along * c;
+      for (const side of [-HALF_TRACK, HALF_TRACK]) {
+        const x = car.x - s * back + c * side, z = car.z + c * back + s * side;
+        this.burst.wake(x, this.drive.height(x, z), z, vx, vz, (roll * count + DIG * dig) * amount, lift, pull);
+      }
     }
   }
 

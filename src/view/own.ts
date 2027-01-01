@@ -3,7 +3,7 @@ import { CAR } from '../sim/car.ts';
 import { PAINTS } from '../net/paints.ts';
 import { bendOf, crackOf, INTACT, isLost, type Damage, type Part } from '../sim/damage.ts';
 import type { Drive } from '../sim/drive.ts';
-import { hash, lerp, smoothstep } from '../sim/random.ts';
+import { clamp, hash, lerp, smoothstep } from '../sim/random.ts';
 import { crush, darken } from './crush.ts';
 import { Litter } from './litter.ts';
 import type { Surround } from './surround.ts';
@@ -370,7 +370,8 @@ export class Own {
   private readonly rub = { value: new THREE.Vector2() };
   private readonly crack = { value: new THREE.Vector2() };
   private seat: number | null = null;
-  private roll = 0;
+  /** 앞바퀴와 뒷바퀴가 돌아간 각(rad) */
+  private readonly turned = { front: 0, rear: 0 };
   /** 휠의 살이 구르며 번져 보이는 정도 0..1 */
   private readonly spin = { value: 0 };
   readonly driver: THREE.Mesh;
@@ -479,11 +480,14 @@ export class Own {
     this.air.value.copy(tint).multiplyScalar(lerp(DUSK, 1, lit));
     placeShade(this.group, this.shade, drive);
     placeBerms(this.group, this.berms, drive);
-    this.roll = (this.roll + Math.min(MOST_ROLL, (car.vx * dt) / CAR.wheelRadius)) % (2 * Math.PI);
+    // 헛돌거나 잠긴 바퀴는 차의 빠르기가 아니라 제 빠르기로 돌아요.
+    const turn = (angle: number, pace: number) => (angle + clamp((pace * dt) / CAR.wheelRadius, -MOST_ROLL, MOST_ROLL)) % (2 * Math.PI), fast = Math.min(Math.abs(car.rollFront), Math.abs(car.rollRear));
+    this.turned.front = turn(this.turned.front, car.rollFront);
+    this.turned.rear = turn(this.turned.rear, car.rollRear);
     // 화면이 느리면 덜 빨라도 바퀴가 다 돌지 못해요(MOST_ROLL). 그만큼 번져 보이게 해요.
     // 화면이 고르지 않아도 깜박이지 않게 또렷해질 때는 서서히 해요.
-    this.spin.value = Math.max(this.spin.value - dt * 10, smoothstep(6, 15, Math.abs(car.vx)), smoothstep(0.8, 1.5, (Math.abs(car.vx) * dt) / (CAR.wheelRadius * MOST_ROLL)));
-    for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, car.steer, this.roll, bendOf(this.damage, i));
+    this.spin.value = Math.max(this.spin.value - dt * 10, smoothstep(6, 15, fast), smoothstep(0.8, 1.5, (fast * dt) / (CAR.wheelRadius * MOST_ROLL)));
+    for (const [i, each] of this.wheels.entries()) poseWheel(each.matrix, i, car.steer, i < 2 ? this.turned.front : this.turned.rear, bendOf(this.damage, i));
     this.red.color.copy(TAIL).multiplyScalar(lerp(0.3, 3, car.brake) * Math.min(1, beam * 2.3));
     this.white.color.copy(HEADLAMP).multiplyScalar(beam);
   }

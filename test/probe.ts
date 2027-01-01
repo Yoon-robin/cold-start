@@ -14,12 +14,12 @@ export function createProbe(game: Game) {
     const { drive, world } = game;
     drive.road.extend(s + 700);
     const p = drive.road.at(s);
-    Object.assign(drive.car, { x: p.x + Math.cos(p.psi) * lat, z: p.z + Math.sin(p.psi) * lat, psi: p.psi, vx: v, vy: 0, r: 0, gear: 2, steer: 0, hand: 0 });
+    Object.assign(drive.car, { x: p.x + Math.cos(p.psi) * lat, z: p.z + Math.sin(p.psi) * lat, psi: p.psi, vx: v, vy: 0, r: 0, gear: 2, steer: 0, hand: 0, rollFront: v, rollRear: v, squat: 0 });
     drive.spot = { s, lat, index: Math.round((s - START) / STEP) };
     drive.outcome = null;
     drive.hold(0);
     // 눈보라가 앞지른 자리로 옮겨도 잡히지 않게 해요.
-    Object.assign(drive, { front: s - 250 });
+    Object.assign(drive, { front: s - 250, real: null, rest: 0 });
     world.settle();
     // 안 그러면 다시 보기가 아직 안 만든 풍경으로 뛰어 까맣게 보여요.
     game.clearTape();

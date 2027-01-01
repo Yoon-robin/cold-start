@@ -30,15 +30,15 @@ const touch = (...touches: object[]) => heard.get('touchmove')!({ touches });
 test('누르던 손가락은 결과 화면을 건너 다시 출발해도 같은 페달을 누른다', () => {
   const [onGas, onRight] = [finger(1, gas, 340), finger(2, right, 140)];
   touch(onGas, onRight);
-  assert.deepEqual(input.read(), { steer: 1, throttle: 1, brake: 0 });
+  assert.deepEqual(input.read(), { steer: 1, throttle: 1, brake: 0, handbrake: 0 });
   isShown = false;
   touch(onRight, onGas);
-  assert.deepEqual(input.read(), { steer: 1, throttle: 1, brake: 0 });
+  assert.deepEqual(input.read(), { steer: 1, throttle: 1, brake: 0, handbrake: 0 });
   touch(onGas);
   isShown = true;
-  assert.deepEqual(input.read(), { steer: 0, throttle: 1, brake: 0 });
+  assert.deepEqual(input.read(), { steer: 0, throttle: 1, brake: 0, handbrake: 0 });
   touch();
-  assert.deepEqual(input.read(), { steer: 0, throttle: 0, brake: 0 });
+  assert.deepEqual(input.read(), { steer: 0, throttle: 0, brake: 0, handbrake: 0 });
 });
 
 test('핸들 단추는 누르면 끝까지 꺾이고, 민 만큼 풀리다가 옆 단추에 닿으면 반대로 끝까지 꺾인다', () => {
