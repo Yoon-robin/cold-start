@@ -88,6 +88,42 @@ test('먼 언덕에도 땅끝까지 숲이 서고, 그 나무는 가까이 왔�
   assert.ok(far.length > 2000 && far.every((t) => seen.has(key(t))), `${far.filter((t) => !seen.has(key(t))).length}그루가 빠졌어요`);
 });
 
+test('이웃한 나무는 키가 비슷하고, 숲마다 키가 다르고, 어린나무는 차도 밖에 무리 지어 선다', () => {
+  const gaps: number[] = [], tops: number[] = [];
+  let sprouts = 0, lonely = 0;
+  for (const seed of [261230, 3377, 1234]) {
+    const road = new Road(seed), trees = new Trees(165);
+    road.extend(2800);
+    trees.reset(new Forest(road));
+    trees.grow({ map: new Texture(), shapes: evergreens() });
+    for (let s = 100; s < 2600; s += 120) {
+      const p = road.at(s), stand: { x: number; z: number; tall: number }[] = [];
+      trees.update(p.x, p.z);
+      const young = [...trees.cellsNear(p.x, p.z, 60)].flat().filter((t) => t.species === 'sapling');
+      for (const t of young) {
+        const away = Math.min(...road.samples.map((q) => Math.hypot(q.x - t.x, q.z - t.z)));
+        assert.ok(t.radius === 0 && away > 7.5, `길 ${seed} ${s} m 둘레: 어린나무가 길에서 ${away.toFixed(1)} m에`);
+        sprouts++;
+        if (!young.some((o) => o !== t && Math.hypot(o.x - t.x, o.z - t.z) < 5)) lonely++;
+      }
+      // 처음 다섯은 잎 진 나무, 여섯째는 덤불이에요. 키가 6 m를 넘는 것만 봐요.
+      for (const mesh of trees.group.children.slice(6) as InstancedMesh[]) for (let i = 0; i < mesh.count; i++) {
+        const m = new Matrix4(), at = new Vector3();
+        mesh.getMatrixAt(i, m); at.setFromMatrixPosition(m);
+        const tall = 12 * new Vector3().setFromMatrixColumn(m, 1).length();
+        if (Math.hypot(at.x - p.x, at.z - p.z) < 60 && tall > 6.6) stand.push({ x: at.x, z: at.z, tall });
+      }
+      for (const a of stand) for (const b of stand) if (a !== b && Math.hypot(a.x - b.x, a.z - b.z) < 9) gaps.push(Math.abs(a.tall - b.tall) / Math.max(a.tall, b.tall));
+      tops.push(...stand.map(({ tall }) => tall));
+    }
+  }
+  gaps.sort((a, b) => a - b); tops.sort((a, b) => a - b);
+  const part = (list: number[], t: number) => list[Math.floor(list.length * t)];
+  assert.ok(part(gaps, 0.5) < 0.12, `이웃의 키 차이 가운데 값 ${(part(gaps, 0.5) * 100).toFixed(0)}%`);
+  assert.ok(part(tops, 0.95) / part(tops, 0.05) > 1.7, `숲마다의 키 ${part(tops, 0.05).toFixed(1)}~${part(tops, 0.95).toFixed(1)}`);
+  assert.ok(sprouts > 300 && lonely / sprouts < 0.1, `어린나무 ${sprouts}그루 가운데 외톨이 ${lonely}`);
+});
+
 /** 곧은 난간 64 m에 얹힌 눈을, 붙어 있는 삼각형끼리 모은 덩이 */
 function snowOnRail() {
   const road = new Road(1234), parts = batches();

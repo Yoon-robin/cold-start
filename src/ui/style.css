@@ -627,6 +627,14 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   #resultMain { font-size: 3rem; margin-block: .375rem .5rem; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
   #resultMore { gap: 0 .75rem; } #resultMore div { padding-block: .25rem; } #resultMore dt { font-size: .75rem; }
   #bends { margin-top: .25rem; } #bends svg { height: 2.5rem; } #bends figcaption { gap: .125rem; font-size: .8125rem; } #bends p { display: flex; flex-wrap: wrap; gap: .25rem; justify-content: space-between; width: 100%; } #bends p span { display: none; }
+  /* 수치가 셋을 넘으면 두 줄로 쌓여서 부서진 차를 가려요. 화면을 가로질러 한 줄로 놓고, 길의 윤곽은 제목 옆으로 올려요. */
+  #result:not(:has(#board:not([hidden]))):has(#resultMore > :nth-child(3)) {
+    > div:nth-child(2) { display: contents; }
+    #bends { grid-area: 1 / 2; align-self: end; margin: 0 0 .5rem; }
+    #resultMore { grid-area: 2 / 1 / auto / -1; display: flex; }
+    #resultMore div { flex: 1 1 auto; }
+    #resultMore div:has(button) { display: flex; gap: .75rem; align-items: center; }
+  }
   #board { margin: 0; } #board li { grid-template-columns: 1.625rem 2.125rem 1fr auto; column-gap: .25rem; padding: .1875rem .375rem; font-size: .9375rem; }
   #board span:last-child, #board span:first-child { font-size: 1rem; }
   #result .row { display: flex; flex-wrap: nowrap; grid-column: 1 / -1; margin-top: .625rem; }
