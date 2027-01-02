@@ -22,7 +22,8 @@ export interface Person extends Site {
   facing: number; variant: number; height: number; mood: Mood;
   role: 'fan' | 'marshal' | 'photographer';
 }
-export interface Tape { from: number; to: number; side: Side; lat: number }
+/** 관중 한 무리 앞에 친 테이프 */
+export interface Tape { from: number; to: number; side: Side; lat: number; people: readonly Person[] }
 export interface Board { s: number; side: Side; kind: 'arrow' | 'bales' | 'warning' | 'finish' | 'stop' | 'clock' }
 interface Knot { s: number; people: Person[]; fire?: Site }
 export interface Stage {
@@ -60,7 +61,11 @@ export function buildStage(road: Road, forest: Forest): Stage {
   const { crowds, tapes, boards, marshals } = stage;
   const stops = [0, 1, 2].map(n => stopAt(road, forest, n));
   const houses = [...new Set(road.samples.filter(p => p.s <= SPRINT + 60).map(p => p.land))].flatMap(l => housesOf(road, l));
-  const near = (a: Site, b: Site) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2 < .54 ** 2;
+  /** 어깨가 닿게 붙어 서지만 몸은 겹치지 않아요. 산비탈에서는 한 칸(0.82 m) 안이면 같은 줄에 서요. */
+  function isTight(a: Site, b: Site): boolean {
+    const { psi } = road.at(a.s), x = b.x - a.x, z = b.z - a.z;
+    return Math.abs(x * Math.cos(psi) + z * Math.sin(psi)) < .82 && Math.abs(x * Math.sin(psi) - z * Math.cos(psi)) < .46;
+  }
 
   const signs: { s: number; side: number }[] = [];
   for (const n of road.notes) if (n.kind === 'corner' && n.s < SPRINT + 50) {
@@ -129,14 +134,20 @@ export function buildStage(road: Road, forest: Forest): Stage {
     // 난간 뒤는 발 디딜 데가 한 줄뿐이에요. 산비탈에서는 층층이 서고, 비탈이 아니면 눈밭으로 물러나요.
     for (const base of road.at(s).rail === side ? [BEHIND.rail] : [BEHIND.bank, BEHIND.tape]) {
       const people: Person[] = [], isOpen = base !== BEHIND.rail;
-      // 줄을 맞추면 복제한 인형 같아요. 아는 사람끼리 두세 무리로 뭉치고 사이는 비어요.
-      const knots = [-6.6 + rng() * 2.4, -.8 + rng() * 2.2, 5 + rng() * 2.4];
-      for (let i = 0; i < 200 && people.length < target; i++) {
-        const at = s + clamp(knots[i % 3] + (rng() + rng() + rng() - 1.5) * 3, -10.4, 10.4);
-        const q = site(at, side * (base + (isOpen ? rng() ** 1.4 * 2.7 : rng() * .16)));
-        if (!q || people.some(a => near(a, q))) continue;
+      // 고르게 늘어서면 세워 둔 인형 같아요. 사진의 관중은 0.57 m씩 떨어져 넷에서 열둘씩 어깨를 맞대고, 혼자 선 사람은 드물어요. 먼저 온 사람의 옆이나 뒤에 다음 사람이 붙어 서요.
+      const knots = [-6.6 + rng() * 2.4, -.8 + rng() * 2.2, 5 + rng() * 2.4].map((from) => ({ from, people: [] as Person[] }));
+      for (let i = 0; i < 500 && people.length < target; i++) {
+        const knot = knots[Math.floor(rng() ** 1.3 * 3)], beside = rng() < .93 ? knot.people[Math.floor(rng() * knot.people.length)] : undefined;
+        const isBehind = isOpen && rng() < .4, way = rng() < .5 ? -1 : 1;
+        // 굽이 안쪽에서는 길을 따라 잰 거리보다 실제로 더 가까워요.
+        const at = beside ? beside.s + way * (isBehind ? rng() * .4 : .47 + rng() * .2) / (1 - road.at(beside.s).k * beside.lat) : s + knot.from + (rng() - .5) * 2;
+        const back = beside ? Math.abs(beside.lat) - base + (isBehind ? (rng() < .22 ? -1 : 1) * (.82 + rng() * .1) : (rng() - .5) * .3) : rng() * 1.6;
+        const q = Math.abs(at - s) < 10.4 && site(at, side * (base + clamp(back, 0, isOpen ? 2.7 : .16)));
+        if (!q || people.some(a => isTight(a, q))) continue;
         const r = rng();
-        people.push(person(q, r < .48 ? 'still' : r < .76 ? 'cheer' : r < .93 ? 'film' : 'horn'));
+        const one = person(q, r < .48 ? 'still' : r < .76 ? 'cheer' : r < .93 ? 'film' : 'horn');
+        knot.people.push(one);
+        people.push(one);
       }
       if (people.length >= 6) return people;
     }
@@ -151,7 +162,7 @@ export function buildStage(road: Road, forest: Forest): Stage {
     people[1].mood = 'flag';
     if (s === home && side > 0) people[2].mood = 'flare';
     crowds.push({ s, people });
-    tapes.push({ from: s - 11, to: s + 11, side, lat: side * tapeOf(people) });
+    tapes.push({ from: s - 11, to: s + 11, side, lat: side * tapeOf(people), people });
   }
   for (const { s, turn } of choices) {
     if (crowds.length === 14) break;
@@ -171,7 +182,7 @@ export function buildStage(road: Road, forest: Forest): Stage {
       m.role = 'marshal'; m.mood = 'flag'; marshals.push(m);
     }
     crowds.push({ s, people });
-    tapes.push({ from: s - 12, to: s + 12, side, lat: side * tapeOf(people) });
+    tapes.push({ from: s - 12, to: s + 12, side, lat: side * tapeOf(people), people });
     if (turn) boards.push({ s: s - 13, side: -turn as Side, kind: 'arrow' });
   }
   let fires = 0;

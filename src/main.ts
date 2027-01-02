@@ -601,10 +601,20 @@ function openPause(): void {
   get('openFinder').hidden = lobby.isRacing;
   get('quit').lastChild!.textContent = lobby.isIn ? '방 나가기' : '메뉴로';
   get('closeSettings').hidden = screen !== 'menu';
+  const here = get('here'), map = here.querySelector('svg')!;
+  here.hidden = screen === 'menu' || drive.mode !== 'sprint' || lobby.isRacing;
+  if (!here.hidden) {
+    const distance = clamp(drive.spot.s, 0, SPRINT);
+    map.innerHTML = drawMap(course.road, { distance, isHere: true });
+    here.querySelector('figcaption')!.textContent = `정상까지 ${formatDistance(SPRINT - distance)} 남음`;
+  }
   if (screen === 'driving' || screen === 'finder') show('paused');
   pauseBox.classList.toggle('racing', lobby.isRacing);
   get('voiceNote').textContent = voice.isAvailable ? '기기에 있는 음성으로 코너를 미리 알려 줘요' : '이 기기에는 한국어 음성이 없어요';
   pauseBox.showModal();
+  // 길마다 모양이 달라서, 그린 데에 꼭 맞춰야 오른쪽 끝이 글과 맞아요.
+  const { x, y, width, height } = map.getBBox();
+  if (!here.hidden) map.setAttribute('viewBox', `${x - 3} ${y - 3} ${width + 6} ${height + 6}`);
 }
 
 function closePause(): void {

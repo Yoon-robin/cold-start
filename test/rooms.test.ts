@@ -193,6 +193,7 @@ test('게임 옆의 그림은 종류를 알려 주며 보내고, 적어 두지 �
 test('게임 화면이 부르는 그림을 서버가 모두 내준다', () => {
   const page = 'index.html', called = [...readFileSync(page, 'utf8').matchAll(/(?:src|srcset|href)="(\/[\w-]+\.(?!ts")\w+)"/g)].map(([, path]) => path), files = loadBeside('public/index.html');
   assert.ok(called.includes('/night.webp'), '여는 화면의 사진이 없어요');
+  assert.ok(files.has('/three-LICENSE.txt'), 'three.js의 라이선스를 못 봐요');
   assert.deepEqual(called.filter((path) => !files.has(path)), []);
 });
 

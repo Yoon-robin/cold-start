@@ -36,16 +36,29 @@ const lumpAt = (s: number, seed: number) => noise1(s / 0.62, seed + 40) + 0.7 * 
 /** k번째 칸에서 사람이 디디는 두 줄: 앞 끝에서의 거리, 밟혀 꺼진 깊이, 결의 씨앗. y는 그 칸의 높이(treadAt) */
 const SOLES = [[0.34, 0.03, 6.8], [0.56, 0.01, 11.2]] as const;
 const soleAt = (road: Road, p: Sample, s: number, side: number, k: number, y: number, [at, drop]: (typeof SOLES)[number]) => Math.max(y - drop, groundAt(road, p, s, side * (frontAt(s, k) + at)) + 0.07);
-/** 신발이 다진 눈에 잠기는 깊이(m) */
-const SINK = 0.07;
+/** 칸의 앞면이 허물어져 누운 정도 */
+const leanAt = (s: number, k: number) => 0.08 + 0.3 * smoothstep(-0.35, 0.55, noise1(s / 1.7, 330 + k));
+/** 칸의 앞 끝에서 윗면이 시작되는 데까지(m) */
+const lipAt = (s: number, k: number) => 0.06 + 0.34 * leanAt(s, k);
+/** 신발이 다진 눈에 잠기는 깊이와, 사람이 선 데의 칸 끝이 발에 차여 무너진 깊이(m). 끝이 말짱하면 길에서 올려다볼 때 흰 선이 발목을 반듯하게 잘라서 떠 보여요. */
+const SINK = 0.07, KICKED = 0.1;
+/** 길에서 lat(m) 떨어진 사람이 선 칸 */
+const tierAt = (lat: number) => Math.floor((Math.abs(lat) - FROM) / DEEP);
+/** s(m)에서 k번째 칸에 선 사람의 발이 얼마나 가까운지 0..1 */
+const pressAt = ({ people }: Tape, s: number, k: number) => people.reduce((most, p) => tierAt(p.lat) === k ? Math.max(most, smoothstep(0.4, 0.1, Math.abs(p.s - s))) : most, 0);
 
-/** 길 옆 lat(m)에 선 사람이 딛는 자리. 칸 끝에 선 사람은 안쪽으로 조금 당겨요. y는 신발 바닥이라 눈보다 조금 낮아요. 평평한 눈밭이라 계단이 없으면 null */
+/** k번째 칸의 앞 끝 높이. 발에 차여 무너진 데도 밑의 땅보다는 높아요. */
+const edgeAt = (road: Road, p: Sample, s: number, side: number, k: number, y: number, press: number) => Math.max(y + 0.01 - KICKED * press, Math.min(y + 0.01, groundAt(road, p, s, side * (frontAt(s, k) + lipAt(s, k))) + 0.07));
+
+/** 길 옆 lat(m)에 선 사람이 딛는 자리. 사람들은 칸의 앞 끝까지 나와 서요. y는 신발 바닥이라 눈보다 조금 낮아요. 평평한 눈밭이라 계단이 없으면 null */
 export function stepAt(road: Road, tape: Tape, s: number, lat: number): { lat: number; y: number } | null {
-  const side = Math.sign(lat), at = (Math.abs(lat) - FROM) / DEEP, k = Math.floor(at);
+  const side = Math.sign(lat), at = (Math.abs(lat) - FROM) / DEEP, k = tierAt(lat);
   if (!hasLedge(tape) || k < 0 || k >= COUNT) return null;
-  const p = road.at(s), tread = treadAt(road, s, side, k), back = DEEP * (0.33 + 0.24 * (at - k));
+  const p = road.at(s), tread = treadAt(road, s, side, k), lip = lipAt(s, k), back = lip + 0.06 + 0.2 * (at - k);
   const [near, far] = SOLES.map((sole) => soleAt(road, p, s, side, k, tread, sole) + 0.03 * lumpAt(s, 11 * k + sole[2]));
-  return { lat: side * (frontAt(s, k) + back), y: near + (far - near) * clamp((back - SOLES[0][0]) / (SOLES[1][0] - SOLES[0][0]), 0, 1) - sagAt(tape, s) - SINK };
+  const edge = edgeAt(road, p, s, side, k, tread, pressAt(tape, s, k)) + 0.03 * lumpAt(s, 11 * k + 6), [from, to] = SOLES.map((sole) => sole[0]);
+  const y = back < from ? edge + (near - edge) * clamp((back - lip) / (from - lip), 0, 1) : near + (far - near) * clamp((back - from) / (to - from), 0, 1);
+  return { lat: side * (frontAt(s, k) + back), y: y - sagAt(tape, s) - SINK };
 }
 
 /** 테이프를 멀리 친 눈밭은 평평해서 계단이 없어요. */
@@ -75,13 +88,13 @@ export function ledges(b: Batch, road: Road, tape: Tape, from: number, to: numbe
     for (let k = 0; k < COUNT; k++) {
       const front = frontAt(s, k), y = k < count ? treadAt(road, s, side, k) : p.y - 3, rise = y - under;
       // 허물어진 데는 앞면이 누워요.
-      const lean = 0.08 + 0.3 * smoothstep(-0.35, 0.55, noise1(s / 1.7, 330 + k)), seed = 11 * k;
+      const lean = leanAt(s, k), seed = 11 * k, press = k < count ? pressAt(tape, s, k) : 0;
       point(front - 0.02 - 0.56 * lean, under + (k ? 0.02 : -0.08), 0.62, seed, 0.03);
-      point(front - 0.3 * lean, under + 0.36 * rise, 0.86, seed + 2, 0.07);
-      point(front + 0.02, under + 0.8 * rise, 1.02, seed + 4, 0.06);
-      point(front + 0.06 + 0.34 * lean, y + 0.01, 1.06, seed + 6);
+      point(front - 0.3 * lean, under + 0.36 * rise, 0.86 - 0.1 * press, seed + 2, 0.07);
+      point(front + 0.02, under + 0.8 * rise - 0.06 * press, 1.02 - 0.3 * press, seed + 4, 0.06);
+      point(front + lipAt(s, k), press ? edgeAt(road, p, s, side, k, y, press) : y + 0.01, 1.06 - 0.5 * press, seed + 6);
       // 발자국이 모인 데는 눌려서 더 어두워요.
-      const worn = 0.58 + 0.26 * clamp(noise1(s / 0.6, seed + 7) + 0.5, 0, 1);
+      const worn = (0.58 + 0.26 * clamp(noise1(s / 0.6, seed + 7) + 0.5, 0, 1)) * (1 - 0.3 * press);
       for (const sole of SOLES) point(front + sole[0], soleAt(road, p, s, side, k, y, sole), worn, seed + sole[2]);
       under = y;
     }
@@ -101,7 +114,8 @@ function crumble(b: Batch, road: Road, { side }: Tape, from: number, to: number)
   const rng = createRng(road.seed + Math.round(from * 7) + 5);
   for (let s = from + rng() * 0.3; s < to; s += 0.05 + rng() * 0.22) {
     const p = road.at(s), k = p.rail === side ? 0 : Math.floor(rng() ** 1.8 * COUNT);
-    const r = 0.03 + 0.11 * rng() ** 2.5, lat = frontAt(s, k) - 0.06 - rng() * (k ? 0.24 : 0.42);
+    // 큰 덩어리는 앞면 밑에 그대로 있고 잔 것만 굴러가요. 그래야 그 칸에 선 사람의 신발을 덮지 않아요.
+    const r = 0.03 + 0.11 * rng() ** 2.5, lat = frontAt(s, k) - 0.06 - rng() * (k ? 0.27 - 1.5 * r : 0.42);
     const floor = (k ? treadAt(road, s, side, k - 1) : groundAt(road, p, s, side * lat)) - p.y;
     const f = frame(p, side * lat, floor), base = b.size, n = r < 0.06 ? 4 : 6, turn = rng() * 6.28, light = 0.84 + rng() * 0.3;
     for (let j = 0; j < n; j++) {

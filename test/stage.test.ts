@@ -78,8 +78,46 @@ test('마흔 길에서 관중이 테이프 뒤에 서고 나무·집·정류장�
   }
 });
 
+test('관중은 사진처럼 어깨를 맞대고 뭉쳐 서고, 혼자 선 사람은 드물다', () => {
+  const gaps: number[] = [];
+  for (let i = 0; i < 12; i++) {
+    const { road, forest } = new Course(i * 41 + 3);
+    for (const { people } of buildStage(road, forest).crowds) for (const p of people) gaps.push(Math.min(...people.filter((q) => q !== p).map((q) => Math.hypot(q.x - p.x, q.z - p.z))));
+  }
+  gaps.sort((a, b) => a - b);
+  const mid = gaps[gaps.length >> 1];
+  // 몬테카를로 랠리의 관중은 0.57 m씩 떨어져 서요.
+  assert.ok(mid > .5 && mid < .64, `옆 사람까지 ${mid.toFixed(2)} m`);
+  assert.ok(gaps[0] > .33, `${gaps[0].toFixed(2)} m로 겹쳐 서요`);
+  assert.ok(gaps.filter((gap) => gap > 1).length < gaps.length * .12, '혼자 선 사람이 많아요');
+});
+
+test('앞줄의 몇만 쪼그려 앉고, 난간 뒤에서는 모두 선다', () => {
+  let low = 0, all = 0;
+  for (const code of [3, 225, 1234, 261231]) {
+    const course = new Course(code), stage = buildStage(course.road, course.forest), crowd = new Crowd();
+    for (const c of stage.crowds) {
+      // 난간이 중간에 끊기는 무리는 건너뛰어요.
+      const [isRail, ...rest] = new Set(c.people.map((p) => course.road.at(p.s).rail === Math.sign(p.lat)));
+      if (rest.length) continue;
+      crowd.reset(course.road, { ...stage, crowds: [c], marshals: [], tapes: [stage.tapes[stage.crowds.indexOf(c)]] });
+      const drive = placeAt(course, c.s, 0, 0, 'sprint');
+      crowd.update(.016, 0, drive);
+      for (const mesh of crowd.group.children.slice(0, -1) as InstancedMesh[]) for (let i = 0; i < mesh.count; i++) {
+        const { action, puff } = mesh.geometry.attributes;
+        if (action.getX(i) === 4) continue;
+        all++;
+        if (!puff.getZ(i)) continue;
+        low++;
+        assert.ok(!isRail && [0, 2].includes(action.getX(i)), '난간 뒤에서나 깃발을 들고 앉았어요');
+      }
+    }
+  }
+  assert.ok(low > all * .04 && low < all * .2, `${all}명 가운데 ${low}명`);
+});
+
 test('비탈의 관중은 층층이 나뉘어 눈 계단을 딛고, 바위에 묻히거나 길보다 낮은 데 숨지 않는다', () => {
-  const rows = [0, 0, 0, 0], sunk: number[] = [];
+  const rows = [0, 0, 0, 0], sunk: number[] = [], shown: number[] = [];
   for (const code of [1234, 225, 50, 261231]) {
     const { road, forest } = new Course(code);
     road.extend(4800);
@@ -90,7 +128,8 @@ test('비탈의 관중은 층층이 나뉘어 눈 계단을 딛고, 바위에 �
       const isRail = road.at(crowds[i].s).rail === tape.side;
       if (isRail) assert.ok(people.every((p) => p.y > road.at(p.s).y - .2), `${code}: 난간 뒤 관중이 길보다 낮아요`);
       else for (const p of people) rows[Math.floor((Math.abs(p.lat) - 6.22) / .82)]++;
-      const found = people.map(() => -Infinity);
+      // 앞 절반은 발 디딘 데, 뒤 절반은 거기서 길 쪽으로 12 cm 앞이에요.
+      const spots = [...people, ...people.map((p) => ({ ...p, lat: p.lat - .12 * tape.side }))], tops = spots.map(() => -Infinity);
       for (let from = Math.floor(tape.from / LENGTH) * LENGTH; from < tape.to; from += LENGTH) {
         const job = banks(batch, road, from, tapes);
         let step = job.next();
@@ -98,24 +137,27 @@ test('비탈의 관중은 층층이 나뉘어 눈 계단을 딛고, 바위에 �
         const { position: at, uv } = step.value!.attributes, index = step.value!.index!;
         for (let j = 0; j < index.count; j += 3) {
           const [a, b, c] = [0, 1, 2].map((k) => index.getX(j + k)), isRock = uv.getX(a) === 1;
-          for (const [k, { s, lat, y }] of people.entries()) {
+          for (const [k, { s, lat, y }] of spots.entries()) {
             const r = road.at(s), x = r.x + Math.cos(r.psi) * lat, z = r.z + Math.sin(r.psi) * lat;
             if (Math.abs(at.getX(a) - x) > 3 || Math.abs(at.getZ(a) - z) > 3) continue;
             const area = (at.getZ(b) - at.getZ(c)) * (at.getX(a) - at.getX(c)) + (at.getX(c) - at.getX(b)) * (at.getZ(a) - at.getZ(c));
             const u = ((at.getZ(b) - at.getZ(c)) * (x - at.getX(c)) + (at.getX(c) - at.getX(b)) * (z - at.getZ(c))) / area, v = ((at.getZ(c) - at.getZ(a)) * (x - at.getX(c)) + (at.getX(a) - at.getX(c)) * (z - at.getZ(c))) / area;
             if (!(u >= 0 && v >= 0 && u + v <= 1)) continue;
             const top = u * at.getY(a) + v * at.getY(b) + (1 - u - v) * at.getY(c);
-            assert.ok(!isRock || top < y, `${code} ${s.toFixed(0)} m: 관중이 바위에 묻혀요`);
-            if (!isRock) found[k] = Math.max(found[k], top - y);
+            assert.ok(!isRock || k >= people.length || top < y, `${code} ${s.toFixed(0)} m: 관중이 바위에 묻혀요`);
+            if (!isRock) tops[k] = Math.max(tops[k], top - y);
           }
         }
       }
       // 신발 바닥은 눈에 조금 잠겨요. 눈보다 높으면 떠 보이고, 깊으면 다리가 잘려 보여요. 떨어진 눈덩이가 발을 덮은 데만 더 깊어요.
-      sunk.push(...found);
+      const found = tops.slice(0, people.length);
+      sunk.push(...found); shown.push(...tops.slice(people.length));
       for (const [k, gap] of found.entries()) assert.ok(gap > 0 && gap < .18, `${code} ${people[k].s.toFixed(0)} m: 신발이 눈에 ${gap.toFixed(2)} m 잠겨요`);
     }
   }
   assert.ok(sunk.filter((gap) => gap > .05 && gap < .1).length > sunk.length * .9, '신발이 눈에 잠기는 깊이가 들쭉날쭉해요');
+  // 칸의 끝이 발보다 높으면 길에서 올려다볼 때 흰 선이 발목을 잘라서 떠 보여요.
+  assert.ok(shown.filter((gap) => gap < .08).length > shown.length * .8, '눈 계단의 끝이 발을 가려요');
   const all = rows.reduce((a, b) => a + b);
   assert.ok(rows.every((n) => n > all * .1 && n < all * .5), `층마다 ${rows}`);
 });

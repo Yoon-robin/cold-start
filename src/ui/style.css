@@ -395,6 +395,9 @@ dialog.looking :is(header, #pauseRow, .tabs), .looking .pages section > :not(:ha
 .look { transition: background .3s, box-shadow .3s, border-color .3s; }
 .looking .look:has(.moving) { background: var(--night); border-color: transparent; box-shadow: 0 0 0 .75rem var(--night); }
 dialog header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+#here { flex: 1; max-width: 21rem; margin: 0; text-align: right; } #here svg { display: block; width: 100%; height: 3.25rem; overflow: visible; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+#here .line { stroke: #eef3f759; } #here .tunnel { stroke: none; } #here .ran { stroke: var(--snow); } #here :is(.from, .top) { fill: var(--snow); stroke: none; } #here .here { fill: var(--lamp); stroke: var(--night); stroke-width: 3; }
+#here figcaption { margin-top: .25rem; font: 400 .9375rem/1.25 "Cold Start", var(--korean); color: var(--dim); }
 dialog .row { margin: .875rem 0 .25rem; } dialog .tools { margin: .25rem 0 0; }
 .tabs button:not(.go) { background: none; box-shadow: inset 0 -.0625rem #eef3f745; border-radius: 0; color: var(--dim); }
 .tabs button[aria-selected=true]:not(.go) { color: var(--snow); }

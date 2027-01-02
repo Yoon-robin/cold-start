@@ -202,6 +202,7 @@ export class Stageworks {
 
   /** 코드로 그린 관중을 받은 사람 모델로 바꿔요. */
   seat(people: People) { this.crowd.seat(people); }
+  light(headlight: T.SpotLight) { this.crowd.light(headlight); }
 
   /** 지금 자리에서 들리는 관중. 관중이 없는 주행이면 null */
   hear(drive: Drive): Fans | null { return drive.mode === 'sprint' && this.stage ? hearFans(this.stage, drive) : null; }

@@ -18,6 +18,12 @@ test('벌고 잃은 굽이만 저마다의 색으로 칠하고, 거의 같은 �
   assert.deepEqual([...svg.matchAll(/class="(ran|lost|won)"/g)].map((m) => m[1]), ['ran', 'lost', 'won']);
 });
 
+test('멈춤 창의 길 그림에는 지금 자리만 점으로 찍는다', () => {
+  const road = new Road(42), spot = (distance: number) => Number(/class="here" transform="translate\(([\d.]+)/.exec(drawMap(road, { distance, isHere: true }))?.[1]);
+  assert.ok(spot(0) < spot(900) && spot(900) < spot(2900));
+  assert.ok(!/class="(here|ran)"/.test(drawMap(road)));
+});
+
 test('정상에 못 닿은 판만 멈춘 자리를 그린다', () => {
   const road = new Road(42), stop = (distance: number, isStopped: boolean) => /class="stop" transform="translate\(([\d.]+)/.exec(drawMap(road, { distance, bends: [], isStopped }))?.[1];
   assert.equal(stop(900, false), undefined);

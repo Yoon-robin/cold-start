@@ -743,6 +743,7 @@ export class World {
     this.headlight.position.x = (right - left) * 0.5;
     this.steam(dt);
     this.headlight.distance = THROW[this.isOutside && !this.isChase ? 'roadside' : 'seat'];
+    this.stage.light(this.headlight);
     this.deer.update(dt, this.now, drive.course, spot.s, speed, this.isOutside && !this.isChase ? 0 : beam, eye, [this.rival.group, ...this.friends.group.children].filter((car) => car.visible), this.burst);
     this.snowfall.light.uBeam.value = beam;
     this.snowfall.light.uAir.value.copy(this.fog.color);

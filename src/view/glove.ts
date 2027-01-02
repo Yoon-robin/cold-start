@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothstep } from '../sim/random.ts';
 
 /** 핸들 테의 굵기(반지름, mm) */
 const RIM = 16.4;
@@ -62,8 +63,8 @@ function hide(p: THREE.Vector3, radius: number): number {
   return Math.max(d, -rim(p, radius));
 }
 
-/** 테를 쥔 오른손 장갑. radius는 핸들의 반지름(mm) */
-export function gloveSkin(radius: number, tint: THREE.Color): THREE.BufferGeometry {
+/** 테를 쥔 오른손 장갑. radius는 핸들의 반지름(mm), fabric은 손등에서 엄지 옆까지 감싼 천의 빛깔이에요. 손가락과 손바닥은 leather예요. */
+export function gloveSkin(radius: number, leather: THREE.Color, fabric = leather): THREE.BufferGeometry {
   const low = V(-46, -82, -52), size = [35, 53, 53], [nx, ny, nz] = size;
   const field = new Float32Array(nx * ny * nz), p = V(0, 0, 0);
   for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz;) {
@@ -100,12 +101,15 @@ export function gloveSkin(radius: number, tint: THREE.Color): THREE.BufferGeomet
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  const n = V(0, 0, 0), color = new Float32Array(count * 3), uv = new Float32Array(count * 2);
+  const n = V(0, 0, 0), tint = new THREE.Color(), color = new Float32Array(count * 3), uv = new Float32Array(count * 2);
   for (let i = 0; i < count; i++) {
     p.fromArray(pos, i * 3);
     uv.set([(p.dot(across) + p.dot(back)) / 95, p.dot(forward) / 95], i * 2);
+    n.fromBufferAttribute(geo.attributes.normal, i);
+    const along = (p.x - knuckle.x) * forward.x + (p.y - knuckle.y) * forward.y + (p.z - knuckle.z) * forward.z;
+    tint.copy(leather).lerp(fabric, smoothstep(0.12, 0.3, n.dot(back) + n.dot(across)) * smoothstep(-15, -19, along));
     // 손가락 사이와 테에 눌린 자리에는 빛이 덜 들어요.
-    p.addScaledVector(n.fromBufferAttribute(geo.attributes.normal, i), 9);
+    p.addScaledVector(n, 9);
     const open = Math.min(1, Math.max(0.06, Math.min(hide(p, radius), rim(p, radius)) / 9));
     color.set([tint.r * open, tint.g * open, tint.b * open], i * 3);
   }

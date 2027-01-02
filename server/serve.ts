@@ -19,7 +19,7 @@ const PROBE = 25_000;
 /** 게임은 파일 하나예요. 옆에 놓인 사진, 아이콘, 녹음한 소리, 나무 말고는 가져오는 것이 없고 방에만 이어져요. */
 const POLICY = "default-src 'none'; script-src 'unsafe-inline' blob: data:; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; media-src blob:; connect-src 'self' data: blob:; worker-src blob: data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-const TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp3: 'audio/mpeg', bin: 'application/octet-stream', webmanifest: 'application/manifest+json' };
+const TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp3: 'audio/mpeg', bin: 'application/octet-stream', txt: 'text/plain; charset=utf-8', webmanifest: 'application/manifest+json' };
 const typeOf = (name: string): string | undefined => TYPES[name.split('.').at(-1)!];
 
 /** 게임 파일(page) 옆에 놓인 그림, 소리, 나무 모양, 앱 정보를 읽어요. */

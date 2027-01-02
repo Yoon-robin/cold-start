@@ -30,8 +30,18 @@ float raise(float arm) {
   if(action.x!=1.) return 1.;
   return rings() ? (arm>0. ? 1. : .16) : which>.34 && (arm>0.)==(which>.67) ? .16 : 1.;
 }
+/** 쪼그려 앉은 몸. rest는 선 자세에서의 높이예요. 무릎은 앞으로 나오고 엉덩이는 발꿈치 위로 내려가고, 외투 자락은 허벅지 위에 접혀요. */
+vec3 squat(vec3 p, float rest, bool isLeg) {
+  if(isLeg) {
+    float shin=rest/.48, thigh=clamp((rest-.48)/.42,0.,1.), bend=smoothstep(.4,.56,rest);
+    return vec3(p.x*(1.+.5*smoothstep(.15,.48,rest)*(1.-thigh)),mix(p.y,mix(.46,.4,thigh)+.8*p.z,bend),mix(p.z+.32*shin*shin,mix(.34,-.1,thigh),bend));
+  }
+  float fold=rest<.95 ? .62*(.95-rest) : 0.;
+  return vec3(p.x,p.y-.49+fold,p.z-.12+.24*max(0.,rest-.9));
+}
 float nearness(float d) { return 1.-smoothstep(17.+outfit.a*11.,47.+outfit.a*18.,d); }
 vec3 moveFan(vec3 p, float arm, float kind) {
+  float rest=p.y;
   vec2 delta=driver-instanceMatrix[3].xz;
   float d=length(delta), seed=outfit.a, t=seconds+seed*71.;
   float nearCar=nearness(d);
@@ -73,6 +83,9 @@ vec3 moveFan(vec3 p, float arm, float kind) {
   p.z+=body*(nearCar*.092+.015*sin(t*2.3));
   p.x+=body*.037*sin(t*1.64);
   p.y+=body*(.011*sin(t*2.8)+nearCar*(pose==1.?.066:.014)*abs(sin(t*5.)));
+  // 앞줄의 몇은 쪼그려 앉아 봐요. 차가 밀려오면 일어서요. 불꽃을 든 사람의 puff.zw는 비탈의 기울기예요.
+  float sits=pose<0. || pose==4. ? 0. : puff.z*smoothstep(3.4,5.4,d);
+  if(sits>0.) p=mix(p,squat(p,rest,arm==0. && (kind==2. || kind==20.)),sits);
   // 차가 밀려오면 옆으로 비켜서요. 걸음은 발 쪽이 먼저, 몸이 나중이에요.
   float leap=2.6*(1.-smoothstep(1.2,4.6+seed,d));
   if(leap>0.) { vec2 away=-delta/max(d,.3); p.xz+=leap*vec2(dot(away,instanceMatrix[0].xz),dot(away,instanceMatrix[2].xz)); p.y+=.16*leap*abs(sin(t*9.)); }
@@ -96,6 +109,7 @@ vec3 unfold(float w) {
 }
 float armRow(float side) {
   float pose=action.x, seed=outfit.a, which=fract(seed*91.7), pick=fract(seed*13.7), t=seconds+seed*71.;
+  if(pose==0. && puff.z>0.) return 1.;
   if(pose==0.) return pick<.52 ? 0. : pick<.72 ? 1. : 2.;
   if(pose==2.) return 6.;
   if(pose>2.) return 7.;
@@ -103,6 +117,23 @@ float armRow(float side) {
   float near=nearness(length(driver-instanceMatrix[3].xz));
   if(which>.67) return mix(2.,3.+.5*abs(sin(t*6.5)),near);
   return raise(side)<1. ? (pick<.5 ? 0. : 2.) : mix(2.,4.9-.3*sin(t*5.+side),near);
+}
+`;
+
+/**
+ * 전조등이 비춘 눈이 관중을 밑에서 되비추는 빛. 전조등은 위가 잘려 있어서, 이 빛이 없으면 비탈에 선 사람이 환한 눈 위의 새까만 덩어리로 뭉쳐요.
+ * 앞에 펼쳐진 7 m의 눈이 그 높이에서 얼마나 넓게 보이는지로 셈해요. 빛이 옆으로 퍼지는 모양과 잘린 선은 textures.ts의 beamAt, 멀어질수록 주는 정도는 world.ts의 전조등과 같아요.
+ */
+const bounce = /* glsl */ `
+uniform vec3 lamp, aim, power;
+vec3 bounced(float up, vec3 n) {
+  vec3 foot=instanceMatrix[3].xyz, way=foot-lamp;
+  float along=dot(way.xz,aim.xz), far=length(way.xz), right=(way.z*aim.x-way.x*aim.z)/max(along,1.);
+  float spread=.8*exp(-right*right/.384)+.2*exp(-right*right/1.32);
+  float cut=lamp.y+along*(aim.y+.018+.24*clamp(right,0.,.22)), edge=min(foot.y,cut);
+  float high=foot.y+up-edge+.15, near=2.*(foot.y-edge), seen=.5*high*(inversesqrt(high*high+near*near)-inversesqrt(high*high+(near+7.)*(near+7.)));
+  float facing=max(0.,.35+.65*dot(n,normalize(vec3(-way.x/far,-.7,-way.z/far))));
+  return power*(.016*spread*seen*facing*smoothstep(0.,4.,along)*pow(far*far+324.,-.725));
 }
 `;
 
@@ -159,6 +190,7 @@ if(real && (kind==1. || kind==5. || kind==6. || kind==21. || kind==24.)) vColor.
 vec3 out_=mat3(instanceMatrix)*objectNormal;
 float faced=max(0.,.16+.34*out_.y+.8*dot(out_.xz,puff.xy));
 glow=vec3(1.,action.w,action.w*.55)*action.z*pulse()*(.07+vColor.rgb)*faced*(.18+.63*position.y);
+glow+=vColor.rgb*bounced(stood.y,normalize(out_));
 if(kind==10.) glow+=vec3(.45,.76,1.);
 if(kind==9.) glow+=vec3(.018,.032,.05);
 if(official && kind==1.) glow+=vColor.rgb*.086;
@@ -167,6 +199,8 @@ if(kind==8.) glow+=vec3(3.,4.,5.);
 /** 옷 그림 위에 반사띠를 두르고 불꽃 빛을 더해요. */
 const weave = /* glsl */ `
 #include <color_fragment>
+// 가장 까만 겨울옷도 빛의 4%는 되비춰요. 더 어두우면 무리가 까만 종이처럼 한 덩어리가 돼요.
+diffuseColor.rgb+=.06*sampledDiffuseColor.rgb;
 float edge=abs(strip.x-1.24);
 if(strip.y>1.5) edge=min(edge,abs(strip.x-1.12));
 if(strip.y>.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.7,.62),1.-smoothstep(.014,.021,edge));
@@ -261,7 +295,7 @@ function add(mesh: T.InstancedMesh, f: Figure, kind = 0, phase = 0) {
 
 export class Crowd {
   readonly group = new T.Group();
-  private readonly uniforms = { seconds: { value: 0 }, drop: { value: 0 }, driver: { value: new T.Vector2() }, poses: { value: new T.DataTexture(new Float32Array(4), 1, 1, T.RGBAFormat, T.FloatType) }, movers: { value: 1 } };
+  private readonly uniforms = { seconds: { value: 0 }, drop: { value: 0 }, driver: { value: new T.Vector2() }, lamp: { value: new T.Vector3() }, aim: { value: new T.Vector3(0, 0, -1) }, power: { value: new T.Color(0) }, poses: { value: new T.DataTexture(new Float32Array(4), 1, 1, T.RGBAFormat, T.FloatType) }, movers: { value: 1 } };
   private readonly figures: Figure[] = [];
   /** 자세마다 하나씩인 코드 관중. 사람 모델을 받으면 비어요. */
   private drawn: T.InstancedMesh[];
@@ -294,7 +328,7 @@ export class Crowd {
     const cloth = new T.MeshLambertMaterial({ map, vertexColors: true, side: T.DoubleSide });
     cloth.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, this.uniforms);
-      shader.vertexShader = motion + arms + shader.vertexShader.replace('#include <beginnormal_vertex>', clothes).replace('#include <begin_vertex>', 'vec3 transformed=stood;');
+      shader.vertexShader = motion + arms + bounce + shader.vertexShader.replace('#include <beginnormal_vertex>', clothes).replace('#include <begin_vertex>', 'vec3 transformed=stood;');
       shader.fragmentShader = 'varying vec3 glow; varying vec2 strip;\n' + shader.fragmentShader.replace('#include <color_fragment>', weave);
     };
     return cloth;
@@ -320,7 +354,7 @@ export class Crowd {
       if (c.fire) sources.push(c.fire);
       for (const p of c.people) if (p.mood === 'flare') sources.push(p);
     }
-    const place = (q: Site, p?: Person, tape?: Tape) => {
+    const place = (q: Site, p?: Person, tape?: Tape, isLow = false) => {
       const pose = p ? ['still', 'cheer', 'film', 'flag', 'flare', 'horn'].indexOf(p.mood) : -1;
       const role = p?.role === 'marshal' ? 1 : p?.role === 'photographer' ? 2 : pose === 5 ? 3 : 0;
       const v = p?.variant ?? 0, scale = p ? p.height / 1.77 : 1;
@@ -342,16 +376,29 @@ export class Crowd {
       const hot = !p || p.mood === 'flare';
       const index = Math.round((q.s - START) / STEP);
       const ground = (x: number, z: number) => road.height(x, z, road.locate(x, z, index));
-      const dx = hot ? (ground(q.x + 1, q.z) - ground(q.x - 1, q.z)) * .5 : 0;
+      const dx = hot ? (ground(q.x + 1, q.z) - ground(q.x - 1, q.z)) * .5 : isLow ? 1 : 0;
       const dz = hot ? (ground(q.x, q.z + 1) - ground(q.x, q.z - 1)) * .5 : 0;
       // 받은 사람은 일곱이라, 나란히 선 사람끼리 겹치지 않게 차례로 돌아가며 골라요.
       this.figures.push({ site: q, body: this.figures.length, matrix, outfit, action, dx, dz, lx, lz, flash: 0, ahead: true });
     };
     for (const [i, c] of stage.crowds.entries()) {
-      for (const p of c.people) place(p, p, stage.tapes[i]);
+      for (const p of c.people) {
+        const isFront = !c.people.some((o) => Math.abs(o.s - p.s) < .6 && Math.abs(o.lat) < Math.abs(p.lat) - .3);
+        // 난간 뒤에서 앉으면 길이 안 보여요.
+        place(p, p, stage.tapes[i], isFront && (p.mood === 'still' || p.mood === 'film') && p.variant % 5 < 2 && road.at(p.s).rail !== Math.sign(p.lat));
+      }
       if (c.fire) place(c.fire);
     }
     for (const m of stage.marshals) place(m, m);
+  }
+
+  /** 내 차의 전조등이 비춘 눈이 관중을 되비추게 해요. */
+  light(headlight: T.SpotLight) {
+    const { lamp, aim, power } = this.uniforms;
+    lamp.value.setFromMatrixPosition(headlight.matrixWorld);
+    aim.value.setFromMatrixPosition(headlight.target.matrixWorld).sub(lamp.value);
+    aim.value.divideScalar(Math.hypot(aim.value.x, aim.value.z) || 1);
+    power.value.copy(headlight.color).multiplyScalar(headlight.intensity);
   }
 
   update(dt: number, now: number, drive: Drive) {
