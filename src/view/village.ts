@@ -162,20 +162,30 @@ export function house(parts: Parts, road: Road, { kind, x: x0, y: y0, z: z0, psi
     if (leak) pool(x, z + (isFenced ? 1.15 : 2.6), w * 2.4, isFenced ? 2.3 : 5.4, leak);
   }
 
-  /** 블록 담장과 철대문. 땅을 따라 층이 져요. */
+  /** 집과 같은 겉을 입힌 담장 한 토막. 물때와 튄 흙은 발치에서 잰 높이를 따라요. */
+  function block(x: number, z: number, w: number, d: number, foot: number, top: number, along: number) {
+    const ring: Spot[] = [[x - w / 2, z + d / 2], [x + w / 2, z + d / 2], [x + w / 2, z - d / 2], [x - w / 2, z - d / 2], [x - w / 2, z + d / 2]];
+    for (let i = 0; i < 4; i++) {
+      const [px, pz] = ring[i], [qx, qz] = ring[i + 1], long = Math.hypot(qx - px, qz - pz), base = parts.wall.size;
+      for (const y of [foot - 0.6, top]) { parts.wall.vertex(f(px, y, pz), wall, start + along, y - foot, 0.9); parts.wall.vertex(f(qx, y, qz), wall, start + along + long, y - foot, 0.9); }
+      parts.wall.join(base, base + 1, base + 3, base + 2);
+      along += long;
+    }
+  }
+  /** 담장과 철대문. 땅을 따라 층이 져요. */
   function fence(z: number, gate: number) {
     const long = 1.6, door = pick(14) < 0.5 ? 0x2b5b7d : 0x47614f;
     const ground = (x: number) => { const at = f(x, 0, z); return road.hill(at.x, at.z) - y0; };
     for (let x = -6.4 + long / 2; x < 6.4; x += long) {
       if (Math.abs(x - gate) < 1.7) continue;
-      const top = ground(x) + 1.22;
-      concrete.box(f, 0xc9c5b8, x, top - 0.9, z, long, 1.8, 0.16);
+      const foot = ground(x), top = foot + 1.22;
+      block(x, z, long, 0.16, foot, top, x + 6.4);
       cap(x, top, z, long);
     }
     const foot = ground(gate);
     for (const side of sides) {
       const x = gate + side * 1.42;
-      concrete.box(f, 0xcfcabc, x, foot + 0.6, z, 0.4, 2.5, 0.4);
+      block(x, z, 0.4, 0.4, foot, foot + 1.85, x + 6.4);
       mound(snow, f, x, foot + 1.84, z, 0.25, 0.2, 0.25);
       // 한 짝은 닫히고 한 짝은 마당 쪽으로 열려 있어요.
       const leaf: Frame = side > 0 ? (a, b, c = 0) => f(x - 0.22 - a, foot + b, z + c) : (a, b, c = 0) => f(x + 0.22 + c, foot + b, z - a);

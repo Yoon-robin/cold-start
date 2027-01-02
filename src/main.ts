@@ -321,8 +321,14 @@ function findRoom(): Room {
     const title = document.querySelector('h1')!.getBoundingClientRect(), list = document.querySelector('.choose')!.getBoundingClientRect(), x = list.right / innerWidth, y = title.bottom / innerHeight;
     return x < 0.75 ? { x, y: 0, w: 1 - x, h: 1 } : { x: 0, y, w: 1, h: Math.max(0.12, list.top / innerHeight - y) };
   }
-  const { left, right, top } = get(screen === 'party' ? 'party' : 'result').getBoundingClientRect(), x = right / innerWidth;
-  const widest = [{ x: 0, y: 0, w: left / innerWidth, h: 1 }, { x, y: 0, w: 1 - x, h: 1 }, { x: 0, y: 0, w: 1, h: top / innerHeight }].reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
+  const panel = get(screen === 'party' ? 'party' : 'result'), { left, right, top } = panel.getBoundingClientRect(), x = right / innerWidth;
+  const rooms = [{ x: 0, y: 0, w: left / innerWidth, h: 1 }, { x, y: 0, w: 1 - x, h: 1 }, { x: 0, y: 0, w: 1, h: top / innerHeight }];
+  if (screen === 'result') {
+    // 눕힌 휴대폰의 완주 결과는 순위표가 왼쪽, 수치와 단추가 아래라 오른쪽 위가 비어요.
+    const [list, ...rest] = [...panel.children].map((e) => e.getBoundingClientRect()).filter((r) => r.height), side = list.right / innerWidth;
+    rooms.push({ x: side, y: 0, w: 1 - side, h: Math.min(...rest.map((r) => r.top)) / innerHeight });
+  }
+  const widest = rooms.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
   // 창이 화면을 거의 다 덮었으면 빈자리가 없어요. 거기에 맞추면 차가 화면 밖에 서거나, 눕힌 휴대폰에서는 개미만 해져요.
   return Math.min(widest.w, widest.h) > (innerWidth > innerHeight ? 0.2 : 0.08) ? widest : { x: 0, y: 0, w: 1, h: 1 };
 }

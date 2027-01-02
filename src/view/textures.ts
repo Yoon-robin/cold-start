@@ -46,6 +46,21 @@ function addFbm(out: Float32Array, size: number, period: number, seed: number, o
   return out;
 }
 
+/** 가장자리가 이어지는 네모 흐림 */
+function blur(from: Float32Array, size: number, r: number): Float32Array {
+  const out = Float32Array.from(from), line = new Float32Array(size);
+  for (const [step, next] of [[1, size], [size, 1]]) for (let j = 0; j < size; j++) {
+    let sum = 0;
+    for (let i = 0; i < size; i++) line[i] = out[j * next + i * step];
+    for (let i = -r; i <= r; i++) sum += line[(i + size) % size];
+    for (let i = 0; i < size; i++) {
+      out[j * next + i * step] = sum / (2 * r + 1);
+      sum += line[(i + r + 1) % size] - line[(i - r + size) % size];
+    }
+  }
+  return out;
+}
+
 type Rgba = [number, number, number, number];
 interface Relief { size: number; heights: Float32Array; strength: number; /** 점의 색을 out에 적어요. 알파는 거칠기 */ color: (at: number, h: number, out: Rgba) => void }
 
@@ -195,6 +210,32 @@ export function bakeClumps(size: number): THREE.DataTexture {
   }
   for (let at = 0; at < heights.length; at++) heights[at] *= 0.42;
   return bake({ size, heights: addFbm(heights, size, 24, 70, 4, 2.4), strength: 1, color() {} }, (h) => clamp(0.32 + h / 13, 0, 1)).normalMap;
+}
+
+/** 제설차가 밀어 쌓아 부서진 눈덩이. 모난 덩어리 위에 부스러기가 얹혀요. RG는 법선, B는 덩어리 사이로 빛이 드는 정도, A는 높이예요. 가장자리가 이어져요. */
+export function bakeRubble(size: number): THREE.DataTexture {
+  const rng = createRng(207), heights = new Float32Array(size * size), sides = 7, unit = size / 512;
+  const at = (x: number, y: number) => ((Math.floor(y) + size) % size) * size + ((Math.floor(x) + size) % size);
+  for (let n = 0, all = 5200; n < all; n++) {
+    // 큰 덩어리를 먼저 쌓고 잔 것을 그 위에 흩어요.
+    const r = (2.2 + 30 * (1 - n / all) ** 4 * (0.4 + rng() * 0.6)) * unit, x = rng() * size, y = rng() * size;
+    const turn = rng() * 6.28, lean = rng() * 6.28, tip = rng() * 0.5, dx = Math.cos(lean) * tip, dy = Math.sin(lean) * tip;
+    const cuts = Array.from({ length: sides }, (_, i) => { const a = turn + (i + rng() * 0.7) * 6.283 / sides, away = r * (0.62 + rng() * 0.38); return [Math.cos(a) / away, Math.sin(a) / away]; });
+    const floor = heights[at(x, y)] * (0.45 + 0.4 * rng()), tall = r * (0.5 + rng() * 0.55), round = 1.5 + rng() * 2;
+    for (let j = Math.floor(y - r); j <= y + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) {
+      let out = 0;
+      for (const [cx, cy] of cuts) out = Math.max(out, (i - x) * cx + (j - y) * cy);
+      if (out >= 1) continue;
+      const k = at(i, j);
+      heights[k] = Math.max(heights[k], floor + tall * (1 - out ** round) + (i - x) * dx + (j - y) * dy);
+    }
+  }
+  addFbm(heights, size, 64, 90, 3, 2.6 * unit);
+  // 둘레보다 낮은 데에는 빛이 덜 들어요.
+  const near = blur(heights, size, Math.round(5 * unit)), wide = blur(heights, size, Math.round(17 * unit));
+  const map = bake({ size, heights, strength: 0.5 / unit, color() {} }, (h) => clamp(h / (40 * unit), 0, 1)).normalMap, data = map.image.data as Uint8Array;
+  for (let i = 0; i < heights.length; i++) data[i * 4 + 2] = 255 * clamp(0.78 + ((heights[i] - near[i]) * 0.05 + (heights[i] - wide[i]) * 0.045) / unit, 0, 1);
+  return map;
 }
 
 /** 전조등이 닿는 데까지: 가운데에서 옆과 위아래로 벌어진 각의 탄젠트 */

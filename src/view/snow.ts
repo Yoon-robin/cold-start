@@ -3,7 +3,7 @@ import { TUNNEL_LAMP_GAP } from '../sim/road.ts';
 import { LAMP_WEAR } from './roadPaint.ts';
 import { FAR_LIGHTS, type Shore } from './shore.ts';
 import { RUT_REACH, RUT_ROWS, type Ruts } from './ruts.ts';
-import { bakeClumps, bakeRock, bakeRoad, bakeSnow, ROAD_SPAN } from './textures.ts';
+import { bakeClumps, bakeRock, bakeRoad, bakeRubble, bakeSnow, ROAD_SPAN } from './textures.ts';
 
 // 물체 공간 쪽에도 같은 줄이 있어서, 앞의 선언까지 넣어야 실제로 쓰는 쪽이 바뀌어요.
 const NORMAL_READ = 'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;';
@@ -27,11 +27,11 @@ const travel = { value: 0 };
 export function setTravel(distance: number): void { travel.value = distance; }
 let crustTexture: THREE.Texture | undefined;
 export const crustMap = () => crustTexture ??= bakeSnow(512);
-let clumps: { value: THREE.Texture } | undefined;
+let clumps: { value: THREE.Texture } | undefined, rubble: { value: THREE.Texture } | undefined;
 
 // 눈 한 톨의 결정은 저마다 다른 쪽을 봐요. 빛과 눈이 맞는 결정만 반짝여요.
 const COMMON = /* glsl */ `
-  varying vec3 vGround; uniform sampler2D uClumps; uniform float uTravel;
+  varying vec3 vGround; uniform sampler2D uClumps, uRubble; uniform float uTravel;
   vec3 hash3(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
   float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(hash3(i).x, hash3(i + vec2(1., 0.)).x, f.x), mix(hash3(i + vec2(0., 1.)).x, hash3(i + vec2(1.)).x, f.x), f.y); }
   float crystal(vec2 g, vec3 eye, float k, float limit, float fade) {
@@ -85,8 +85,10 @@ const ROUGH: THREE.MeshPhysicalMaterialParameters = { diffuseRoughness: 1 };
 
 function addSnow(material: THREE.MeshStandardMaterial, change: (shader: THREE.WebGLProgramParametersWithUniforms) => void): THREE.MeshStandardMaterial {
   clumps ??= { value: bakeClumps(512) };
+  rubble ??= { value: bakeRubble(512) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uClumps = clumps!;
+    shader.uniforms.uRubble = rubble!;
     shader.uniforms.uRock = { value: rockTexture ??= bakeRock(512) };
     shader.uniforms.uCrust = { value: crustMap() };
     shader.uniforms.uStone = stone.map;
@@ -203,7 +205,12 @@ export function createSlope(): THREE.MeshStandardMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_fragment>', `
         float snowy, relief, glaze;
-        diffuseColor.rgb *= crust(vGround, normalize(vNormal)*mat3(viewMatrix), vMapUv, relief, snowy, glaze);`)
+        diffuseColor.rgb *= crust(vGround, normalize(vNormal)*mat3(viewMatrix), vMapUv, relief, snowy, glaze);
+        // 눈둑에서 떨어져 나온 덩어리는 uv의 x가 -1이에요. 겉이 눈둑과 똑같이 부서져 있어요.
+        vec4 bits = texture2D(uRubble, (vGround.xz + vGround.y * vec2(.74, -.58)) * .83);
+        float clod = smoothstep(.5, .9, -vMapUv.x);
+        relief += clod * .07 * bits.a;
+        diffuseColor.rgb *= mix(1., .28 + 1.2 * bits.b, clod);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += bounce(normal,snowy,glaze);`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(.76+.18*snowy,.31,glaze);`)
@@ -446,7 +453,8 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
         }
         float snowy = open * (1. - iceEdge) * (1. - bare);
         float verge = smoothstep(3.62, 4.38, abs(lat)) * (1.-indoor);
-        float relief = 0., glaze = 0.;
+        float relief = 0., glaze = 0., heaped = 0.;
+        vec2 tumble = vec2(0.);
         if (verge > 0.) {
           float powder;
           float hill = smoothstep(5.45,7.03,abs(lat)+vSurface.x*.96*(1.-smoothstep(6.7,7.95,abs(lat)))+min(0.,vSurface.x+2.));
@@ -471,6 +479,14 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           float scuff = smoothstep(.36,.56,chip.r+soil.g*.41-.21);
           outside *= mix(vec3(1.),vec3(.5,.49,.48),dirt*(.5+.54*soil.g+.3*chip.g));
           outside *= (1.+min(0.,vSurface.y)*(1.-hill))*(1.+chips*.74-.26*line-foot*(.015+.17*flute+.05*scuff)+.13*(chip.g-.5)*(1.-hill));
+          // 밀어 쌓은 눈은 주먹만 한 것부터 머리만 한 것까지 모난 덩어리로 부서져 있고, 군데군데만 새 눈이 덮어 매끈해요.
+          heaped = smoothstep(4.28,4.72,a+.5*(chip.g-.5))*(1.-smoothstep(5.75,6.75,a+1.1*(breakage.g-.5)+.5*(soil.r-.5)))*(.45+.55*smoothstep(.2,.7,fresh+.9*(breakage.r-.5)));
+          // 비탈에서 굴러 내려온 부스러기는 발치에 군데군데 모여요.
+          heaped = max(heaped,.55*smoothstep(.5,.68,breakage.r*.7+soil.g*.3)*smoothstep(5.6,6.2,a)*(1.-smoothstep(7.2,9.2,a)));
+          vec2 on = vec2(lat*1.16,along);
+          vec4 blocks = texture2D(uRubble,on*.19+soil.rg*.02), bits = texture2D(uRubble,on.yx*.61+.37);
+          tumble = ((blocks.xy*2.-1.)*.8+(bits.yx*2.-1.)*.6)*heaped;
+          outside *= mix(1.,(.2+1.02*blocks.b)*(.36+.83*bits.b)*(.88+.34*blocks.a),heaped);
           diffuseColor.rgb = mix(diffuseColor.rgb,outside,verge);
           relief = verge*(relief*mix(.32,1.,hill) + (1.-hill)*(.009*soil.g+.028*chips-.004*line+.009*chip.a) + foot*(.052*(flute-.5)+.011*(breakage.g-.5)+.013*(scuff-.5)+.007*(chip.a-.23)));
           snowy = mix(snowy,powder,verge);
@@ -504,7 +520,7 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
         vec2 rough_ = (texture2D(normalMap, vNormalMapUv).xy * 2. - 1.) * mix(.28,.42,shoulder);
         mapN.xy = rough_ * open * (1. - bare * .6) + (crumb.xy * 2. - 1.) * mix(.2, .3, shoulder) * mix(.07, 1., open) + (chunk.xy * 2. - 1.) * shoulder * .4 * open;
         mapN.xy *= 1. - verge * (.48+.52*smoothstep(4.8,6.7,abs(lat)));
-        mapN.xy -= press.zw;`)}
+        mapN.xy += tumble * verge - press.zw;`)}
         if (abs(lat) > 5.5) normal = normalize(normal+facet);
         normal = perturbNormalArb(-vViewPosition, normal, slopeOf(relief), 1.);
         normal = facing(normalize(mix(normal, nonPerturbedNormal, iceEdge * .93)), nonPerturbedNormal, vViewPosition);

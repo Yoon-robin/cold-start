@@ -2,17 +2,18 @@
 
 보이는 것은 우리의 지난 버전이 아니라 **진짜 밤길 사진**과 견줘요. 여기에는 지금 꼽히는 흠, 재는 법, 진짜 사진에서 잰 값을 둬요. 규칙은 [LOOP.md](LOOP.md), 지난 점수는 [HISTORY.md](HISTORY.md)에 있어요.
 
-## 지금 (206차례)
+## 지금 (207차례)
 
 아직 사진에 못 미쳐요. 진짜 사진 넷과 섞어 "사진 같은 순서"로 줄 세우면 진짜가 늘 앞의 네 자리(평균 2.5등)를 차지하고, 한 장이라도 앞선 우리 그림은 없어요. 가장 낮은 것은 차가 크게 보이는 장면이에요(`mixed`의 replay 19등).
 
 묶음마다 지금 어디까지 왔는지예요. 차례마다의 점수는 [HISTORY](HISTORY.md)에 있어요.
 
-- **보닛에서 본 눈길(`snow`)**은 205차례에 처음 나아졌어요(128번 모두 앞섬). 갓 칠한 주황색이던 앞차가 눈을 뒤집어쓰면서, 24번 꼽히던 앞차가 한 번도 안 꼽혔어요.
+- **보닛에서 본 눈길(`snow`)**은 205차례(128번)와 207차례(256번에 164번)에 나아졌어요. 205차례에는 앞차가 눈을 뒤집어썼고, 207차례에는 매끈하던 눈둑이 부스러진 덩어리가 됐어요.
 - **마을(`village`)**은 206차례에 까만 상자 같던 벽과 붉게 번지던 십자가를 고쳐 77번 앞섰지만, 80번을 못 넘어 그대로예요.
 - **밖에서 본 차(`replay`)**는 193차례(113번)와 198차례(92번)에 나아졌고 그 뒤로 그대로예요.
 - **숲(`woods`)**은 190차례(86번)에 나아졌고, 198차례부터 여섯 번을 고쳐도 그대로예요. 나무 하나하나를 고쳐도 되풀이돼 보이는 것이 남아요.
-- **관중(`crowd`, 105번)과 절개지(`rocks`, 97번)**는 192차례에 나아졌어요.
+- **절개지(`rocks`)**는 192차례(97번)에 이어 207차례(86번)에도 나아졌어요. 길가의 눈둑이 사진처럼 부스러진 덩어리가 됐어요.
+- **관중(`crowd`, 105번)**은 192차례에 나아졌어요.
 - **운전석(`road`)**은 188차례에 나아졌고(86번) 그 뒤로 그대로예요.
 
 찌그러진 차(189)는 아직 안 물었어요. 진짜 사진 넷이 모두 보통 차라, 랠리차와 종류가 달라서 밀리는 몫도 섞여 있어요. 겨울 랠리 사진을 받으면 갈아요.
@@ -24,7 +25,7 @@
 | 1 | 소나무의 가지와 눈이 얹힌 모양이 나무마다 비슷하고 윤곽이 단순해요. 256번에 29번으로 가장 많이 꼽혀요. 흐를 때 톱니로 끊기던 가장자리는 203차례에 고쳤어요 | `woods`의 hood, start, bend | 가지가 층져 처지고, 눈은 뭉치의 윗면에만 얹혀요. 곧은 맨줄기가 길고 나무마다 키와 수관이 크게 달라요 |
 | 2 | 등의 번짐이 둥글고 고르게 퍼지고, 달의 번짐과 닮았어요(28번) | `woods`와 `snow`의 lamp, plain | 번짐은 빛 받은 눈송이 수천 개예요. 크기가 제각각이고 몰린 데와 빈 데가 뚜렷해요 |
 | 3 | 관중의 발이 눈 위에 떠 보이고, 자세가 뻣뻣하고 간격이 고르게 늘어서 보여요 | `crowd`의 start, plain, bend, dark | 발은 눈에 잠기고 발밑이 어두워요. 몇은 서로 보며 이야기해요 |
-| 4 | 길가 눈더미와 바위에 얹힌 눈이 크림을 바른 듯 매끈하고, 바위와 눈의 경계가 딱딱해요(`snow`에서 11번) | `snow`의 tunnel, `rocks`의 start, bend, `replay`의 bend | 눈은 턱에 두껍게, 가파른 데는 얇게 얹히고 바위 밑으로 스며들어요 |
+| 4 | 절개지 밑의 높은 눈벽과 바위에 얹힌 눈이 크림을 바른 듯 매끈하고, 바위와 눈의 경계가 딱딱해요. 차도 옆의 낮은 눈둑은 207차례에 부스러진 덩어리가 됐어요. 달밤에는 덩어리 명암이 0.2로 사진(0.13)보다 세요 | `snow`의 tunnel, `rocks`의 start, bend, `replay`의 bend | 눈은 턱에 두껍게, 가파른 데는 얇게 얹히고 바위 밑으로 스며들어요 |
 | 5 | 차체가 각지고 표면이 매끈한 플라스틱 같아요 | `replay`의 tunnel, hood, `snow`의 replay | 판마다 비침이 어긋나고 눈과 때가 얼룩져요 |
 | 6 | 깜깜한 데서 미끄러질 때의 눈가루가 아직 반투명한 막 같아요 | `replay`의 dark | 바퀴 뒤는 거의 안 비치고, 위 끝만 깃털처럼 갈라져요 |
 | 7 | 눈길이 보닛 앞에서 방사형으로 고르게 늘어나요(`snow`에서 36번). 셔터를 짧게(200차례), 결을 길게(204차례) 해 봤지만 둘 다 크게 밀렸어요. 천천히 달리는 마을에서는 바퀴 자국이 붓질 같아요 | `snow`의 start, tunnel, `road`의 plain | 자국은 끊기고 겹치고, 가장자리에 부스러기가 있어요. 다져진 데와 덜 다져진 데의 밝기가 달라요 |
@@ -97,6 +98,7 @@
 | 길가 전봇대 셋: [온타리오](https://commons.wikimedia.org/wiki/File:Road_(4394930695).jpg), [눈 오는 밤 골목](https://commons.wikimedia.org/wiki/File:Let_It_Snow_-_Christmas_Scene_(23706997221).jpg), [일본 405번 국도](https://commons.wikimedia.org/wiki/File:Route_405_2006_Winter_005.jpg) | 기둥은 저마다 1~2도씩 다른 쪽으로 기울고 높이와 완금의 수가 달라요. 전선은 칸마다, 가닥마다 처진 깊이가 달라요. 가까운 기둥은 나뭇결과 때로 얼룩져요 |
 | 눈길의 경주차 둘(Trophée Andros): [2015 헤이키넨](https://commons.wikimedia.org/wiki/File:Troph%C3%A9e_Andros_-_Lans-en-Vercors_-_Toomas_Heikkinen_-_2015.jpg), [2016 안도라](https://commons.wikimedia.org/wiki/File:Andorre2016-106.jpg) | 타이어가 눈에 3~5 cm 파묻히고 닿은 자리가 가장 어두워요. 꽁무니와 바퀴 뒤에 눈이 얼어붙어 칠이 잿빛으로 죽어요 |
 | [서울 교회의 네온 십자가](https://commons.wikimedia.org/wiki/File:Red_neon_cross_on_church,_Seoul_(49175254717).jpg) | 통짜 막대가 아니라 가는 관이 테두리를 돌아요. 관의 속은 노르스름하게 타고(255, 254, 224), 번짐은 0.2 m에서 100, 반 미터에서 47로 꺼져요 |
+| 제설차가 밀어 둔 눈둑 넷: [브런팅소프의 치운 길](https://commons.wikimedia.org/wiki/File:Cleared_snow_along_the_road_to_Bruntingthorpe_-_geograph.org.uk_-_5696876.jpg), [눈 더미](https://commons.wikimedia.org/wiki/File:Snowbank_2.jpg), [인치로리의 치운 길](https://commons.wikimedia.org/wiki/File:Snow-ploughed_roads_between_Inchrory_and_Balblair_-_geograph.org.uk_-_1645240.jpg), [오버레탐의 눈벽](https://commons.wikimedia.org/wiki/File:Snow_banks_on_the_road_from_Over_Lethame_Farm_-_geograph.org.uk_-_5698184.jpg) | 처음부터 끝까지 모난 덩어리예요. 손톱만 한 것부터 머리만 한 것까지 크기마다 명암의 세기가 비슷해요(0.07~0.13). 마루는 한 뼘마다 들쭉날쭉하고, 차도에 닿는 발치만 흙물이 들어요 |
 | 저녁 눈 마을의 집 여섯: [툰토르프의 첫눈](https://commons.wikimedia.org/wiki/File:First_snow_on_houses_in_Tuntorp,_Brastad.jpg), [툰토르프의 밤길](https://commons.wikimedia.org/wiki/File:House_by_a_road_at_night_in_Tuntorp_1.jpg), [퀘벡 메제레](https://commons.wikimedia.org/wiki/File:Building_of_the_Domaine_de_Maizerets_at_dusk_in_winter,_Quebec_City_02.jpg), [바이버리](https://commons.wikimedia.org/wiki/File:Bibury_after_snowfall_at_dusk_-_geograph.org.uk_-_1158863.jpg), [조하나역](https://commons.wikimedia.org/wiki/File:Snow_and_houses_from_platform_of_Johana_Station_at_dusk.JPG), [시라카와고](https://commons.wikimedia.org/wiki/File:Night_in_Shirakawago_-_Flickr_-_tsuda.jpg) | 빛 안 받은 벽도 까맣지 않아요. 눈의 0.3~0.8배예요. 불 켠 창은 제 둘레의 벽을 비추지 않고, 벽등만 2 m 안에서 245 → 62로 떨어져요. 먼 집의 창은 대부분 어둡고 벽에는 골과 널의 줄이 보여요 |
 | 저녁과 맑은 밤의 가로등 셋: [뒬멘](https://commons.wikimedia.org/wiki/File:D%C3%BClmen,_Alte_Sparkasse_--_2021_--_4978-81.jpg)(푸른 저녁), [헬싱키](https://commons.wikimedia.org/wiki/File:Yellow_Snow_(6865892177).jpg), [툰토르프](https://commons.wikimedia.org/wiki/File:Street_lights_along_a_road_in_Tuntorp.jpg)(오래 연 것) | 저녁 하늘이 168이면 등에서 1 m가 벌써 173으로 번짐이 안 보여요. 맑은 밤은 1 m에 27~125, 2 m에 14~54예요. 눈이 없으면 등은 작은 점이에요 |
 | [눈 오는 밤의 빈 길](https://commons.wikimedia.org/wiki/File:Empty_road_in_winter_night_(48960058942).jpg) | 등에서 1, 2, 3, 4 m가 161, 86, 71, 38이고 낱알(표준편차)은 40~58이에요. 잘고 촘촘한 눈송이 수천 개가 번짐처럼 보이는 거예요 |
@@ -123,6 +125,7 @@
 | 터널의 길 | 130, 156, 141, 123 | 126 | 177 |
 | 터널에서 대시보드 | 100, 14, 없음, 134 | 31 | 177 |
 | 집의 벽÷둘레 눈 | 0.3~0.8 | 0.4~0.9(205차례 0.06~0.15) | 206 |
+| 눈둑의 덩어리 명암(4~10, 10~25, 25~60 cm) | 0.07~0.13으로 셋이 비슷 | 0.05~0.21(206차례 0.03~0.06) | 207 |
 | 새벽 눈의 빨강÷파랑 | 0.76~0.87 | 0.73~0.82 | 180 |
 | 새벽의 하늘(우리는 숲까지) | 152~165 | 129~150 | 198 |
 | 낮은 빛의 대시보드 윗면÷창밖 | 0.79(회색 플라스틱) | 0.25(검은 스웨이드) | 187 |

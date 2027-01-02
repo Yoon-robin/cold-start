@@ -620,6 +620,10 @@ dialog .keys { margin-top: 1.125rem; color: var(--dim); }
   .panel { inset: 0 auto 0 0; width: min(39rem, 100vw); padding: .9375rem max(4rem, var(--right)) var(--foot) var(--left); background: linear-gradient(90deg, #070d17f0, #070d17d9 calc(100% - 6rem), #070d1700); }
   /* 다시 보는 장면이 위에 보이게 글은 아래에 모으고, 글 뒤만 어둡게 해요. */
   #result:not([hidden]) { --fade: 2.5rem; inset: auto 0 0; width: 100%; max-height: 100%; padding: var(--fade) max(var(--right), 100vw - 53rem) max(.75rem, env(safe-area-inset-bottom)) var(--left); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.25rem; align-content: safe end; align-items: center; background: linear-gradient(#070d1700, #070d17c7 var(--fade), #070d17eb); }
+  /* 순위표가 있으면 글이 화면 키를 다 써요. 왼쪽 글과 오른쪽 아래의 수치 뒤만 어둡게 하고, 오른쪽 위는 차에게 비워 줘요. */
+  #result:has(#board:not([hidden])) { inset: 0; background: linear-gradient(#070d1700 74%, #070d17d9 92%), linear-gradient(90deg, #070d17eb, #070d17d1 calc(var(--left) + 20rem), #070d1700 calc(var(--left) + 30rem)); }
+  #result:has(#board:not([hidden])) > div:nth-child(2) { align-self: end; }
+  #result:has(#board:not([hidden])) > div:nth-child(2):has(#resultMore > div, #bends:not([hidden])) { background: #070d17b8; box-shadow: 0 0 1.25rem 1rem #070d17b8; }
   #resultMain { font-size: 3rem; margin-block: .375rem .5rem; } #resultWhy { margin-top: .25rem; font-size: .875rem; }
   #resultMore { gap: 0 .75rem; } #resultMore div { padding-block: .25rem; } #resultMore dt { font-size: .75rem; }
   #bends { margin-top: .25rem; } #bends svg { height: 2.5rem; } #bends figcaption { gap: .125rem; font-size: .8125rem; } #bends p { display: flex; flex-wrap: wrap; gap: .25rem; justify-content: space-between; width: 100%; } #bends p span { display: none; }

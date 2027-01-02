@@ -5,48 +5,49 @@ import { V, frame, sides, type Batch, type Frame } from './fixtures.ts';
 import type { Tape } from '../sim/stage.ts';
 import { ledges } from './ledge.ts';
 import { isRooted, type Rock } from './rocks.ts';
-import { brokenSnow, LENGTH } from './roadbed.ts';
+import { brokenSnow, LENGTH, ploughed } from './roadbed.ts';
 
 // 덩어리의 양 끝도 눈둑 단면을 따라야 급한 쪽에서 뜨거나 바퀴를 덮지 않아요.
 function clod(b: Batch, road: Road, p: Sample, lat: number, r: number, rng: Rng) {
   const f = frame(p);
   const small = r < 0.082, n = small ? 4 : 5, angle = rng() * 6.28, stretch = 0.88 + rng() * 0.94;
   const fall = Math.abs(lat) > 5.4;
-  const h = Math.min(0.082, r * (0.34 + rng() * 0.48));
-  function floor(x: number) {
+  // 바퀴가 닿을 수 있는 데에는 낮은 것만 굴러 있어요.
+  const h = Math.min(Math.abs(lat) < 4.7 ? 0.082 : 0.15, r * (0.34 + rng() * 0.48)), broken = brokenSnow(p.s, lat);
+  function ground(x: number) {
     if (!fall) return crossSection(x, p);
     const at = f(x, 0);
     return road.height(at.x, at.z, { s: p.s, lat: x, index: 0 }) - p.y;
   }
-  const tint = Math.abs(lat) < 4.65 ? 0xe3e2de : 0xffffff;
-  const base = b.size, light = 1.03 + rng() * 0.4;
+  /** 눈둑의 겉에서 up만큼 위. 바퀴 높이를 넘지 않아요. */
+  const above = (x: number, up: number) => ground(x) + Math.min(0.23, ploughed(p.s, x, broken) + up);
+  const tint = Math.abs(lat) < 4.65 ? 0xd9d6d0 : 0xf4f5f8;
+  const base = b.size, light = 0.9 + rng() * 0.32;
   for (let j = 0; j < n; j++) {
     const a = angle + j * 6.283 / n, d = r * (0.65 + rng() * 0.45);
-    const x = lat + Math.cos(a) * d, y = floor(x), along = Math.sin(a) * d * stretch;
+    const x = lat + Math.cos(a) * d, along = Math.sin(a) * d * stretch;
     if (small) {
-      b.vertex(f(x, y - 0.021, along), tint, 0, 0, 0.33);
+      b.vertex(f(x, above(x, -0.021), along), tint, -1, 0, 0.33);
       b.triangle(base + j, base + n, base + (j + 1) % n);
       continue;
     }
-    b.vertex(f(x + (x - lat) * 0.27, y - 0.058, along), tint, 0, 0, 0.32);
-    b.vertex(f(x, y + h * (0.54 + rng() * 0.39), along * 0.76), tint, 0, 0, light * (0.62 + rng() * 0.28));
+    const foot = x + (x - lat) * 0.27;
+    b.vertex(f(foot, above(foot, -0.058), along), tint, -1, 0, 0.32);
+    b.vertex(f(x, above(x, h * (0.54 + rng() * 0.39)), along * 0.76), tint, -1, 0, light * (0.62 + rng() * 0.28));
     const i = base + j * 2, k = base + (j + 1) % n * 2;
     b.join(i, i + 1, k + 1, k);
     b.triangle(i + 1, base + 2 * n, k + 1);
   }
-  b.vertex(f(lat, floor(lat) + h), tint, 0, 0, light);
+  b.vertex(f(lat, above(lat, h)), tint, -1, 0, light);
 }
 
 function plough(b: Batch, road: Road, p: Sample, rng: Rng) {
   for (const side of sides) {
     const broken = brokenSnow(p.s, side);
-    if (rng() < 0.71 - 0.68 * broken) continue;
-    const lat = 4.27 + rng() * 0.88;
-    const count = 2 + rng() * 3 + broken * 2;
-    for (let j = 0; j < count; j++) {
-      const a = j ? lat + (rng() - 0.5) * 0.83 : lat;
-      const size = j ? 0.026 + 0.109 * rng() ** 2 : 0.086 + rng() * 0.067;
-      clod(b, road, road.at(p.s + rng() - 0.5), side * Math.min(5.27, Math.max(3.98, a)), size, rng);
+    // 날 밖으로 굴러 나온 것은 몇 안 되고, 거의 눈둑의 비탈과 마루에 얹혀 있어요.
+    for (let j = 0, count = 3 + rng() * 3 + broken * 6; j < count; j++) {
+      const lat = rng() < 0.16 ? 3.98 + rng() * 0.5 : 4.5 + rng() ** 0.8 * 1.35;
+      clod(b, road, road.at(p.s + rng() - 0.5), side * lat, 0.03 + (lat > 4.7 ? 0.19 : 0.1) * rng() ** 2.6, rng);
     }
   }
 }
