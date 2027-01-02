@@ -169,7 +169,7 @@ const jobs = {
       await settled('dialog[open]'); await take('설정', 400); await press('#tabDrive'); await press('[name=damage][value=full]'); await take('설정: 운전', 200); await press('#closeSettings');
       await press('.way'); await key('keyDown', 'KeyW', 'w'); await until('rally.drive.started'); await sleep(1500); await key('keyUp', 'KeyW', 'w'); await take('출발 직후');
       // 구간 차이 판이 떠 있는 동안, 그리고 굽이 기록이 없는 이른 사고. 바쁘면 손 떼는 신호가 늦어 그새 가로등에 박아 결과 창이 뜨니(가속만 9초), 새 판에서 봐요.
-      await until(`!document.getElementById('delta').hidden`, { first: `rally.start('sprint'); rally.place(640, 20)` }); await take('구간 차이', 300);
+      await until(`!document.getElementById('delta').hidden`, { first: `rally.start('sprint'); rally.place(640, 20); Object.assign(rally.drive, { started: true, time: 44 })` }); await take('구간 차이', 300);
       await run(crash); await until(shown); await take('이른 사고 결과', 600); await press('#carryOn'); await until('rally.drive.rescues === 1'); await tap(300);
       // 사고 → 그 굽이 연습 → 돌고 나서 → 이어 달리기
       // 사진이 늦으면 차가 앞 굽이를 이미 지났어요. 지난 굽이는 다시 안 세니 아직 안 지난 것을 골라요.
@@ -186,7 +186,7 @@ const jobs = {
       await press('#practise'); await until('rally.drive.practice'); await run(`rally.place(rally.drive.practice.end + 12, 14); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await take('연습을 마치면', 600);
       await press('#carryOn'); await until(`rally.drive.rescues === 2 && !rally.drive.practice`); await take('이어 달리기', 700); await tap(300);
       // 완주와 눈보라는 바로 앞까지 옮겨 놓고 봐요.
-      await run(`rally.place(2985, 20); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await settled('#board'); await take('완주 결과', 600);
+      await run(`rally.drive.time = 196; rally.place(2985, 20); 1`); await until(`rally.drive.outcome?.kind === 'finish'`); await until(shown); await settled('#board'); await take('완주 결과', 600);
       // 낮은 노트북 창에서 결과가 넘치면 화면 한가운데에 막대가 서요.
       if (size === 'pc' && Number(scale) === 1) for (const [width, height] of [[1280, 720], [1366, 650]]) {
         await call('Emulation.setDeviceMetricsOverride', { ...SIZE.pc, width, height }); await sleep(300);

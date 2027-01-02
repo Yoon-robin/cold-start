@@ -468,7 +468,8 @@ export class World {
     const { x, z, psi } = portrait.cars[me], still = drive.copy();
     Object.assign(still.car, { x, z, psi, vx: 0, vy: 0, r: 0, ax: 0, ay: 0, steer: 0, brake: 0 });
     still.spot = drive.road.locate(x, z, portrait.near);
-    this.portrait = portrait;
+    // 가로 폭은 늘 같아서, 세로 사진에는 하늘과 눈밭이 더 들어와요.
+    this.portrait = { ...portrait, tan: portrait.tan * 1.6 * height / width };
     this.stand = null;
     this.drive = still;
     this.replay = null;
@@ -743,7 +744,7 @@ export class World {
     this.headlight.position.x = (right - left) * 0.5;
     this.steam(dt);
     this.headlight.distance = THROW[this.isOutside && !this.isChase ? 'roadside' : 'seat'];
-    this.stage.light(this.headlight);
+    this.stage.light(this.headlight, this.snowfall.light.uPale.value, this.fog.color);
     this.deer.update(dt, this.now, drive.course, spot.s, speed, this.isOutside && !this.isChase ? 0 : beam, eye, [this.rival.group, ...this.friends.group.children].filter((car) => car.visible), this.burst);
     this.snowfall.light.uBeam.value = beam;
     this.snowfall.light.uAir.value.copy(this.fog.color);

@@ -714,7 +714,9 @@ async function showPhoto(shot: HTMLCanvasElement, title: string, alt: string): P
 /** 완주한 차를 정상석 옆에 세우고 찍어 보여 줘요. 친구와 달렸으면 모두의 차가 함께 서요. */
 function openPhoto(): void {
   const { drivers, you } = screen === 'party' ? lobby.lineup : { drivers: [{ id: 0, name: '', time: drive.time }] as readonly Driver[], you: 0 };
-  const shot = drivers.length > 1 ? world.takePhoto(1600, 1000, drivers.map(({ id }) => id), you) : world.takePhoto(1600, 1000);
+  // 세로로 든 휴대폰에서는 사진도 세로예요.
+  const isTall = innerHeight > innerWidth;
+  const shot = drivers.length > 1 ? world.takePhoto(1600, 1000, drivers.map(({ id }) => id), you) : world.takePhoto(isTall ? 1200 : 1600, isTall ? 1500 : 1000);
   if (!shot) return toast('사진을 만들지 못했어요');
   signPhoto(shot, { code, day: new Date(), drivers });
   void showPhoto(shot, '기념사진', drivers.length > 1 ? '정상석 양옆에 나란히 세운 차들' : '정상석 옆에 세운 내 차');
@@ -840,7 +842,7 @@ function paintMore(rows: [string, string][]): void {
 let spills = 0;
 const STRUGGLE = 2;
 
-/** 결과의 첫 줄에서 운전 보조를 권해요. 누르면 그 자리가 고른 값으로 바뀌어요. */
+/** 결과의 수치 뒤, 단추 가까이에서 운전 보조를 권해요. 누르면 그 자리가 고른 값으로 바뀌어요. */
 function offerAssist(): void {
   const { outcome } = drive;
   if (spills < STRUGGLE || settings.assist !== 'normal' || best.sprint || outcome?.kind !== 'crash' || outcome.cause === 'storm') return;
@@ -856,7 +858,7 @@ function offerAssist(): void {
   };
   value.append(raise);
   row.append(Object.assign(document.createElement('dt'), { textContent: '운전 보조' }), value);
-  get('resultMore').prepend(row);
+  get('resultMore').append(row);
 }
 
 function paintButtons(again: string, repeat: string): void {

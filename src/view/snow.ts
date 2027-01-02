@@ -27,6 +27,11 @@ const travel = { value: 0 };
 export function setTravel(distance: number): void { travel.value = distance; }
 let crustTexture: THREE.Texture | undefined;
 export const crustMap = () => crustTexture ??= bakeSnow(512);
+/** 김과 눈보라와 연기의 결(0..1). 무늬를 무늬로 비틀면 덩이가 깃털처럼 갈라져요. 쓰는 셰이더는 uCrust에 crustMap()을 넣어요. lod는 그 자리 무늬의 굵기예요. */
+export const WISP = /* glsl */ `
+  uniform sampler2D uCrust;
+  vec2 bendOf(vec2 q, float lod) { return (textureLod(uCrust, q, lod - 1.2).rg - .5) * .22; }
+  float wisp(vec2 q, vec2 bend, vec2 off, float lod) { return textureLod(uCrust, q + bend + off, lod).r * .7 + textureLod(uCrust, q * 2.3 - bend + off, lod + 1.2).r * .3; }`;
 let clumps: { value: THREE.Texture } | undefined, rubble: { value: THREE.Texture } | undefined;
 
 // 눈 한 톨의 결정은 저마다 다른 쪽을 봐요. 빛과 눈이 맞는 결정만 반짝여요.

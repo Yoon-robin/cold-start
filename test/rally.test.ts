@@ -3,9 +3,12 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { CAR } from '../src/sim/car.ts';
 import { addMark, findMark, findPull, findSteer, TRACE_STEP } from '../src/sim/trace.ts';
+import { Course } from '../src/sim/drive.ts';
 import { Road } from '../src/sim/road.ts';
 import { crush } from '../src/view/crush.ts';
 import { buildBerm, buildShell, buildOwnShell, buildDriver, buildHeadlamps, buildPlates, buildShade, buildWheel, buildTails, poseWheel, repaint, MY_NUMBER, SLOTS, HALF_TRACK } from '../src/view/rally.ts';
+import { placeBerms } from '../src/view/own.ts';
+import { placeAt } from './place.ts';
 
 const shell = buildShell();
 
@@ -98,6 +101,21 @@ test('바퀴에 밀린 눈은 타이어 아래를 가릴 만큼 솟고, 바깥�
     assert.ok(top > .035 && top < .1, `${side} ${z}: ${top}`);
   }
   for (let i = 0; i < position.count; i++) if (Math.hypot(position.getX(i) / .32, position.getZ(i) / .6) > .999) assert.equal(color.getW(i), 0);
+});
+
+test('멈춰 선 바퀴에는 밀린 눈이 붙고, 마른 터널 안에서는 안 붙는다', () => {
+  const course = new Course(1234);
+  course.road.extend(1000);
+  const tunnel = course.road.notes.find((n) => n.kind === 'tunnel')!;
+  const sizeAt = (s: number) => {
+    const drive = placeAt(course, s, 0, 0), car = new THREE.Object3D(), berms = new THREE.InstancedMesh(buildBerm(), undefined, 4), found = new THREE.Matrix4();
+    car.position.set(drive.car.x, drive.height(drive.car.x, drive.car.z), drive.car.z);
+    car.updateMatrixWorld();
+    placeBerms(car, berms, drive);
+    return Math.max(...[0, 1, 2, 3].map((i) => (berms.getMatrixAt(i, found), found.getMaxScaleOnAxis())));
+  };
+  assert.ok(sizeAt(300) > .9);
+  assert.equal(sizeAt(tunnel.s + 60), 0);
 });
 
 test('앞차는 뒤에서도 옆에서도 속이 비쳐 보이지 않는다', () => {

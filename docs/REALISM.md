@@ -2,7 +2,7 @@
 
 보이는 것은 우리의 지난 버전이 아니라 **진짜 밤길 사진**과 견줘요. 여기에는 지금 꼽히는 흠, 재는 법, 진짜 사진에서 잰 값을 둬요. 규칙은 [LOOP.md](LOOP.md), 지난 점수는 [HISTORY.md](HISTORY.md)에 있어요.
 
-## 지금 (209차례)
+## 지금 (210차례)
 
 아직 사진에 못 미쳐요. 진짜 사진 넷과 섞어 "사진 같은 순서"로 줄 세우면 진짜가 늘 앞의 네 자리(평균 2.5등)를 차지하고, 한 장이라도 앞선 우리 그림은 없어요. 가장 낮은 것은 차가 크게 보이는 장면이에요(`mixed`의 replay 19등).
 
@@ -14,7 +14,7 @@
 - **숲(`woods`)**은 190차례(86번)에 이어 208차례(256번에 218번)에 크게 나아졌어요. 그 사이 여섯 번은 나무 하나하나를 고쳐도 그대로였는데, 키가 비슷한 나무끼리 무리 짓고 맨줄기를 길게 하고 길가에 어린나무를 세우니 움직였어요.
 - **절개지(`rocks`)**는 192차례(97번)에 이어 207차례(86번)에도 나아졌어요. 길가의 눈둑이 사진처럼 부스러진 덩어리가 됐어요.
 - **관중(`crowd`)**은 192차례(105번)에 이어 209차례(167/256)에도 나아졌어요. 어깨를 맞대고 뭉치게만 했을 때는 그대로(61번)였고, 발밑의 눈을 허물고 까만 옷이 빛을 되비추게 하니 움직였어요.
-- **운전석(`road`)**은 188차례에 나아졌고(86번) 그 뒤로 그대로예요(209차례 75번).
+- **운전석(`road`)**은 188차례에 나아졌고(86번) 그 뒤로 그대로예요(209차례 75번, 210차례 66번).
 
 찌그러진 차(189)는 아직 안 물었어요. 진짜 사진 넷이 모두 보통 차라, 랠리차와 종류가 달라서 밀리는 몫도 섞여 있어요. 겨울 랠리 사진을 받으면 갈아요.
 
@@ -24,7 +24,7 @@
 |---|---|---|---|
 | 1 | 소나무의 꼭대기와 수관 모양이 넷뿐이라 되풀이돼 보이고(128번에 13번), 긴 맨줄기가 곧고 굵기가 고르다고 해요(16번. 굽이와 굵기를 다르게 해도 그대로였어요). 키와 빽빽함은 208차례에 고쳤어요 | `woods`의 hood, start | 수관이 저마다 한쪽이 비거나 기울어요. 맨줄기에 남은 마른 가지는 다음에 사진으로 확인해요 |
 | 2 | 등의 번짐이 둥글고 고르게 퍼지고, 달의 번짐과 닮았어요(28번) | `woods`와 `snow`의 lamp, plain | 번짐은 빛 받은 눈송이 수천 개예요. 크기가 제각각이고 몰린 데와 빈 데가 뚜렷해요 |
-| 3 | 관중의 발이 아직 눈 위에 떠 보이고(9번), 자세와 체형이 되풀이돼요(8번). 까만 옷이 모이면 한 덩어리로 뭉쳐요(5번. 진짜는 눈의 1/20 밝기인데 우리는 1/110이에요). 간격은 209차례에 고쳤어요. 불꽃의 연기가 둥글고 매끈하게 뭉쳐요(13번) | `crowd`의 bend, dark, plain, `road`의 tunnel | 발은 눈에 잠기고 발밑이 어두워요. 몇은 서로 보며 이야기해요 |
+| 3 | 관중의 발이 아직 눈 위에 떠 보이고(9번), 자세와 체형이 되풀이돼요(8번). 까만 옷이 모이면 한 덩어리로 뭉쳐요(5번. 진짜는 눈의 1/20 밝기인데 우리는 1/110이에요). 간격은 209차례에 고쳤어요. 불꽃은 210차례에 안 꼽히게 됐어요(열둘 가운데 열 → 0번) | `crowd`의 bend, dark, plain | 발은 눈에 잠기고 발밑이 어두워요. 몇은 서로 보며 이야기해요 |
 | 4 | 절개지 밑의 높은 눈벽과 바위에 얹힌 눈이 크림을 바른 듯 매끈하고, 바위와 눈의 경계가 딱딱해요. 차도 옆의 낮은 눈둑은 207차례에 부스러진 덩어리가 됐어요. 달밤에는 덩어리 명암이 0.2로 사진(0.13)보다 세요 | `snow`의 tunnel, `rocks`의 start, bend, `replay`의 bend | 눈은 턱에 두껍게, 가파른 데는 얇게 얹히고 바위 밑으로 스며들어요 |
 | 5 | 차체가 각지고 표면이 매끈한 플라스틱 같아요 | `replay`의 tunnel, hood, `snow`의 replay | 판마다 비침이 어긋나고 눈과 때가 얼룩져요 |
 | 6 | 깜깜한 데서 미끄러질 때의 눈가루가 아직 반투명한 막 같아요 | `replay`의 dark | 바퀴 뒤는 거의 안 비치고, 위 끝만 깃털처럼 갈라져요 |
@@ -66,6 +66,7 @@
 - **여러 장을 겹치면 숨은 흠이 나와요**(204차례). 사진 모드가 스물네 장을 겹쳐 낱알을 지우니, 늘 깔려 있던 어두운 가로줄이 드러났어요. 틈 그늘이 198차례부터 길에 긋던 줄이에요.
 - **열여섯 번 물어도 짝은 여덟뿐이에요**(205차례). 새것이 122번, 128번 앞서기에 의심스러워 같은 지난 코드를 두 번 찍어 물으니 57번이었어요. 그런데 장면마다 보면 3번에서 13번까지 쏠려 있어서, 128번을 서로 다른 128번의 증거로 세면 안 돼요. 여덟 장면이 모두 한쪽으로 기울었을 때 믿어요.
 - **하나하나가 아니라 짜임이 문제일 수 있어요**(208차례). 나무가 되풀이돼 보인다고 해서 가지와 눈을 여섯 번 고쳤는데 순위는 그대로였어요. 숲 사진에서 나무끼리 얼마나 다른지를 재 보니, 진짜는 키가 거의 같은 무리이고 우리는 그루마다 제멋대로였어요. 무리 짓게 하니 한 번에 나아졌어요. 그 자리에서 가장 많이 꼽히는 것이 안 풀리면 한 단계 멀리서 봐요.
+- **순위가 그대로여도 그 흠은 고쳐졌을 수 있어요**(210차례). 불꽃을 새로 그린 뒤에도 66/128이었지만, 그 장면에서 불꽃을 꼽은 말이 열둘 가운데 열에서 0이 됐어요. 여덟 장면 가운데 하나만 바꿨으면 등수가 아니라 그 장면의 말을 세요.
 - **종류가 다른 사진과 섞으면 엉뚱한 것이 이겨요**(177차례). 밝은 터널은 눈길 사진들 사이에서는 밀렸는데, 진짜 터널 넷과 섞으니 진짜 바로 다음이었어요. 하늘도 같은 것끼리 섞어요.
 - **작은 고침은 순위에 안 보여요**(178, 180차례). 그 장면에서 가장 크게 보이는 것을 바꿔야 등수가 움직여요. 작은 고침은 그 흠이 꼽힌 횟수로 봐요.
 - **평가자가 적은 까닭이 진짜 까닭과 다를 수 있어요**(178차례). 여러 가지를 바꿔 밀렸으면 하나씩 되돌려 다시 물어요.
@@ -102,6 +103,8 @@
 | [서울 교회의 네온 십자가](https://commons.wikimedia.org/wiki/File:Red_neon_cross_on_church,_Seoul_(49175254717).jpg) | 통짜 막대가 아니라 가는 관이 테두리를 돌아요. 관의 속은 노르스름하게 타고(255, 254, 224), 번짐은 0.2 m에서 100, 반 미터에서 47로 꺼져요 |
 | 제설차가 밀어 둔 눈둑 넷: [브런팅소프의 치운 길](https://commons.wikimedia.org/wiki/File:Cleared_snow_along_the_road_to_Bruntingthorpe_-_geograph.org.uk_-_5696876.jpg), [눈 더미](https://commons.wikimedia.org/wiki/File:Snowbank_2.jpg), [인치로리의 치운 길](https://commons.wikimedia.org/wiki/File:Snow-ploughed_roads_between_Inchrory_and_Balblair_-_geograph.org.uk_-_1645240.jpg), [오버레탐의 눈벽](https://commons.wikimedia.org/wiki/File:Snow_banks_on_the_road_from_Over_Lethame_Farm_-_geograph.org.uk_-_5698184.jpg) | 처음부터 끝까지 모난 덩어리예요. 손톱만 한 것부터 머리만 한 것까지 크기마다 명암의 세기가 비슷해요(0.07~0.13). 마루는 한 뼘마다 들쭉날쭉하고, 차도에 닿는 발치만 흙물이 들어요 |
 | 눈 쌓인 고개의 관중 둘: [비탈에 선 무리](https://commons.wikimedia.org/wiki/File:The_spectators_at_Col_de_Moissi%C3%A8re,_Ancelle_on_the_Monte-Carlo_Rally_(31961780007).jpg), [테이프 뒤의 무리](https://commons.wikimedia.org/wiki/File:Spectators_at_Col_de_Moissi%C3%A8re,_Ancelle,_for_the_Monte-Carlo_Rally_(33055753128).jpg) | 옆 사람까지 0.57 m로 어깨가 닿고, 넷에서 열둘씩 뭉치고, 앞줄은 앉아요. 옷의 화소는 검정 32~42%, 잿빛 19~21%, 밝은 것 11~19%, 빨강 6~11%, 파랑 5~10%, 남색 6~8%, 노랑 2~3%예요 |
+| 밤 경기장에서 손에 든 불꽃 셋: [마그데부르크 하나](https://commons.wikimedia.org/wiki/File:2022-04-24_Fu%C3%9Fball,_M%C3%A4nner,_3._Liga,_1._FC_Magdeburg_-_FSV_Zwickau_1DX_8416_by_Stepro.jpg), [둘](https://commons.wikimedia.org/wiki/File:2022-04-24_Fu%C3%9Fball,_M%C3%A4nner,_3._Liga,_1._FC_Magdeburg_-_FSV_Zwickau_1DX_8408_by_Stepro.jpg), [드레스덴의 겨울 경기](https://commons.wikimedia.org/wiki/File:2026-01-10_Dresdner_Eisl%C3%B6wen_gegen_Eisb%C3%A4ren_Berlin_(DEL_Winter_Game_2026,_Deutsche_Eishockey-Liga_2025-26)_by_Sandro_Halank%E2%80%93155.jpg) | 불은 둥근 점이 아니라 0.15×0.46 m의 혀 모양이에요. 연기의 붉은빛은 0.3 m에서 0.9, 0.65 m에서 0.4로 꺼지고 1 m에서는 잿빛이에요. 연기는 뒤를 가리며 바람에 길게 누워요 |
+| 폭풍의 벽 다섯(모래 폭풍): [빅스프링](https://commons.wikimedia.org/wiki/File:Haboob_in_Big_Spring,_TX.jpg), [아와투키](https://commons.wikimedia.org/wiki/File:Haboob,_Ahwatukee_(1).jpg), [타지 하나](https://commons.wikimedia.org/wiki/File:Haboob,_Taji,_Iraq,_2006.JPG), [둘](https://commons.wikimedia.org/wiki/File:Haboob_approaching_Taji_Iraq_Mar_2006.jpg), [랜섬 캐니언](https://commons.wikimedia.org/wiki/File:Haboob_Ransom_Canyon_Texas_2009.jpg) | 구름처럼 뭉치지 않아요. 벽 안에서 밝은 데(위에서 10%)가 어두운 데(아래에서 10%)의 1.2~1.9배뿐이고, 세로로 늘어진 옅은 결만 있어요. 꼭대기는 넓고 둥글게 부풀어요 |
 | 눈 덮인 숲길 일곱: [켈란퀼레의 길](https://commons.wikimedia.org/wiki/File:Road_at_Kelankyl%C3%A4_20050309.jpg), [소나무가 늘어선 겨울 길](https://commons.wikimedia.org/wiki/File:Pine-lined_road_in_the_winter_(Unsplash).jpg), [티오가 로드](https://commons.wikimedia.org/wiki/File:Tioga_Road_after_Snow,_Yosemite_NP_2015_(29122419590).jpg), [눈 덮인 소나무 숲](https://commons.wikimedia.org/wiki/File:Snow-covered_pine_forest_(52601242891).jpg)([두 번째](https://commons.wikimedia.org/wiki/File:Snow-covered_pine_forest_(52601668510).jpg)), [올로스툰투리](https://commons.wikimedia.org/wiki/File:Olostunturi,_Rovaniementie.JPG), [팔라스툰투리](https://commons.wikimedia.org/wiki/File:Pallastunturi,_February_morning_2.JPG) | 같은 때 자란 나무끼리 키가 거의 같아요. 먼 숲의 윤곽은 절반이 숲 높이의 14% 안에 들어요. 다 자란 소나무는 맨줄기가 길고 수관은 위에만 있어요. 길가에는 눈을 뒤집어쓴 어린나무가 무리 지어요 |
 | 저녁 눈 마을의 집 여섯: [툰토르프의 첫눈](https://commons.wikimedia.org/wiki/File:First_snow_on_houses_in_Tuntorp,_Brastad.jpg), [툰토르프의 밤길](https://commons.wikimedia.org/wiki/File:House_by_a_road_at_night_in_Tuntorp_1.jpg), [퀘벡 메제레](https://commons.wikimedia.org/wiki/File:Building_of_the_Domaine_de_Maizerets_at_dusk_in_winter,_Quebec_City_02.jpg), [바이버리](https://commons.wikimedia.org/wiki/File:Bibury_after_snowfall_at_dusk_-_geograph.org.uk_-_1158863.jpg), [조하나역](https://commons.wikimedia.org/wiki/File:Snow_and_houses_from_platform_of_Johana_Station_at_dusk.JPG), [시라카와고](https://commons.wikimedia.org/wiki/File:Night_in_Shirakawago_-_Flickr_-_tsuda.jpg) | 빛 안 받은 벽도 까맣지 않아요. 눈의 0.3~0.8배예요. 불 켠 창은 제 둘레의 벽을 비추지 않고, 벽등만 2 m 안에서 245 → 62로 떨어져요. 먼 집의 창은 대부분 어둡고 벽에는 골과 널의 줄이 보여요 |
 | 저녁과 맑은 밤의 가로등 셋: [뒬멘](https://commons.wikimedia.org/wiki/File:D%C3%BClmen,_Alte_Sparkasse_--_2021_--_4978-81.jpg)(푸른 저녁), [헬싱키](https://commons.wikimedia.org/wiki/File:Yellow_Snow_(6865892177).jpg), [툰토르프](https://commons.wikimedia.org/wiki/File:Street_lights_along_a_road_in_Tuntorp.jpg)(오래 연 것) | 저녁 하늘이 168이면 등에서 1 m가 벌써 173으로 번짐이 안 보여요. 맑은 밤은 1 m에 27~125, 2 m에 14~54예요. 눈이 없으면 등은 작은 점이에요 |
@@ -132,6 +135,7 @@
 | 눈둑의 덩어리 명암(4~10, 10~25, 25~60 cm) | 0.07~0.13으로 셋이 비슷 | 0.05~0.21(206차례 0.03~0.06) | 207 |
 | 숲의 윤곽 절반이 드는 폭÷숲 높이 | 0.14 | 0.25(207차례 0.36) | 208 |
 | 관중이 옆 사람과 떨어진 거리(m) | 0.57 | 0.56(208차례 0.77) | 209 |
+| 폭풍의 벽에서 밝은 데÷어두운 데 | 1.2~1.9(모래 폭풍) | 1.2~2.3(209차례 2.5~3.8) | 210 |
 | 새벽 눈의 빨강÷파랑 | 0.76~0.87 | 0.73~0.82 | 180 |
 | 새벽의 하늘(우리는 숲까지) | 152~165 | 129~150 | 198 |
 | 낮은 빛의 대시보드 윗면÷창밖 | 0.79(회색 플라스틱) | 0.25(검은 스웨이드) | 187 |

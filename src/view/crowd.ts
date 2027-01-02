@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Drive } from '../sim/drive.ts';
-import { START, STEP, type Road } from '../sim/road.ts';
+import type { Road } from '../sim/road.ts';
+import { crustMap, WISP } from './snow.ts';
 import { SHINE } from './snowfall.ts';
 import type { Person, Site, Stage, Tape } from '../sim/stage.ts';
 import { stepAt } from './ledge.ts';
@@ -83,7 +84,7 @@ vec3 moveFan(vec3 p, float arm, float kind) {
   p.z+=body*(nearCar*.092+.015*sin(t*2.3));
   p.x+=body*.037*sin(t*1.64);
   p.y+=body*(.011*sin(t*2.8)+nearCar*(pose==1.?.066:.014)*abs(sin(t*5.)));
-  // 앞줄의 몇은 쪼그려 앉아 봐요. 차가 밀려오면 일어서요. 불꽃을 든 사람의 puff.zw는 비탈의 기울기예요.
+  // 앞줄의 몇은 쪼그려 앉아 봐요. 차가 밀려오면 일어서요.
   float sits=pose<0. || pose==4. ? 0. : puff.z*smoothstep(3.4,5.4,d);
   if(sits>0.) p=mix(p,squat(p,rest,arm==0. && (kind==2. || kind==20.)),sits);
   // 차가 밀려오면 옆으로 비켜서요. 걸음은 발 쪽이 먼저, 몸이 나중이에요.
@@ -207,61 +208,66 @@ if(strip.y>.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.7,.62),1.-smooths
 totalEmissiveRadiance+=glow*sampledDiffuseColor.rgb;
 `;
 
-// 불꽃과 손의 좌표를 같은 식으로 움직여요. 눈 위 빛만 비탈에 눕혀요.
+// 불꽃과 손의 좌표를 같은 식으로 움직여요.
 const sparks = /* glsl */ `
+uniform vec3 pale;
 varying vec3 tint;
 varying vec2 coord;
-varying float curl;
+varying vec3 puffs;
 void main(){
   coord=uv*2.-1.;
   float k=puff.x, i=puff.y, t=seconds+outfit.a*89.;
-  curl=0.;
+  puffs=vec3(0.);
   bool fire=action.x<0.;
   vec3 hot=fire?vec3(1.,.31,.05):vec3(1.,.085,.06);
   vec3 at=fire?vec3(0.,.34,0.):moveFan(vec3(.418,2.1-drop,.291),1.,0.);
-  float size=1.;
+  vec2 size=vec2(1.);
   tint=hot*pulse();
   vec3 drift=vec3(0.);
   if(k==1.) {
-    // 처음에는 뜨거워서 곧게 오르고, 식으면 바람에 누우며 뭉게뭉게 벌어져요. 붉은빛은 불꽃 둘레에서만 받아요.
-    float u=fract(t*.2+i), born=i*43.;
-    curl=1.+born+u*2.4;
-    drift=vec3(4.9*u*u,2.7*(1.-exp(-2.8*u)),2.3*u*u)+u*vec3(1.1*sin(born+t*.7),.55*sin(born*1.7+t*.9),1.1*cos(born*1.3+t*.6));
-    size=.34+2.7*sqrt(u)*(.75+.5*fract(born*.37));
-    tint=(tint*.42*exp(-5.5*u)+vec3(.04,.037,.04)*(1.-u))*(1.-u)*smoothstep(0.,.07,u);
+    // 처음에는 뜨거워서 곧게 오르고, 식으면 바람에 누우며 벌어져요. 붉은빛은 불꽃에서 0.7 m쯤까지만 받고, 그 위로는 둘레의 밤빛만 남은 잿빛이에요(docs/REALISM.md).
+    float u=fract(t*.15+i), born=i*43.;
+    drift=vec3(6.6,0.,3.2)*pow(u,1.7)+vec3(0.,3.5*(1.-exp(-2.2*u)),0.)+u*vec3(1.1*sin(born+t*.7),.55*sin(born*1.7+t*.9),1.1*cos(born*1.3+t*.6));
+    size*=.24+3.*sqrt(u)*(.7+.6*fract(born*.37));
+    float d=length(drift);
+    tint=tint*2.6*.05/(.05+d*d*d)+pale*.75+.01;
+    puffs=vec3(1.+fract(born*.71),u,.66*pow(1.-u,1.5)*smoothstep(0.,.05,u));
   } else if(k==2.) {
     float u=fract(t*(.46+i*.32)+i);
     at+=vec3(.53*u+.27*sin(i*81.+u*3.),1.95*u,.28*sin(51.*i));
     tint*=5.*(1.-u);
-    size=.052;
+    size*=.052;
   } else if(k==3.) {
     at=moveFan(vec3(0.,1.74,.365),1.,0.);
     tint=vec3(10.,12.,15.)*i;
-    size=2.6;
+    size*=2.6;
   } else if(k==4.) {
-    vec2 offset=coord*2.7;
-    vec3 world=instanceMatrix[3].xyz+vec3(offset.x,dot(offset,puff.zw)+.13,offset.y);
+    at=vec3(0.,-.1,0.);
+    size=vec2(3.6,1.1);
     tint*=.38;
-    gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
-    return;
   } else if(k==5.) {
     float u=fract(t*2.+i);
     at+=vec3(.17*sin(i*64.+u),.68*u,.18*cos(i*26.));
     tint=vec3(2.,.62,.06)*(1.-u);
-    size=.49-.36*u;
+    size*=.49-.36*u;
   } else {
-    size=i==0.?1.85:.22;
-    tint=i==0.?tint*1.65:vec3(26.,10.,5.);
+    // 불은 둥근 점이 아니라 위로 혀를 내민 30~46 cm짜리예요.
+    size=i==0.?vec2(1.):vec2(.15,.38+.05*sin(t*23.)+.04*sin(t*37.));
+    if(i>0.) { at.y+=size.y*.36; puffs.y=-1.; }
+    tint=i==0.?tint*1.2:vec3(26.,11.,5.);
   }
   vec4 view=viewMatrix*(instanceMatrix*vec4(at,1.)+vec4(drift,0.));
-  tint*=1.-smoothstep(95.,170.,distance(driver,instanceMatrix[3].xz));
+  float near=1.-smoothstep(95.,170.,distance(driver,instanceMatrix[3].xz));
+  tint*=near; puffs.z*=near;
   view.xy+=position.xy*size;
   gl_Position=projectionMatrix*view;
+  // 발치의 빛은 울퉁불퉁한 눈 턱에 잘리지 않게 깊이만 1.2 m 당겨요.
+  if(k==4. && view.z<-2.) gl_Position.z=(projectionMatrix[2][2]*(view.z+1.2)+projectionMatrix[3][2])/-(view.z+1.2)*gl_Position.w;
 }`;
 
 interface Figure {
   site: Site; body: number; matrix: T.Matrix4; outfit: T.Vector4; action: T.Vector4;
-  dx: number; dz: number; lx: number; lz: number; flash: number; ahead: boolean;
+  isLow: boolean; lx: number; lz: number; flash: number; ahead: boolean;
 }
 /** 코드로 그린 관중. 손에 쥔 것만 고르면 받은 관중이 나눠 들어요. */
 function drawn(pose: number, isProp = false): T.BufferGeometry {
@@ -290,12 +296,12 @@ function add(mesh: T.InstancedMesh, f: Figure, kind = 0, phase = 0) {
   mesh.setMatrixAt(i, f.matrix);
   f.outfit.toArray(a.outfit.array, 4 * i);
   f.action.toArray(a.action.array, 4 * i);
-  a.puff.setXYZW(i, kind, phase, f.dx, f.dz);
+  a.puff.setXYZW(i, kind, phase, f.isLow ? 1 : 0, 0);
 }
 
 export class Crowd {
   readonly group = new T.Group();
-  private readonly uniforms = { seconds: { value: 0 }, drop: { value: 0 }, driver: { value: new T.Vector2() }, lamp: { value: new T.Vector3() }, aim: { value: new T.Vector3(0, 0, -1) }, power: { value: new T.Color(0) }, poses: { value: new T.DataTexture(new Float32Array(4), 1, 1, T.RGBAFormat, T.FloatType) }, movers: { value: 1 } };
+  private readonly uniforms = { seconds: { value: 0 }, drop: { value: 0 }, driver: { value: new T.Vector2() }, lamp: { value: new T.Vector3() }, aim: { value: new T.Vector3(0, 0, -1) }, power: { value: new T.Color(0) }, pale: { value: new T.Color(0) }, poses: { value: new T.DataTexture(new Float32Array(4), 1, 1, T.RGBAFormat, T.FloatType) }, movers: { value: 1 } };
   private readonly figures: Figure[] = [];
   /** 자세마다 하나씩인 코드 관중. 사람 모델을 받으면 비어요. */
   private drawn: T.InstancedMesh[];
@@ -311,14 +317,23 @@ export class Crowd {
     const cloth = this.cloth(blank);
     this.drawn = [0, 1, 2, 3, 4].map((pose) => batch(drawn(pose), cloth));
     this.fire = batch(new T.PlaneGeometry(), new T.ShaderMaterial({
-      uniforms: this.uniforms, vertexShader: motion + sparks,
-      fragmentShader: `varying vec3 tint; varying vec2 coord; varying float curl;
+      uniforms: { ...this.uniforms, uCrust: { value: crustMap() } }, vertexShader: motion + sparks,
+      // puffs: 연기 한 덩이의 씨앗, 나이(불은 -1), 짙기
+      fragmentShader: `varying vec3 tint; varying vec2 coord; varying vec3 puffs;
+        ${WISP}
         void main(){
-          float r=max(0.,1.-dot(coord,coord)), a=r*r*r;
-          if(curl>0.) { vec2 q=coord*2.6+curl; a=r*r*(.22+.78*(.5+.5*sin(q.x+1.9*sin(q.y*1.3))*sin(q.y*1.4+1.6*sin(q.x*.9)))); }
-          gl_FragColor=vec4(tint,a);
+          float lod=log2(length(dFdx(coord))*46.+1e-4);
+          vec2 at=coord;
+          if(puffs.y<0.) at.x/=mix(.95,.2,smoothstep(-.6,1.,at.y));
+          float r=max(0.,1.-dot(at,at)), a=r*r*r;
+          if(puffs.x==0.) { gl_FragColor=vec4(tint*a,0.); return; }
+          // 바퀴 뒤의 눈가루와 같은 결이에요. 연기는 뒤를 가리기도 해요.
+          vec2 q=coord*(.06+.08*sqrt(puffs.y))+puffs.x*vec2(7.7,3.3), bend=bendOf(q*.45+puffs.y*.03,lod);
+          float thick=wisp(q,bend,vec2(0.),lod), billow=thick-wisp(q,bend,vec2(0.,.018),lod);
+          a=puffs.z*smoothstep(0.,.62,r+(thick-.5)*2.6-.25-.3*puffs.y);
+          gl_FragColor=vec4(tint*mix(.5,1.3,smoothstep(-.9,.9,billow*13.))*a,a);
         }`,
-      side: T.DoubleSide, transparent: true, forceSinglePass: true, ...SHINE, depthWrite: false,
+      side: T.DoubleSide, transparent: true, forceSinglePass: true, ...SHINE, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, depthWrite: false,
     }));
     this.group.add(...this.drawn, this.fire);
   }
@@ -374,12 +389,8 @@ export class Crowd {
         if (power > action.z && power > .025) { action.z = power; action.w = 'mood' in a ? .13 : .36; lx = x / (away || 1); lz = z / (away || 1); }
       }
       const hot = !p || p.mood === 'flare';
-      const index = Math.round((q.s - START) / STEP);
-      const ground = (x: number, z: number) => road.height(x, z, road.locate(x, z, index));
-      const dx = hot ? (ground(q.x + 1, q.z) - ground(q.x - 1, q.z)) * .5 : isLow ? 1 : 0;
-      const dz = hot ? (ground(q.x, q.z + 1) - ground(q.x, q.z - 1)) * .5 : 0;
       // 받은 사람은 일곱이라, 나란히 선 사람끼리 겹치지 않게 차례로 돌아가며 골라요.
-      this.figures.push({ site: q, body: this.figures.length, matrix, outfit, action, dx, dz, lx, lz, flash: 0, ahead: true });
+      this.figures.push({ site: q, body: this.figures.length, matrix, outfit, action, isLow: isLow && !hot, lx, lz, flash: 0, ahead: true });
     };
     for (const [i, c] of stage.crowds.entries()) {
       for (const p of c.people) {
@@ -392,9 +403,10 @@ export class Crowd {
     for (const m of stage.marshals) place(m, m);
   }
 
-  /** 내 차의 전조등이 비춘 눈이 관중을 되비추게 해요. */
-  light(headlight: T.SpotLight) {
-    const { lamp, aim, power } = this.uniforms;
+  /** 내 차의 전조등이 비춘 눈이 관중을 되비추게 해요. 불꽃의 연기는 하늘과 달이 비춘 눈의 밝기와 공기의 밝기(air) 가운데 밝은 쪽을 받아요. */
+  light(headlight: T.SpotLight, { r, g, b }: T.Color, air: T.Color) {
+    const { lamp, aim, power, pale } = this.uniforms;
+    pale.value.setRGB(Math.max(r, air.r), Math.max(g, air.g), Math.max(b, air.b));
     lamp.value.setFromMatrixPosition(headlight.matrixWorld);
     aim.value.setFromMatrixPosition(headlight.target.matrixWorld).sub(lamp.value);
     aim.value.divideScalar(Math.hypot(aim.value.x, aim.value.z) || 1);

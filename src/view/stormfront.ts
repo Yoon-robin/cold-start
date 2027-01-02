@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Road } from '../sim/road.ts';
 import { airGlow, LAMP_HAZE } from './haze.ts';
+import { crustMap, WISP } from './snow.ts';
 import { LAMPS, SNOW_LIGHT, type SnowLight } from './snowfall.ts';
 
 const WIDE = 170, TALL = 58;
@@ -10,10 +11,10 @@ const LAYERS = [0, 5, 12, 22, 36];
 /** 뒤쫓아오는 눈보라의 앞면. 길을 가로막고 서서 부풀며 다가오는 눈의 벽이에요. */
 export class Stormfront {
   readonly mesh: THREE.InstancedMesh;
-  private readonly uniforms: { uNow: { value: number }; uShow: { value: number }; uTunnel: { value: number }; uFog: { value: number }; uGlow: { value: THREE.Color[] } } & SnowLight;
+  private readonly uniforms: { uNow: { value: number }; uShow: { value: number }; uTunnel: { value: number }; uFog: { value: number }; uGlow: { value: THREE.Color[] }; uCrust: { value: THREE.Texture } } & SnowLight;
 
   constructor(light: SnowLight) {
-    this.uniforms = { ...light, uNow: { value: 0 }, uShow: { value: 0 }, uTunnel: { value: 0 }, uFog: { value: 0 }, uGlow: { value: Array.from({ length: LAMPS }, () => new THREE.Color(0)) } };
+    this.uniforms = { ...light, uNow: { value: 0 }, uShow: { value: 0 }, uTunnel: { value: 0 }, uFog: { value: 0 }, uGlow: { value: Array.from({ length: LAMPS }, () => new THREE.Color(0)) }, uCrust: { value: crustMap() } };
     const material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
       // 투명도 채널은 어디를 흐리게 할지 적는 곳이라 건드리지 않아요.
@@ -31,33 +32,30 @@ export class Stormfront {
           gl_Position = projectionMatrix * viewMatrix * at;
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uNow, uShow, uTunnel, uFog, uShade[${LAMPS}]; uniform vec3 uGlow[${LAMPS}];
-        // 층의 번호를 화소마다 이으면 아주 작은 오차가 hash에서 커져 모래알처럼 튀어요.
+        uniform float uNow, uShow, uTunnel, uFog, uShade[${LAMPS}]; uniform vec3 uGlow[${LAMPS}], uAir, uPale;
         varying vec2 vPane; varying vec3 vAt, vCar; flat varying float vLayer;
         ${SNOW_LIGHT}
         ${LAMP_HAZE}
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + vLayer * 17.) * 4375.85); }
-        float cloud(vec2 p) {
-          vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f);
-          return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + 1.), f.x), f.y);
-        }
+        ${WISP}
         void main() {
-          // 아래는 앞으로 말려들고 위는 솟아요.
-          vec2 p = vPane * .11 + vec2(uNow * .22 * (mod(vLayer, 2.) * 2. - 1.), -uNow * .55);
-          // 겹마다 결을 돌리고 서로 밀어요. 나란히 겹치면 칸이 보여요.
-          mat2 twist = mat2(.8, .6, -.6, .8);
-          vec2 q = twist * p * 2.1 + 4., curl = vec2(cloud(q), cloud(q + 31.)) - .5;
-          float n = cloud(p + curl * .9) * .48 + cloud(twist * q + curl * 1.6) * .3 + cloud(p * 9.3 - uNow * .4 + curl * 2.) * .22;
-          float top = 15. + vLayer * 6. + (n - .5) * 26.;
-          float body = (1. - smoothstep(top - 15., top, vPane.y)) * (1. - smoothstep(${(WIDE / 2 - 30).toFixed(1)}, ${(WIDE / 2).toFixed(1)}, abs(vPane.x)));
+          // 진짜 눈보라의 벽은 거의 고른 막이고, 떨어지는 눈이 세로로 늘어진 옅은 결만 있어요(docs/REALISM.md). 겹마다 다른 자리를 읽고 서로 엇갈려 밀려요.
+          float way = mod(vLayer, 2.) * 2. - 1.;
+          vec2 q = vPane * vec2(.017, .008) + vec2(vLayer * .37 + uNow * .03 * way, vLayer * .21 - uNow * .035);
+          float lod = log2(length(fwidth(q)) * 360. + 1e-4);
+          float n = wisp(q, bendOf(q * .45 + uNow * .004, lod), vec2(0.), lod);
+          // 꼭대기는 넓고 둥근 덩이로 부풀고 하늘에 녹아들어요.
+          float top = 30. + vLayer * 6. + (texture2D(uCrust, vec2(vPane.x * .0035 + uNow * .004 * way, vLayer * .31 + uNow * .003)).r - .5) * 42. + (n - .5) * 10.;
+          float body = (1. - smoothstep(top - 30., top, vPane.y)) * (1. - smoothstep(${(WIDE / 2 - 30).toFixed(1)}, ${(WIDE / 2).toFixed(1)}, abs(vPane.x)));
           // 터널 벽과 만나는 곳이 칼로 자른 듯 보이지 않게 해요.
           body *= mix(1., (1. - smoothstep(2., 5.6, abs(vPane.x))), uTunnel);
-          float a = body * clamp(.2 + vLayer * .17 + (n - .5) * 1.5, 0., .96) * uShow * smoothstep(1.5, 9., length(vCar));
-          // 눈이 스스로 띠는 희미한 밤빛에 가로등과 미등이 비쳐요.
-          vec3 light = vec3(.045, .049, .056) + snowLight(vAt, vCar) * vec3(.2, .21, .22);
+          float a = body * clamp(.24 + vLayer * .17 + (n - .5) * 1.3, 0., .97) * uShow * smoothstep(1.5, 9., length(vCar));
+          // 떠 있는 눈도 둘레의 하늘과 눈밭만큼 밝아요. 거기에 가로등과 미등이 비쳐요.
+          vec3 light = vec3(.034, .036, .04) * (1.3 - .5 * smoothstep(0., 24., vPane.y)) + max(uAir, .7 * uPale) + snowLight(vAt, vCar) * vec3(.2, .21, .22);
           vec3 tail = vCar - vec3(0., .8, 2.2);
-          light += vec3(1., .07, .03) * step(0., tail.z) * 3.2 / (9. + dot(tail, tail));
-          light *= .1 + n * n * 3.;
+          float back = dot(tail, tail);
+          // 미등은 몇 미터 안의 눈만 물들여요. 멀리까지 번지면 눈보라가 통째로 분홍빛이 돼요.
+          light += vec3(1., .07, .03) * step(0., tail.z) * 3.2 / (9. + back + .02 * back * back);
+          light *= .4 + n * 1.2;
           // 막이 덮은 만큼 그 앞의 안개에 번진 가로등 빛도 지워져요. 다시 더하지 않으면 주황 안개 속에 파란 구멍이 뚫려 보여요.
           vec3 ray = vAt - cameraPosition; float far = length(ray);
           for (int i = 0; i < ${LAMPS}; i++) light += lampHaze(uLamps[i] - cameraPosition, ray / far, far, uGlow[i], vec3(0., uShade[i], 0.)) * uFog;

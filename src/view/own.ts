@@ -320,9 +320,10 @@ export function placeShade(car: THREE.Object3D, shade: THREE.Object3D, height: (
 
 /** 눌린 눈은 바퀴마다 그 자리 길의 높이에 놓아요. 차의 기울기를 따르면 바퀴 자국 위로 떠요. */
 const berm = new THREE.Matrix4(), spot = new THREE.Vector3();
-function placeBerms(car: THREE.Object3D, berms: THREE.InstancedMesh, drive: Drive): void {
+export function placeBerms(car: THREE.Object3D, berms: THREE.InstancedMesh, drive: Drive): void {
   // 달리면 밀린 눈은 쌓이지 않고 날려요. 그대로 두면 번진 채로 바퀴 밑에 밝은 밑줄이 돼요.
-  const size = 1 - smoothstep(6, 15, drive.speed);
+  // 마른 터널 바닥에는 밀려날 눈도 없어요.
+  const size = (1 - smoothstep(6, 15, drive.speed)) * (1 - drive.road.at(drive.spot.s).tunnel);
   for (let i = 0; i < 4; i++) {
     spot.set(i % 2 ? HALF_TRACK : -HALF_TRACK, 0, i < 2 ? -CAR.front : CAR.rear);
     const under = spot.clone().applyMatrix4(car.matrixWorld), down = drive.height(under.x, under.z) - under.y, now = down > -.05 ? size : 0;

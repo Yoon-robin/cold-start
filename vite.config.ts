@@ -141,7 +141,7 @@ const dropUnused: Plugin = {
   },
 };
 
-type Node = { type: string; start: number; end: number; name?: string; key?: Node; id?: Node; value?: unknown; expression?: Node; left?: Node; right?: Node; object?: Node; property?: Node; body?: unknown };
+type Node = { type: string; start: number; end: number; name?: string; callee?: Node; key?: Node; id?: Node; value?: unknown; expression?: Node; left?: Node; right?: Node; object?: Node; property?: Node; body?: unknown };
 type Cut = [start: number, end: number, text: string];
 const isNode = (v: unknown): v is Node => typeof (v as Node | null)?.type === 'string';
 function visitNodes(node: unknown, see: (node: Node) => void): void {
@@ -150,7 +150,8 @@ function visitNodes(node: unknown, see: (node: Node) => void): void {
   see(node);
   for (const each of Object.values(node)) if (typeof each === 'object') visitNodes(each, see);
 }
-const cutOut = (code: string, cuts: Cut[]) => cuts.sort((a, b) => b[0] - a[0]).reduce((text, [start, end, put]) => text.slice(0, start) + put + text.slice(end), code);
+/** 다른 덩이 안에 든 것은 바깥 덩이와 함께 걷히니 빼요. */
+const cutOut = (code: string, cuts: Cut[]) => cuts.filter(([start, end]) => !cuts.some(([from, to]) => from <= start && end <= to && to - from > end - start)).sort((a, b) => b[0] - a[0]).reduce((text, [start, end, put]) => text.slice(0, start) + put + text.slice(end), code);
 
 /** three에서 안 부르는 메서드: 장면을 JSON으로 담고 꺼내기(33 KB), 광선으로 물건 집기(11 KB), 그 밖의 셈(13 KB) */
 const JSON_AND_RAYS = '(?:to|from)JSON|raycast|_computeIntersections';
@@ -177,6 +178,8 @@ const dropMethods: Plugin = {
     if (!/\/three\//.test(id)) return;
     const cuts: Cut[] = [];
     visitNodes(this.parse(code), (node) => {
+      // 잘못 부른 것을 콘솔에 일러 주는 글(6 KB). 개발 서버에서는 그대로 나와요.
+      if (node.type === 'ExpressionStatement' && /^warn(Once)?$/.test(node.expression?.callee?.name ?? '')) cuts.push([node.start, node.end, ';']);
       if (node.type === 'MethodDefinition' && UNCALLED.test(node.key?.name ?? '')) cuts.push([node.start, node.end, '']);
       // three.module.js의 일꾼은 `this.이름 = function …;`으로 적혀 있어요.
       const { left, right } = node.expression ?? {};

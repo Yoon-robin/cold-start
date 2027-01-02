@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Impact } from '../sim/drive.ts';
 import { noise2 } from '../sim/random.ts';
 import { LAMP_HAZE } from './haze.ts';
-import { crustMap } from './snow.ts';
+import { crustMap, WISP } from './snow.ts';
 import { LAMPS, NEAREST, SNOW_LIGHT, TRAIL, type SnowLight } from './snowfall.ts';
 
 /** 가루: 바퀴 뒤에 짙게 깔려 퍼지는 눈. 김: 그 위로 피어오르거나 부딪혀 날려서 옅게 떠 있는 눈. 땅눈: 바람을 따라 길고 옅게 깔리는 가루. 덩이: 튀어서 떨어지는 눈. 불티: 쇠가 긁힌 자국. 연기: 가루와 같지만 떠올라요. */
@@ -148,7 +148,8 @@ export class Burst {
           if (push != 0.) gl_Position.z = there.z / there.w * gl_Position.w;
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vAt; varying vec4 vTint; varying vec3 vCar; varying float vKind, vLong, vLift, vRise, vAge; flat varying float vSeed; uniform sampler2D uCrust; uniform mat4 uCar; uniform float uClear;
+        varying vec2 vAt; varying vec4 vTint; varying vec3 vCar; varying float vKind, vLong, vLift, vRise, vAge; flat varying float vSeed; uniform mat4 uCar; uniform float uClear;
+        ${WISP}
         float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + vSeed * 50.) * 4375.85); }
         float cloud(vec2 p) {
           vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f);
@@ -171,10 +172,10 @@ export class Burst {
               a *= smoothstep(.15, .6, along / far) * mix(.2, 1., max(smoothstep(.15, .36, aside), smoothstep(.85, 1.1, along / far))) * mix(1., .2, smoothstep(.8, 1.9, vCar.y));
             }
             if (a < .004) discard;
-            // 무늬를 무늬로 비틀면 덩이가 깃털처럼 갈라져요. 오래된 가루일수록 옅은 데부터 뚫려서 결만 남아요.
-            vec2 q = vAt * .1 + vec2(vSeed * 7.7, vSeed * 3.3), bend = (textureLod(uCrust, q * .45 + vAge * .03, lod - 1.2).rg - .5) * .22;
-            float thick = textureLod(uCrust, q + bend, lod).r * .7 + textureLod(uCrust, q * 2.3 - bend, lod + 1.2).r * .3, above = textureLod(uCrust, q + bend + up, lod).r * .7 + textureLod(uCrust, q * 2.3 - bend + up, lod + 1.2).r * .3;
-            billow = thick - above;
+            // 오래된 가루일수록 옅은 데부터 뚫려서 결만 남아요.
+            vec2 q = vAt * .1 + vec2(vSeed * 7.7, vSeed * 3.3), bend = bendOf(q * .45 + vAge * .03, lod);
+            float thick = wisp(q, bend, vec2(0.), lod);
+            billow = thick - wisp(q, bend, up, lod);
             a *= smoothstep(0., .62, max(0., 1. - r * r) + (thick - .5) * 2.6 - .25 - .3 * vAge);
           }
           else a *= vLong > 0. ? (1. - smoothstep(0., 1., r)) : (1. - smoothstep(.35, 1., r + (cloud(vAt * 2.) - .5) * .8));
