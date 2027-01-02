@@ -12,7 +12,7 @@ import { cast } from './shadows.ts';
 
 /** 가로등이 먼 곳에서 둘레의 빛이 남는 정도 */
 const DUSK = 0.22;
-const TAIL = new THREE.Color(1.9, 0.05, 0.03), HEADLAMP = new THREE.Color(5, 4.4, 3.4);
+const TAIL = new THREE.Color(1.9, 0.05, 0.03), HEADLAMP = new THREE.Color(5, 5.1, 5.2);
 
 // 반사 방향은 세계 기준으로 두고, 길가의 실제 전등만 카메라 좌표에서 더해요.
 const REFLECTION = /* glsl */ `

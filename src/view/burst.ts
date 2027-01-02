@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Impact } from '../sim/drive.ts';
 import { noise2 } from '../sim/random.ts';
+import { LED_GLSL } from './beam.ts';
 import { LAMP_HAZE } from './haze.ts';
 import { crustMap, WISP } from './snow.ts';
 import { LAMPS, NEAREST, SNOW_LIGHT, TRAIL, type SnowLight } from './snowfall.ts';
@@ -119,7 +120,7 @@ export class Burst {
             }
             float a = kind < .5 ? (kind < -.5 ? .14 : kind < .02 ? .95 : kind < .1 ? .5 : .24) * smoothstep(0., .05, t) * (1. - age) * (1. - age) / (1. + 1.6 * (1. - exp(-2.2 * t))) : (1. - smoothstep(.7, 1., age));
             // 차 코앞의 눈은 눈밭에 되비친 전조등 빛도 받아요.
-            vec3 lit = snowLight(p, car) * .22 + vec3(1., .86, .68) * uBeam * .6 * exp(-.8 * length(car - vec3(0., .72, -2.28))) * (1. - smoothstep(-2., -1., car.z));
+            vec3 lit = snowLight(p, car) * .22 + ${LED_GLSL} * uBeam * .6 * exp(-.8 * length(car - vec3(0., .72, -2.28))) * (1. - smoothstep(-2., -1., car.z));
             // 눈가루는 길의 눈과 같은 하늘빛을 받아요. 뿌연 공기만큼만 밝히면 눈 위에서 잿빛 그림자처럼 보여요. 차 뒤에서는 미등에 붉게 물들어요.
             lit += vec3(.010, .011, .0125) + (kind > .1 ? uAir : max(uAir, uPale));
             // 등불이 번진 안개 속에서는 가루도 그 빛에 잠겨요. 빼면 주황 불빛 속에서 혼자 새파랗게 떠요.

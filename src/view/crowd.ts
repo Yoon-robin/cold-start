@@ -1,7 +1,10 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Drive } from '../sim/drive.ts';
+import { noise1 } from '../sim/random.ts';
 import type { Road } from '../sim/road.ts';
+import { RED } from './flares.ts';
+import type { Lamp } from './roadside.ts';
 import { crustMap, WISP } from './snow.ts';
 import { SHINE } from './snowfall.ts';
 import type { Person, Site, Stage, Tape } from '../sim/stage.ts';
@@ -10,6 +13,8 @@ import { SPREAD, type People } from './people.ts';
 import { coats, spectator } from './spectator.ts';
 
 const capacity = 480;
+/** 불꽃 하나의 세기. 가로등이 52예요. */
+const GLOW = 55;
 /** 받은 사람이 팔이 닿는 높이에서 쥐게 나팔과 조명탄을 내리는 만큼(m). 손의 자리는 tools/people.page.js의 grip이에요. */
 const DROP = .17, LOW = new Set([14, 15, 23]);
 /** 받은 사람은 발이 눈에 잠기게 이만큼 내려 서요. */
@@ -230,7 +235,7 @@ void main(){
     drift=vec3(6.6,0.,3.2)*pow(u,1.7)+vec3(0.,3.5*(1.-exp(-2.2*u)),0.)+u*vec3(1.1*sin(born+t*.7),.55*sin(born*1.7+t*.9),1.1*cos(born*1.3+t*.6));
     size*=.24+3.*sqrt(u)*(.7+.6*fract(born*.37));
     float d=length(drift);
-    tint=tint*2.6*.05/(.05+d*d*d)+pale*.75+.01;
+    tint=tint*(2.6*.05/(.05+d*d*d)+.16/(1.+.22*d*d))+pale*.75+.01;
     puffs=vec3(1.+fract(born*.71),u,.66*pow(1.-u,1.5)*smoothstep(0.,.05,u));
   } else if(k==2.) {
     float u=fract(t*(.46+i*.32)+i);
@@ -303,6 +308,8 @@ export class Crowd {
   readonly group = new T.Group();
   private readonly uniforms = { seconds: { value: 0 }, drop: { value: 0 }, driver: { value: new T.Vector2() }, lamp: { value: new T.Vector3() }, aim: { value: new T.Vector3(0, 0, -1) }, power: { value: new T.Color(0) }, pale: { value: new T.Color(0) }, poses: { value: new T.DataTexture(new Float32Array(4), 1, 1, T.RGBAFormat, T.FloatType) }, movers: { value: 1 } };
   private readonly figures: Figure[] = [];
+  /** 무리마다 모은 불꽃의 빛: 길에서의 자리, 가운데, 불꽃의 수 */
+  private readonly glows: { s: number; at: T.Vector3; count: number }[] = [];
   /** 자세마다 하나씩인 코드 관중. 사람 모델을 받으면 비어요. */
   private drawn: T.InstancedMesh[];
   /** 받은 사람마다 하나씩, 그리고 손에 쥔 것 */
@@ -363,9 +370,12 @@ export class Crowd {
   }
 
   reset(road: Road, stage: Stage) {
-    this.figures.length = 0;
+    this.figures.length = this.glows.length = 0;
     const sources: Site[] = [];
     for (const c of stage.crowds) {
+      const held = c.people.filter((p) => p.mood === 'flare');
+      // 빛은 머리 위 연기 속에 둬요. 손에 두면 바로 아래의 눈만 하얗게 타요.
+      if (held.length) this.glows.push({ s: c.s, at: held.reduce((sum, p) => sum.add(new T.Vector3(p.x, p.y + 3, p.z)), new T.Vector3()).divideScalar(held.length), count: held.length });
       if (c.fire) sources.push(c.fire);
       for (const p of c.people) if (p.mood === 'flare') sources.push(p);
     }
@@ -401,6 +411,13 @@ export class Crowd {
       if (c.fire) place(c.fire);
     }
     for (const m of stage.marshals) place(m, m);
+  }
+
+  /** 관중의 불꽃이 둘레의 눈과 길, 날리는 눈에 던지는 붉은빛. 경기 영상에서는 불꽃보다 이 빛이 화면을 더 채워요(docs/REALISM.md). */
+  burn(now: number, s: number, shake: number, dim: number): Lamp[] {
+    return this.glows.filter((g) => g.s > s - 30 && g.s < s + 90).map((g) => ({
+      d: Math.abs(g.s - s - 12), at: g.at, color: RED, power: GLOW * g.count * dim * (1 + (noise1(now * 11, g.s) * .16 + noise1(now * 29, g.s + 7) * .1) * shake),
+    }));
   }
 
   /** 내 차의 전조등이 비춘 눈이 관중을 되비추게 해요. 불꽃의 연기는 하늘과 달이 비춘 눈의 밝기와 공기의 밝기(air) 가운데 밝은 쪽을 받아요. */

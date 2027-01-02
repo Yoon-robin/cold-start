@@ -103,7 +103,8 @@ const Grade = {
       color = mix(color, vec3(peak), .75 * smoothstep(1.2, 7., peak));
       // 카메라의 세 빛깔은 서로 조금씩 섞여요. 안 섞으면 노란 표지와 빨간 등이 물감처럼 순한 원색이에요.
       color = mix(color, vec3(dot(color, vec3(.33, .5, .17))), .07);
-      color = film(color);
+      // 밝은 곳은 둥글게 눌리다가 하얗게 잘려요. 경기 영상의 가까운 눈벽은 늘 얼마쯤 날아가 있어요(docs/REALISM.md).
+      color = min(film(color) * 1.1, 1.);
       color = mix(color * 12.92, 1.055 * pow(max(color, 0.), vec3(1. / 2.4)) - .055, step(.0031308, color));
       // 밝기 설정: 어두운 곳만 들어 올려요. 전조등과 표지판은 하얗게 날아가지 않아요.
       color = pow(color, vec3(1. / uLight));

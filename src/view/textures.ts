@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, createRng, hash, noise2 as softNoise, smoothstep } from '../sim/random.ts';
+import { clamp, createRng, hash, smoothstep } from '../sim/random.ts';
 
 export function paint(width: number, height: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -236,41 +236,6 @@ export function bakeRubble(size: number): THREE.DataTexture {
   const map = bake({ size, heights, strength: 0.5 / unit, color() {} }, (h) => clamp(h / (40 * unit), 0, 1)).normalMap, data = map.image.data as Uint8Array;
   for (let i = 0; i < heights.length; i++) data[i * 4 + 2] = 255 * clamp(0.78 + ((heights[i] - near[i]) * 0.05 + (heights[i] - wide[i]) * 0.045) / unit, 0, 1);
   return map;
-}
-
-/** 전조등이 닿는 데까지: 가운데에서 옆과 위아래로 벌어진 각의 탄젠트 */
-export const BEAM_REACH = { x: 1.96, y: 0.842 } as const;
-
-/**
- * 할로겐 하향등이 그쪽으로 내는 세기 0..1. across와 up은 가운데에서 옆(오른쪽이 +)과 위로 벌어진 각의 탄젠트예요.
- * 빛은 옆으로 넓고 납작하고 위가 1도 안에서 또렷하게 잘려요. 잘린 선은 오른쪽 갓길 쪽으로 올라가서, 언덕과 눈벽에 진짜 차처럼 밝은 띠와 그늘의 경계가 생겨요.
- * 옆으로는 30도에서 가운데의 열에 하나, 45도에서 서른에 하나쯤이 남아요. 이것이 없으면 급한 굽이에서 지금 가려는 쪽 길이 까매요.
- */
-export function beamAt(across: number, up: number): number {
-  const flat = 0.018 - up, below = flat + clamp(across, 0, 0.22) * 0.24, under = Math.max(0, flat);
-  // 두 등이 저마다 만드는 밝은 자리와, 렌즈의 세로 골이 옆으로 펴 놓은 빛
-  const spots = 0.8 * Math.exp(-(((across + 0.13) / 0.17) ** 2)) + Math.exp(-(((across - 0.1) / 0.19) ** 2));
-  const spread = 0.8 * Math.exp(-((across / 0.62) ** 2)) + 0.2 * Math.exp(-((across / 1.15) ** 2));
-  const main = smoothstep(-0.011, 0.011, below) * (0.9 * spots * Math.exp(-(((flat - 0.022) / 0.055) ** 2)) + 0.58 * spread * Math.exp(-under * 7.5));
-  // 잘린 선 위로도 렌즈에서 흩어진 빛이 조금 새서 표지와 나무 밑동이 보여요. 차 바로 앞에서는 거두어요. 보닛 시점에서 눈이 하얗게 타요.
-  const glare = 0.035 * Math.exp(-((across / 0.7) ** 2)) * smoothstep(0.75, 0, Math.abs(up - 0.08)) * Math.exp(-under * 12);
-  return 0.66 * (main + glare) * smoothstep(1.9, 0.85, Math.hypot(across, up * 1.6)) * smoothstep(-0.84, -0.45, up);
-}
-
-export function paintBeam(): THREE.CanvasTexture {
-  const w = 1024, h = 512;
-  return paint(w, h, (g) => {
-    const image = g.createImageData(w, h);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const across = ((i / w) * 2 - 1) * BEAM_REACH.x, up = (1 - (j / h) * 2) * BEAM_REACH.y;
-      const light = beamAt(across, up) * (1 + 0.12 * softNoise(across * 34, up * 6, 3));
-      const v = clamp(light, 0, 1) ** (1 / 2.2) * 255;
-      const o = (j * w + i) * 4;
-      image.data[o] = image.data[o + 1] = image.data[o + 2] = v;
-      image.data[o + 3] = 255;
-    }
-    g.putImageData(image, 0, 0);
-  });
 }
 
 /** 등불의 번짐. 한가운데는 뾰족하고 꼬리는 길게 스러져요. */

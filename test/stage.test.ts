@@ -202,6 +202,20 @@ test('관중은 정상까지에서만 보이고 여섯 묶음 안에 들어간�
   }
 });
 
+test('관중 무리 셋에 하나 넘게 불꽃을 들고, 가까이 지나는 동안만 둘레를 비춘다', () => {
+  const crowd = new Crowd(), course = new Course(3), stage = buildStage(course.road, course.forest);
+  crowd.reset(course.road, stage);
+  const lit = stage.crowds.filter((c) => c.people.some((p) => p.mood === 'flare'));
+  assert.ok(lit.length > stage.crowds.length / 3, `${lit.length}/${stage.crowds.length}`);
+  for (const c of lit) {
+    const near = crowd.burn(0, c.s - 12, 0, 1), dim = crowd.burn(0, c.s - 12, 0, .5), lamp = near.find((l) => l.d < .1)!;
+    assert.ok(lamp.power! > 50 && lamp.at.y > road(course, c.s), `${lamp.power}`);
+    assert.equal(dim.find((l) => l.d < .1)!.power, lamp.power! / 2, '잦아드는 빛');
+    assert.ok(crowd.burn(0, c.s + 31, 0, 1).every((l) => l.at !== lamp.at), '지나간 뒤');
+  }
+});
+
+const road = (course: Course, s: number) => course.road.at(s).y;
 const walkers = () => { const { buffer, byteOffset, byteLength } = readFileSync(new URL('../public/people.bin', import.meta.url)); return readPeople(buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer); };
 
 test('받은 관중이 코드로 그린 관중의 자리를 이어받고, 아홉 묶음 안에서 모두 그려진다', () => {

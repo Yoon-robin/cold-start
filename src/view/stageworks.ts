@@ -2,12 +2,14 @@ import * as T from 'three';
 import { SPRINT, type Drive } from '../sim/drive.ts';
 import { START, STEP, type Road } from '../sim/road.ts';
 import { buildStage, hearFans, type Board, type Fans, type Stage, type Tape } from '../sim/stage.ts';
+import { LED } from './beam.ts';
 import { Crowd } from './crowd.ts';
 import type { People } from './people.ts';
 import { Batch, frame, frost, iron, mound, rubber, sides, steel, V, type Frame } from './fixtures.ts';
 import { paint } from './textures.ts';
 import type { Crew } from './friends.ts';
 import { createCoat, type Parts } from './other.ts';
+import type { Lamp } from './roadside.ts';
 import { buildPlates, poseWheel, repaint, SUNK } from './rally.ts';
 
 const red = 0xc21f25, orange = 0xff6511, blue = 0x152945;
@@ -142,11 +144,15 @@ function tent(b: Batch, lamp: Batch, f: Frame) {
   lamp.box(f, 0xdfaf73, 0, .85, .21, 1.21, .008, .24);
 }
 
+/** 출발을 준비하는 자리를 비추는 작업등: 세기, 높이(m), 이보다 멀어지면 꺼요(m) */
+const FLOOD = { power: 30, height: 4.6, reach: 60 } as const;
+
 /** 먼저 들어와 마당 끝에 나란히 세워 둔 선수들의 차: 칠, 번호, 마당 가운데에서 떨어진 거리(m) */
 const GUESTS = [[0x24604d, '9', 11.2], [0x9c2f22, '21', 14.6]] as const;
 
 export class Stageworks {
   readonly group = new T.Group();
+  private readonly flood = new V();
   /** 출발 아치와 시계를 세워 둘지 */
   hasGate = true;
   private readonly crowd = new Crowd();
@@ -203,6 +209,10 @@ export class Stageworks {
   /** 코드로 그린 관중을 받은 사람 모델로 바꿔요. */
   seat(people: People) { this.crowd.seat(people); }
   light(...lights: Parameters<Crowd['light']>) { this.crowd.light(...lights); }
+  /** 둘레를 비추는 등: 출발선의 작업등과 관중이 켠 불꽃 */
+  burn(now: number, s: number, shake: number, dim: number): Lamp[] {
+    return [...(s < FLOOD.reach ? [{ d: Math.abs(s - 6.5), at: this.flood, color: LED, power: FLOOD.power }] : []), ...this.crowd.burn(now, s, shake, dim)];
+  }
 
   /** 지금 자리에서 들리는 관중. 관중이 없는 주행이면 null */
   hear(drive: Drive): Fans | null { return drive.mode === 'sprint' && this.stage ? hearFans(this.stage, drive) : null; }
@@ -266,6 +276,11 @@ export class Stageworks {
           const floor = ground(road, at, lat).y - p.y + .13;
           tent(b, lamp, frame(p, lat, floor, p.psi + Math.sign(lat) * Math.PI / 2));
         }
+        // 두 천막 사이에 세운 작업등이 차와 눈을 하얗게 비춰요.
+        const p = road.at(6.5), lat = (p.slope < 0 ? -1 : 1) * 5.9, f = frame(p, lat, ground(road, 6.5, lat).y - p.y, p.psi + Math.sign(lat) * Math.PI / 2), { height } = FLOOD;
+        b.rod(f(0, -.5), f(0, height), .035, steel, 6);
+        for (const d of sides) { b.rod(f(d * .8, -.5), f(0, 1.3), .025, steel, 6); b.box(f, iron, d * .27, height, .02, .5, .36, .12); lamp.box(f, 0xffffff, d * .27, height, .09, .44, .3, .02); }
+        this.flood.copy(f(0, height, .5));
       } else {
         for (const side of sides) for (let j = 0; j < 6; j++) {
           const at = s - 4 - j * 3, p = road.at(at);

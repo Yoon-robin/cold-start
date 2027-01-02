@@ -292,7 +292,7 @@ export function windscreen(parent: THREE.Group, light: THREE.Color, lamps: THREE
         }
         // 보조등 바로 앞에 뜬 눈이 빛을 되돌려요.
         vec2 cone = (vPane - vec2(-.16,.074)) * vec2(3.4,22.);
-        glare += uBeam * vec3(.042,.036,.029) / (1. + dot(cone,cone));
+        glare += uBeam * vec3(.036,.037,.038) / (1. + dot(cone,cone));
         vec3 light = glare * (dirt + drops * .4);
         // 계기 덮개 위에 비친 계기판의 푸른 빛
         vec2 panel = (vPane - vec2(-.37,.064)) * vec2(3.8,16.);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp } from '../sim/random.ts';
+import { LED_GLSL } from './beam.ts';
 import { airGlow, BARE_REACH } from './haze.ts';
 import { Swarm } from './swarm.ts';
 
@@ -13,7 +14,7 @@ const SWAY = 0.4;
 const FOCUS = 9, BLUR = 0.02;
 /** 눈송이가 보이는 가장 작은 반지름(화면 높이의 절반을 1로). 화소보다 작은 눈은 깜박여서, 키운 만큼 옅게 그려요. */
 const SMALLEST = 0.0016;
-/** 등 바로 앞의 낮은 눈. 진짜 밤길 사진에서는 길바닥이 아니라 이 눈이 굵고 노랗게 타요(docs/REALISM.md). 몇 송이만 지나가면 안 보여서 낮은 상자에 따로 몰아요. */
+/** 등 바로 앞의 낮은 눈. 진짜 밤길 사진에서는 길바닥이 아니라 이 눈이 굵고 하얗게 타요(docs/REALISM.md). 몇 송이만 지나가면 안 보여서 낮은 상자에 따로 몰아요. */
 const BEAM = new THREE.Vector3(11, 1.7, 12), BEAM_SHARE = 0.2;
 export const LAMPS = 3;
 
@@ -30,7 +31,7 @@ export const SNOW_LIGHT = /* glsl */ `
   vec3 snowLight(vec3 p, vec3 car) {
     float ahead = -car.z - 2.;
     float cone = (1. - smoothstep(.12, .55, abs(car.x) / max(ahead, .1))) * (1. - smoothstep(.02, .34, (car.y - .7) / max(ahead, .1))) * step(0., ahead);
-    vec3 light = vec3(1., .85, .66) * cone * uBeam * (8. + uStorm * 6.5) / (1. + ahead * ahead * .016) + vec3(.008, .0088, .0098);
+    vec3 light = ${LED_GLSL} * cone * uBeam * (8. + uStorm * 6.5) / (1. + ahead * ahead * .016) + vec3(.008, .0088, .0098);
     for (int i = 0; i < ${LAMPS}; i++) { vec3 d = uLamps[i] - p; light += uTints[i] * 5. / (3. + dot(d, d)); }
     return light;
   }`;
@@ -91,13 +92,13 @@ export class Snowfall {
         uniform vec3 uEye, uFront, uBeamAt, uBox, uDrift, uFlow; uniform vec3 uDoor; uniform float uTime, uClose, uFew;
         varying vec2 vShape; varying float vLong; varying vec3 vLight;
         ${SNOW_LIGHT}
-        // 등 두 개의 하향등. 등에 가까운 눈이 훨씬 밝고, 등보다 높은 눈은 거의 빛을 못 받아요.
-        float lowBeam(vec3 car) {
+        // 등에 가까운 눈이 훨씬 밝고, 등보다 높이 뜬 눈은 빛을 덜 받아요.
+        float nearBeam(vec3 car) {
           float sum = 0.;
           for (float side = -.62; side < 1.; side += 1.24) {
             vec3 d = car - vec3(side, .61, -1.906);
             float ahead = max(-d.z, .05), wide = d.x / ahead / .55;
-            sum += exp(-wide * wide) * (1. - smoothstep(-.03, .12, d.y / ahead)) * smoothstep(.2, .8, -d.z) / (3. + dot(d, d));
+            sum += exp(-wide * wide) * (1. - smoothstep(.02, .36, d.y / ahead)) * smoothstep(.2, .8, -d.z) / (3. + dot(d, d));
           }
           return sum;
         }
@@ -133,7 +134,7 @@ export class Snowfall {
           vLong = streak / width;
           // 덩이진 눈 몇 송이만 하얗게 타고 나머지는 어스름해야 흩뿌린 색종이처럼 안 보여요.
           float lump = fract(seed.w * 53.) * fract(seed.x * 71.);
-          vLight = snowLight(p, car) + (isLow ? vec3(1., .78, .5) : vec3(1., .9, .76)) * lowBeam(car) * uBeam * mix(isLow ? 900. : 230., isLow ? 30. : 80., uStorm) * uFew;
+          vLight = snowLight(p, car) + ${LED_GLSL} * nearBeam(car) * uBeam * mix(isLow ? 900. : 230., isLow ? 30. : 80., uStorm) * uFew;
           vLight *= (isLow ? .12 + 2.4 * lump * lump : .3 + 1.6 * lump) + uStorm * .4;
           // 바람이 뭉치를 지어 몰고 와서 눈발은 짙은 데와 빈 데가 번갈아 지나가요.
           vec3 gust = (p - uDrift * .9) * vec3(.43, .7, .31);

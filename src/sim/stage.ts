@@ -175,7 +175,7 @@ export function buildStage(road: Road, forest: Forest): Stage {
     const side = Math.sign(people[0].lat) as Side;
     const i = crowds.length;
     if (i % 2 === 0) people[1].mood = 'flag';
-    if (i % 3 === 1) people[2].mood = 'flare';
+    if (i % 2) people[2].mood = people[people.length - 1].mood = 'flare';
     if (i % 4 === 0) { people[3].role = 'photographer'; people[3].mood = 'film'; }
     if (i % 3 === 0 && people.length > 6) {
       const m = people.pop()!;

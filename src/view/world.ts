@@ -28,6 +28,7 @@ import { HALF_TRACK } from './rally.ts';
 import { buildParts } from './other.ts';
 import { Rival } from './rival.ts';
 import { Flares } from './flares.ts';
+import { Glare } from './glare.ts';
 import { Deer } from './deer.ts';
 import { Stops } from './stops.ts';
 import { Stageworks } from './stageworks.ts';
@@ -47,7 +48,7 @@ import { setTravel } from './snow.ts';
 import { LAMPS, Snowfall, TRAIL } from './snowfall.ts';
 import { Stormfront } from './stormfront.ts';
 import { Terrain } from './terrain.ts';
-import { BEAM_REACH, paintBeam } from './textures.ts';
+import { BEAM_REACH, LED, paintBeam } from './beam.ts';
 import { fetchPeople } from './people.ts';
 import { Trees, fetchEvergreens } from './trees.ts';
 import { CURB } from './tunnel.ts';
@@ -60,8 +61,10 @@ const FACE = new THREE.Vector3(0, 0.1, -0.09);
 /** 보닛에 단 카메라는 목보다 단단해요. */
 const MOUNT = 0.5;
 type Quality = 'low' | 'high';
+/** 새벽에는 둘레가 밝아 카메라가 조리개를 조여서, 같은 등도 이만큼만 밝아 보여요. */
+const DAYLIT = 0.4;
 /** 전조등의 세기와, 길가의 카메라가 똑바로 마주 볼 때의 배수 */
-const BEAM = 750, FACED = { snow: 1.5, tunnel: 0.45 } as const;
+const BEAM = 440, FACED = { snow: 1.5, tunnel: 0.45 } as const;
 /** 전조등 둘이 다 깨졌을 때 보닛의 보조등만으로 남는 밝기 */
 const SPOTS = 0.3;
 /** 전조등이 닿는 거리(m) */
@@ -80,20 +83,22 @@ const ROOST = 11, DIG = 110;
 const SNOW_WHITE = 0.8;
 /** 길가에서 찍을 때 결승 불꽃의 세기. 카메라가 불꽃 옆에 서면 온 화면이 빨개져서 차가 안 보여요. */
 const FLARE_FAR = 0.3;
+/** 메뉴와 사진에서는 등의 번짐을 줄여요. 차를 보려고 세워 둔 거예요. */
+const POSED = 0.16;
 /** 다시 보기를 되감는 가장 짧은 간격(초) */
 const SHORTEST = 6;
 /** 바퀴가 차 올린 눈가루가 떠 있는 시간(초) */
 const ALOFT = 0.9;
-/** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
 /** 해 뜰 쪽의 공기가 머금는 살구빛(sky.ts의 지평선 띠와 같은 빛깔) */
 const DAWN_AIR = [0.2, 0.094, 0.018];
+/** 눈보라 속: 밤이라 하얗지 않고 전조등이 되비친 잿빛이에요. */
 const WHITEOUT = new THREE.Color(0.05, 0.05, 0.052);
 
-// 전조등은 등 하나가 점이 아니라 넓은 반사경이에요. 가까운 눈벽을 하얗게 태워 굽이 표지를 가리지 않도록 18 m 안쪽에서는 거의 더 밝아지지 않게 해요. 길가에서 찍을 때는 차 앞에 떨어진 불빛이 보여야 해서 덜 눌러요(닿는 거리로 갈라요).
+// 전조등은 등 하나가 점이 아니라 넓은 반사경이에요. 경기 영상처럼 가까운 눈벽은 하얗게 타도 되지만, 굽이 표지까지 가리지 않도록 10 m 안쪽에서는 거의 더 밝아지지 않게 해요. 길가에서 찍을 때는 조금 덜 눌러요(닿는 거리로 갈라요).
 const FALLOFF = 'getDistanceAttenuation( lightDistance, spotLight.distance';
 if (!THREE.ShaderChunk.lights_pars_begin.includes(FALLOFF)) throw new Error('three.js의 전조등 셰이더가 바뀌었어요');
 THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(FALLOFF,
-  'getDistanceAttenuation( spotLight.distance > 100. ? length( vec2( lightDistance, spotLight.distance > 250. ? 9. : 18. ) ) : lightDistance, spotLight.distance');
+  'getDistanceAttenuation( spotLight.distance > 100. ? length( vec2( lightDistance, spotLight.distance > 250. ? 9. : 10. ) ) : lightDistance, spotLight.distance');
 
 // 무늬 밖(발밑과 머리 위)에는 빛이 없어요. 그대로 두면 무늬가 끝난 곳부터 가운데만큼 밝아요.
 const UNPAINTED = 'inSpotLightMap ? directLight.color * spotColor.rgb : directLight.color';
@@ -160,6 +165,7 @@ export class World {
   /** 기념사진에 함께 서는 다른 차들. 찍을 때만 있어요. */
   private readonly twins = new THREE.Group();
   private readonly flares = new Flares();
+  private readonly glare: Glare;
   private readonly summit = new Summit();
   private readonly stops = new Stops();
   private readonly stage = new Stageworks(this.parts);
@@ -251,7 +257,7 @@ export class World {
     ({ rearTarget: this.rearTarget, snowfall: this.snowfall, shore: this.shore, ruts: this.ruts, cabin: this.cabin, terrain: this.terrain, roadside: this.roadside, trees: this.trees } = made);
     this.dressed = Promise.all([fetchEvergreens().then((got) => { if (got) this.trees.grow(got); }), fetchPeople().then((got) => { if (got) this.stage.seat(got); }), this.layRocks()]).then(() => {});
     this.body.add(this.cabin.group);
-    this.headlight = new THREE.SpotLight(0xffe6c4, BEAM, THROW.seat, Math.atan(BEAM_REACH.x), 0.25, 1.45);
+    this.headlight = new THREE.SpotLight(LED, BEAM, THROW.seat, Math.atan(BEAM_REACH.x), 0.25, 1.45);
     this.headlight.map = made.beam;
     takeCasters(this.headlight, 'beam');
     const { shadow, angle } = this.headlight;
@@ -269,6 +275,8 @@ export class World {
     // 계기판 불빛이 운전자 쪽에서 되비친 빛. 핸들과 대시보드의 형태를 드러내요.
     const dash = new THREE.PointLight(0x9fe0cc, 0.07, 0.75, 1.5);
     dash.position.set(-0.33, 0.95, -0.3);
+    this.glare = new Glare(this.parts.glow);
+    this.own.group.add(this.glare.group);
     this.body.add(this.headlight, this.headlight.target, this.tail, this.tail.target, dash, this.own.group);
     this.moonShade = new MoonShade(this.moon, this.preset.moon);
     this.nooks = this.preset.hasNooks ? new NookShade(this.camera) : null;
@@ -711,6 +719,7 @@ export class World {
     const spots = findLamps(road, spot.s, LAMPS, [
       ...this.summit.update(this.now, spot.s, dim),
       ...this.stops.update(this.now, drive.course, spot.s, this.shake, dim),
+      ...(drive.mode === 'sprint' ? this.stage.burn(this.now, spot.s, this.shake, dim) : []),
       ...this.flares.burn(dt, this.now, drive.mode === 'sprint' ? spot.s : Infinity, this.burst, this.shake, dim),
       ...this.wreck.update(this.now, this.camera.getWorldPosition(new THREE.Vector3()), spot.s, this.shake),
     ]);
@@ -719,9 +728,9 @@ export class World {
       lamp.intensity = found ? found.power ?? lerp(52, 15, tunnel) : 0;
       if (found) { lamp.position.copy(found.at); lamp.color.copy(found.color); lamp.distance = found.yaw !== undefined ? shadedReach(found.yaw) : found.power === undefined ? TUNNEL_REACH : BARE_REACH; }
     });
-    // 진짜 브레이크등은 하향등의 백에 하나쯤이에요. 더 밝으면 옆의 언덕까지 분홍으로 물들어요.
+    // 진짜 브레이크등은 전조등의 백에 하나쯤이에요. 더 밝으면 옆의 언덕까지 분홍으로 물들어요.
     this.tail.intensity = 0.15 + 1.1 * car.brake;
-    this.snowfall.light.uTail.value = 0.05 + 0.25 * car.brake;
+    this.snowfall.light.uTail.value = 0.14 + 0.8 * car.brake;
 
     const eye = this.camera.getWorldPosition(new THREE.Vector3());
     const s = Math.sin(car.psi), c = Math.cos(car.psi);
@@ -739,8 +748,8 @@ export class World {
     // 우리 눈길은 빛을 온 쪽으로 되돌려서(snow.ts의 ROUGH) 마주 보면 차 앞길이 까매요. 진짜 눈은 앞으로도 흩어 보내니 그만큼 더 비춰요.
     // 터널에는 그런 눈이 없고, 카메라 옆의 벽이 코앞에서 빛을 받아 하얗게 타니 줄여요.
     const facing = this.isOutside ? smoothstep(0, 0.8, ((eye.x - car.x) * s - (eye.z - car.z) * c) / Math.hypot(eye.x - car.x, eye.z - car.z)) : 0;
-    const [left, right] = this.lampsLeft();
-    this.headlight.intensity = BEAM * beam * lerp(1, lerp(FACED.snow, FACED.tunnel, tunnel), facing) * lerp(SPOTS, 1, (left + right) / 2);
+    const [left, right] = this.lampsLeft(), whole = lerp(SPOTS, 1, (left + right) / 2);
+    this.headlight.intensity = BEAM * lerp(1, DAYLIT, weather.dawn * (1 - tunnel)) * beam * lerp(1, lerp(FACED.snow, FACED.tunnel, tunnel), facing) * whole;
     this.headlight.position.x = (right - left) * 0.5;
     this.steam(dt);
     this.headlight.distance = THROW[this.isOutside && !this.isChase ? 'roadside' : 'seat'];
@@ -768,7 +777,10 @@ export class World {
     this.post.grain = lerp(1, 0.55, weather.dawn);
     this.post.gain = this.replay || this.orbit || this.isChase ? lerp(this.isChase ? WIDER : OPEN, 1, Math.max(this.lit, storm, drive.chase)) : 1;
     this.own.driver.visible = !this.stand && !this.portrait;
-    if (this.isOutside) this.own.update(drive, beam, this.lit, this.tint, dt);
+    if (this.isOutside) {
+      this.own.update(drive, beam, this.lit, this.tint, dt);
+      this.glare.update(eye, new THREE.Vector3(s, 0, -c), beam * whole * (this.replay && !this.orbit ? 1 : POSED), car.brake);
+    }
     if (!this.replay) {
       // 달밤의 눈밭은 환해도 하늘은 어두워요. 하늘만 보는 대시보드는 그만큼 덜 밝아요.
       const day = new THREE.Color(0.086, 0.109, 0.154).multiplyScalar(weather.lit * (1 - tunnel)), sky = light.clone().add(day.clone().multiplyScalar(lerp(0.55, 1, weather.dawn)));

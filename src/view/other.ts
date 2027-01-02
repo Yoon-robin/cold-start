@@ -3,6 +3,7 @@ import { CAR } from '../sim/car.ts';
 import type { Drive } from '../sim/drive.ts';
 import { clamp, lerp, noise1, smoothstep } from '../sim/random.ts';
 import { findSteer } from '../sim/trace.ts';
+import { LED } from './beam.ts';
 import type { Burst } from './burst.ts';
 import { SHINE } from './snowfall.ts';
 import { HALF_TRACK, livery, buildHeadlamps, buildPlates, buildShade, buildShell, buildTails, buildWheel, MOST_ROLL, MY_NUMBER, poseWheel, repaint, SUNK } from './rally.ts';
@@ -12,8 +13,8 @@ import { cast } from './shadows.ts';
 
 // 미등은 늘 옅게 번지고, 브레이크를 밟으면 확 밝아져요. 번짐이 없으면 멀리 있는 차의 꽁무니가 까맣게 꺼져 보여요.
 const GLOW = new THREE.Color(1.7, 0.07, 0.04);
-/** 앞차의 전조등: 색, 세기, 닿는 거리(m). 빛의 무늬가 없어서 내 전조등(680)보다 훨씬 작은 값으로도 비슷하게 밝아요. */
-const BEAM = new THREE.Color(1, 0.88, 0.72), POWER = 90, THROW = 70;
+/** 앞차의 전조등: 세기, 닿는 거리(m). 빛의 무늬가 없어서 내 전조등(world.ts의 BEAM)보다 훨씬 작은 값으로도 비슷하게 밝아요. */
+const POWER = 90, THROW = 70;
 /** 이보다 가까우면(m) 차체가 전조등에 타지 않게 어둡게 해요. */
 export const FULL_BEAM = 40;
 /** 방향을 따라가는 용수철의 세기(1/초) */
@@ -80,7 +81,7 @@ const PANE = /* glsl */ `
   #include <opaque_fragment>`;
 
 /** 앞차가 비추는 앞길. 등의 수가 바뀌면 셰이더를 다시 만드느라 멈칫하니, 한 등을 함께 쓰고 차가 없을 때도 끄지 않고 세기만 0으로 둬요. */
-export const createBeam = () => new THREE.SpotLight(BEAM, 0, THROW, 0.6, 0.85, 1.3);
+export const createBeam = () => new THREE.SpotLight(LED, 0, THROW, 0.6, 0.85, 1.3);
 
 /** 길을 기준으로 본 차의 움직임. speed는 길을 따라, side는 길 오른쪽으로 가는 빠르기(m/s), pull은 밟거나(+) 줄이는(−) 세기(m/s²)예요. */
 interface Motion { s: number; lat: number; turn: number; speed: number; side: number; pull: number; isBraking: boolean }
@@ -170,7 +171,7 @@ export class Other {
     this.group.rotation.set(Math.atan2(front - rear, CAR.front + CAR.rear), -psi, this.lean);
     this.group.updateMatrixWorld();
     placeShade(this.group, this.shade, ground);
-    this.haze.material.color.copy(BEAM).multiplyScalar(0.16 * lit * (1 - p.tunnel));
+    this.haze.material.color.copy(LED).multiplyScalar(0.16 * lit * (1 - p.tunnel));
     const settle = Math.min(1, dt * 5);
     this.roll += (clamp((p.k * v * v) / 9.81, -0.7, 0.7) * 0.11 - this.roll) * settle;
     this.nod += (clamp(pull / 9.81, -0.5, 0.5) * 0.12 - this.nod) * settle;

@@ -45,7 +45,7 @@ const SETS = {
     start: { code: 261231, s: 300, speed: 14 }, lamp: { code: 4242, s: 905, speed: 14 }, dark: { code: 261228, s: 400, speed: 14 }, bend: { code: 261231, s: 900, speed: 14 },
     plain: { code: 4242, s: 420, speed: 14 }, tunnel: { code: 261228, s: 1300, speed: 14 }, hood: { code: 4242, s: 1500, speed: 14, view: 'hood' }, replay: { code: 261231, s: 300, speed: 18, at: 2.5 },
   },
-  // 메뉴의 네 타일에 까는 사진(public/tile-*.webp). lead는 뒤쫓는 눈보라까지의 거리(m)예요.
+  // 메뉴의 네 타일에 까는 사진(public/tile-*.webp). lead는 뒤쫓는 눈보라까지의 거리(m)예요. 960×540으로 줄이고, sprint는 왼쪽 위를 잘라(0, 40 ~ 1216, 724) 차가 지도 선의 오른쪽에 오게 해요.
   tiles: { sprint: { code: 1234, s: 1100, speed: 18, at: 1 }, endless: { code: 270101, s: 1800, speed: 14, at: 1.7, lead: 14 }, free: { code: 261230, s: 440, speed: 16, at: 5 }, party: { code: 1234, s: 1100, speed: 18, at: 3.3 } },
 };
 /** 운전석에서 본 화면의 자리(0..1): 왼쪽, 위, 오른쪽, 아래 */

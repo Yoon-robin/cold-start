@@ -100,8 +100,7 @@ function retro(options: THREE.MeshLambertMaterialParameters, gain: number, uCar:
         vec3 eye = (uCar * vec4(cameraPosition, 1.)).xyz, lamp = vec3(0., .72, -2.02);
         vec3 at = cameraPosition - vViewPosition * mat3(viewMatrix), spot = (uCar * vec4(at, 1.)).xyz;
         vec3 ray = normalize(spot - lamp), miss = ray - normalize(spot - eye);
-        // 하향등은 위쪽을 잘라 비춰서, 가까이 다가간 표지일수록 위부터 어두워져요.
-        float beam = smoothstep(.42, .9, -ray.z) * mix(1., .3, smoothstep(.015, .13, ray.y)) / (1. + dot(miss, miss) * 25.);
+        float beam = smoothstep(.42, .9, -ray.z) / (1. + dot(miss, miss) * 25.);
         // 표지 그림의 아랫줄(v < .5)은 터널 안의 비상전화와 비상구라 눈이 안 붙어요.
         // 달라붙은 눈은 빛을 온 쪽으로 되돌리지 못하고, 얇게 언 물은 반사를 군데군데 죽여요. 고르게 되비추면 판이 스스로 빛나는 것 같아요.
         float caked = stuck(at, SNOW > 0. && vMapUv.y > .5 ? SNOW : -1.), film = mix(1., pow(.15 + .6 * lump(at * vec3(4., 2.4, 4.) + 7.) + .4 * lump(at * vec3(17., 6., 17.)), 1.6), min(1., SNOW * 8.));

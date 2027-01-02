@@ -22,8 +22,8 @@ export interface Weather {
 
 const WEATHERS: readonly Weather[] = [
   {
-    name: '달밤', fog: new THREE.Color(0.030, 0.050, 0.087), haze: 0.0065, hemi: { sky: 0x7f95c0, ground: 0x5b6c8c, power: 0.34 }, moon: { color: 0xa9bfe6, power: 2.7 },
-    shade: 1, flakes: 0.06, bare: 1, dawn: 0, far: new THREE.Color(0.100, 0.145, 0.220), air: new THREE.Color(0.009, 0.0125, 0.0195), lit: 0.75,
+    name: '달밤', fog: new THREE.Color(0.0032, 0.0050, 0.0080), haze: 0.0065, hemi: { sky: 0x7f95c0, ground: 0x5b6c8c, power: 0.055 }, moon: { color: 0xa9bfe6, power: 0.42 },
+    shade: 1, flakes: 0.06, bare: 1, dawn: 0, far: new THREE.Color(0.0160, 0.0230, 0.0350), air: new THREE.Color(0.0018, 0.0025, 0.0039), lit: 0.15,
   },
   {
     name: '눈 오는 밤', fog: new THREE.Color(0.0040, 0.0044, 0.0050), haze: 0.0145, hemi: { sky: 0x8a93a3, ground: 0x646b76, power: 0.045 }, moon: { color: 0xb4bccc, power: 0.07 },

@@ -43,6 +43,7 @@
 | 올리기 전에 한 번에 확인 | `npm run check` (5분쯤, 개발 서버를 켜 두고) |
 | 고른 것만 확인 | `node tools/check.mjs 타입 시험 빌드` |
 | 기준 장면 찍기, 사진과 섞어 순위 묻기 | `node tools/real.mjs 이름`, `python tools/rank.py 묶음 옛것 새것` |
+| 밤 화면의 밝기를 경기 영상과 같은 자로 재기 | `python tools/light.py 0,0,1,.7 그림들` |
 | 고치는 동안 그 자리만 바로 찍기 | `node tools/eye.mjs`를 켜 두고 `python tools/snap.py 이름 줄수 '[{"s":300}]'` |
 | 메뉴부터 완주까지 걷기, 이어지는 장면 | `node tools/look.mjs walk 이름`, `film`, `screens` |
 | 상록수, 관중, 바위 다시 굽기(원본은 그 파일의 맨 위 주석) | `node tools/trees.mjs`, `node tools/people.mjs`, `node tools/rocks.mjs` |

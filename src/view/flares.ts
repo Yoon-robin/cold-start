@@ -7,7 +7,8 @@ import type { Lamp } from './roadside.ts';
 import { SHINE } from './snowfall.ts';
 import { paintGlow } from './textures.ts';
 
-const RED = new THREE.Color(1, 0.075, 0.035);
+/** 길가의 불꽃 신호와 관중의 불꽃이 내는 빛 */
+export const RED = new THREE.Color(1, 0.075, 0.035);
 const LAT = 4;
 const LENGTH = 0.42;
 
