@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
@@ -228,6 +229,18 @@ const squeezeShaders: Plugin = {
 
 /** HTML의 들여쓰기도 걷어요. 줄바꿈은 낱말 사이의 빈칸이라 남겨요. */
 const trimPage: Plugin = { name: 'trim-page', apply: 'build', transformIndexHtml: (html) => html.replace(/\n\s+/g, '\n') };
+/** 사진 주소 뒤에 내용의 지문을 붙여요. 이름이 그대로면 브라우저와 그 앞의 캐시가 하루 동안 옛 사진을 보여 줘요. */
+const stampPictures: Plugin = {
+  name: 'stamp-pictures',
+  apply: 'build',
+  // vite가 srcset을 마지막에 다시 적어서, 그 뒤에 붙여요.
+  enforce: 'post',
+  generateBundle(_, bundle) {
+    const page = bundle['index.html'];
+    if (page?.type !== 'asset') return this.error('index.html이 없어요');
+    page.source = String(page.source).replace(/([\w-]+\.(?:webp|jpg))(?=")/g, (name) => `${name}?v=${createHash('sha256').update(readFileSync(`public/${name}`)).digest('hex').slice(0, 8)}`);
+  },
+};
 
 /** 게임 코드(900 KB)가 화면보다 앞에 있으면 다 받을 때까지 까만 화면이에요. 스타일을 맨 앞에, 코드를 맨 뒤에 둬서 첫 화면이 받는 대로 떠요. */
 const paintFirst: Plugin = {
@@ -253,7 +266,7 @@ const paintFirst: Plugin = {
 // 빌드 결과는 더블클릭으로도 열리는 HTML 파일 하나예요.
 export default defineConfig({
   base: './',
-  plugins: [dropUnused, trimShaders, dropMethods, squeezeShaders, trimPage, viteSingleFile(), paintFirst],
+  plugins: [dropUnused, trimShaders, dropMethods, squeezeShaders, trimPage, stampPictures, viteSingleFile(), paintFirst],
   server: { port: 5183, strictPort: true },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
 });

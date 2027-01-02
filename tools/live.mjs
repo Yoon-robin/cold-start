@@ -12,10 +12,10 @@ const site = process.env.URL, built = 'dist-site/dist/index.html';
 if (!site) throw new Error('URL=https://주소를 주세요');
 if (!existsSync(built)) console.log('- 묶은 파일(dist-site)이 없어 사이트와 견주지 못했어요. tools/ship.sh가 만들어요');
 else check('사이트의 파일이 방금 묶은 것과 같다', Buffer.from(await (await fetch(site, { cache: 'no-store' })).arrayBuffer()).equals(readFileSync(built)));
-if (existsSync(built)) for (const [, path] of readFileSync(built, 'utf8').matchAll(/(?:src|srcset|href)="(?:\.?\/)?([\w-]+\.(?:webp|png|jpg|webmanifest))"/g)) {
-  // 내용을 안 읽으면 연결이 열린 채로 남아서, 다 보고도 도구가 안 꺼져요.
-  const reply = await fetch(new URL(path, site), { cache: 'no-store' }), { byteLength } = await reply.arrayBuffer();
-  check(`${path}를 내준다`, reply.ok && byteLength > 0, `${reply.status} ${reply.headers.get('content-type')}`);
+if (existsSync(built)) for (const [, path] of readFileSync(built, 'utf8').matchAll(/(?:src|srcset|href)="(?:\.?\/)?([\w-]+\.(?:webp|png|jpg|webmanifest)(?:\?v=\w+)?)"/g)) {
+  // 내용을 안 읽으면 연결이 열린 채로 남아서, 다 보고도 도구가 안 꺼져요. 캐시가 옛 사진을 내주기도 해서 내용까지 견줘요.
+  const reply = await fetch(new URL(path, site), { cache: 'no-store' });
+  check(`${path}가 내 것과 같다`, Buffer.from(await reply.arrayBuffer()).equals(readFileSync(`public/${path.split('?')[0]}`)), `${reply.status} ${reply.headers.get('content-type')}`);
 }
 // 게임이 따로 받는 파일. 못 받으면 계산한 엔진 소리와 잎 진 나무, 코드로 그린 관중과 바위로 조용히 넘어가서 화면만 봐서는 몰라요.
 for (const [what, file, list] of [['녹음한 소리가', 'sounds.mp3', 'src/audio/takes.json'], ['나무 그림이', 'trees.webp', 'src/view/trees.json'], ['나무 모양이', 'trees.bin', 'src/view/trees.json'], ['관중 그림이', 'people.webp', 'src/view/people.json'], ['관중 모양이', 'people.bin', 'src/view/people.json'], ['바위 그림이', 'rocks.webp', 'src/view/rocks.json'], ['바위 모양이', 'rocks.bin', 'src/view/rocks.json']]) {
