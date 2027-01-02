@@ -300,6 +300,21 @@ test('브레이크를 꽉 밟아도 핸들이 먹고, 꺾으면서도 너무 멀
   }
 });
 
+test('ABS와 TC가 페달을 덜면 등을 켤 만큼 알리고, 보조를 끄면 둘 다 쉰다', () => {
+  for (const assist of ['off', 'normal', 'high'] as const) {
+    const launched = createCar(0, 0, 0), stopped = rolling(80 / 3.6, 2);
+    let tc = 0, abs = 0;
+    for (let i = 0; i < 240; i++) {
+      stepCar(launched, { ...idle, throttle: 1 }, flat, assist, 1 / 240);
+      stepCar(stopped, { ...idle, brake: 1 }, flat, assist, 1 / 240);
+      tc = Math.max(tc, launched.tc);
+      abs = Math.max(abs, stopped.abs);
+    }
+    const isOn = assist !== 'off';
+    assert.ok(isOn ? tc > 0.15 && abs > 0.15 : tc === 0 && abs === 0, `${assist}: TC ${tc.toFixed(2)}, ABS ${abs.toFixed(2)}`);
+  }
+});
+
 test('보조를 끄고 브레이크를 꽉 밟으면 바퀴가 잠겨 핸들이 덜 먹는다', () => {
   const turned = (assist: Assist) => {
     const car = rolling(80 / 3.6, 2);
@@ -938,6 +953,7 @@ test('사고 뒤에 오르막 빙판에서 다시 서도 헛돌지 않고 6초�
 test('"정상까지"에서 사고 뒤에 이어 달리면 시간을 더하고, 브레이크를 안 밟고 박으며 가는 쪽이 빠르지 않다', () => {
   const run = (code: number, input: (drive: Drive) => Controls) => {
     const drive = new Drive('sprint', new Course(code));
+    drive.assist = 'off';
     for (let i = 0; i < 400 * 60 && drive.outcome?.kind !== 'finish'; i++) {
       drive.step(input(drive), 1 / 60);
       if (drive.outcome?.kind !== 'crash') continue;

@@ -35,7 +35,7 @@ export type Assist = 'off' | 'normal' | 'high';
  * bite: 꺾으면 앞바퀴를 먼저 이만큼(rad)만 꺾어요. 눈을 가장 잘 무는 0.25 rad에 조금 못 미쳐요. 차가 눕기 시작하면 누운 각의 follow배를 더 꺾어요.
  * calm: 차가 pace(rad/s)보다 빨리 돌면 넘친 만큼의 calm배로 꺾은 손을 풀어요. 굽이를 도는 데 드는 만큼은 미끄러짐이 아니라서 HANDS.swing(rad/s)을 더해 봐줘요. 헤어핀은 천천히 가도 빨리 돌아요. hold: 차가 이만큼(rad) 누워 갈수록 손을 풀어서 돌아 버리지 않게 해요.
  * lead: 놓은 핸들이 도는 기세(초)만큼 앞질러 맞대요.
- * spin, lock: 바퀴가 이만큼 헛돌거나 잠기면 페달을 덜어요. coast: 가속을 떼면 브레이크를 이만큼 밟아요.
+ * spin, lock: 바퀴가 이만큼 헛돌거나 잠기면 페달을 덜어요. 진짜 차의 TC와 ABS예요. coast: 가속을 떼면 브레이크를 이만큼 밟아요.
  */
 interface Help { bite: number; follow: number; pace: number; calm: number; hold: number; lead: number; spin: number; lock: number; coast: number }
 /** 닿을 일이 없는 한도: 거들지 않아요. */
@@ -77,6 +77,8 @@ export interface Car {
   steer: number; hand: number;
   /** brake는 밟은 만큼, pull은 손 브레이크를 당긴 만큼 0..1. 후진은 제외해요. */
   throttle: number; brake: number; pull: number;
+  /** 보조가 덜어 낸 가속(tc)과 브레이크(abs)의 몫 0..1 */
+  tc: number; abs: number;
   gear: number; shift: number; rpm: number;
   /** 앞뒤 바퀴가 구르는 빠르기(m/s). 헛돌면 차보다 빠르고 잠기면 0이에요. */
   rollFront: number; rollRear: number;
@@ -88,7 +90,7 @@ export interface Car {
 }
 
 export function createCar(x: number, z: number, psi: number): Car {
-  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, pull: 0, gear: 0, shift: 0, rpm: CAR.idle, rollFront: 0, rollRear: 0, squat: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
+  return { x, z, psi, vx: 0, vy: 0, r: 0, steer: 0, hand: 0, throttle: 0, brake: 0, pull: 0, tc: 0, abs: 0, gear: 0, shift: 0, rpm: CAR.idle, rollFront: 0, rollRear: 0, squat: 0, slipRear: 0, slipFront: 0, ax: 0, ay: 0 };
 }
 
 const ratioOf = (gear: number): number => (gear < 0 ? 3.4 : CAR.gears[gear]) * CAR.final;
@@ -223,7 +225,9 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
   const isSplit = car.pull > 0.05, clutch = car.shift > 0 ? 0.1 : 1, gearing = (clutch * ratio) / CAR.wheelRadius;
   const spun = Math.max(front.spun, isSplit ? 0 : rear.spun, 0) * (isReverse ? 0 : 1) + (isReverse ? Math.max(-front.spun, -rear.spun, 0) : 0);
   const isOver = car.rpm > CAR.redline || (isReverse && car.vx < -7);
-  const push = isOver ? 0 : way * torque(car.rpm) * fit.power * LINE.loss * car.throttle * ease(spun, help.spin);
+  const drawn = ease(spun, help.spin);
+  car.tc = car.throttle * (1 - drawn);
+  const push = isOver ? 0 : way * torque(car.rpm) * fit.power * LINE.loss * car.throttle * drawn;
   const back = friction(car.rpm) * (1 - car.throttle) * clamp(car.rollFront, -1, 1);
   const press = Math.max(stop, isReverse ? 0 : help.coast * (1 - car.throttle)) * BRAKE.power * CAR.mass * G;
   /** 한 축의 바퀴가 dt 뒤에 구르는 빠르기와 도는 무게. 브레이크는 바퀴를 세우기만 하고 거꾸로 돌리지는 못해요. */
@@ -231,10 +235,11 @@ export function stepCar(car: Car, input: Controls, ground: Surface, assist: Assi
     const heavy = (LINE.wheel + spinning) / CAR.wheelRadius ** 2 + dt * axle.stiff;
     return { heavy, roll: approach(roll + (dt * (drive - axle.pull)) / heavy, 0, (dt * stop) / heavy) };
   };
-  const brakeOn = (axle: typeof front, share: number) => press * share * ease(Math.hypot(Math.max(0, -axle.spun * Math.sign(car.vx)), axle.aside), help.lock);
+  const bitten = (axle: typeof front) => ease(Math.hypot(Math.max(0, -axle.spun * Math.sign(car.vx)), axle.aside), help.lock), bites = [bitten(front), bitten(rear)];
+  car.abs = stop * (1 - Math.min(...bites));
   const engine = LINE.engine * ratio * ratio * clutch, drive = gearing * (push - back);
-  const a = turn(car.rollFront, front, isSplit ? drive : drive / 2, brakeOn(front, BRAKE.front), isSplit ? engine : engine / 2);
-  const b = turn(car.rollRear, rear, isSplit ? 0 : drive / 2, brakeOn(rear, 1 - BRAKE.front) + car.pull * BRAKE.hand * CAR.mass * G, isSplit ? 0 : engine / 2);
+  const a = turn(car.rollFront, front, isSplit ? drive : drive / 2, press * BRAKE.front * bites[0], isSplit ? engine : engine / 2);
+  const b = turn(car.rollRear, rear, isSplit ? 0 : drive / 2, press * (1 - BRAKE.front) * bites[1] + car.pull * BRAKE.hand * CAR.mass * G, isSplit ? 0 : engine / 2);
   const both = (a.roll * a.heavy + b.roll * b.heavy) / (a.heavy + b.heavy);
   car.rollFront = isSplit ? a.roll : both;
   car.rollRear = isSplit ? b.roll : both;

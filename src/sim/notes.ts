@@ -29,13 +29,13 @@ export const callCorner = (note: Corner) => `${note.isLong ? '긴 ' : ''}${nameC
 const GRIP: Record<Corner['grade'], number> = { 0: 0.45, 1: 0.45, 2: 0.45, 3: 0.4, 4: 0.36, 5: 0.3, 6: 0.25 };
 /** 브레이크로 줄일 수 있는 빠르기(m/s²). 다져진 눈에서는 5.5쯤이고, 빙판과 늦은 발을 생각해 낮춰 잡아요. */
 const BRAKING = 4;
-const limitOf = (note: Corner) => GRIP[note.grade] * 9.81 * GRADE_RADIUS[note.grade];
+const limitOf = (note: Corner, least = 0) => Math.max(least, GRIP[note.grade]) * 9.81 * GRADE_RADIUS[note.grade];
 
 /** 그 굽이를 도는 권장 속도(km/h). 이 속도면 표지판이 빨개지지 않게 내려서 맞춰요. */
 export const paceOf = (note: Corner) => Math.floor((Math.sqrt(limitOf(note)) * 3.6) / 5) * 5;
 
 /** 굽이에 맞는 속도로 들어가려면 지금 넘지 말아야 할 빠르기(m/s). 반응하는 0.5초도 셈에 넣어요. */
-const capOf = (note: Corner, gap: number, speed: number) => Math.sqrt(limitOf(note) + 2 * BRAKING * Math.max(0, gap - speed * 0.5));
+const capOf = (note: Corner, gap: number, speed: number, least = 0) => Math.sqrt(limitOf(note, least) + 2 * BRAKING * Math.max(0, gap - speed * 0.5));
 
 /** 지금 브레이크를 밟아야 굽이에 맞는 속도로 들어갈 수 있으면 true */
 export const isTooFast = (note: Note, gap: number, speed: number): boolean => note.kind === 'corner' && speed > capOf(note, gap, speed);
@@ -43,8 +43,14 @@ export const isTooFast = (note: Note, gap: number, speed: number): boolean => no
 /** 앞의 노트들 가운데 지금 브레이크를 밟아야 할 첫 굽이. 빙판에서는 못 줄이니 그 너머의 굽이까지 봐요. */
 export const findFast = (notes: readonly (Note | undefined)[], s: number, speed: number): Corner | undefined => notes.find((note): note is Corner => note !== undefined && isTooFast(note, note.s - s, speed));
 
-/** 앞의 굽이들에 맞춰 지금 줄여야 할 빠르기(m/s). 아직 여유가 있으면 0보다 작아요. */
-export const findExcess = (notes: readonly Note[], s: number, speed: number): number => Math.max(...notes.map((note) => (note.kind === 'corner' ? speed - capOf(note, note.s - s, speed) : -Infinity)));
+/**
+ * 도는 굽이와 그다음 굽이에 맞춰 지금 줄여야 할 빠르기(m/s). 아직 여유가 있으면 0보다 작아요. 굽이는 펴지기 시작할 때까지 봐요. 한가운데서 놓아주면 계속 밟는 사람이 나가면서 바깥으로 밀려요.
+ * least를 주면 완만한 굽이에서도 적어도 그만큼(g)은 버틴다고 보고 늦게 줄여요.
+ */
+export function findExcess(road: Road, s: number, speed: number, end = Infinity, least = 0): number {
+  const bends = road.notes.filter((note): note is Corner => note.kind === 'corner' && note.end - Math.min(8, GRADE_RADIUS[note.grade] * 0.2) > s && note.s < end).slice(0, 2);
+  return Math.max(-Infinity, ...bends.map((note) => speed - capOf(note, note.s - s, speed, least)));
+}
 
 /** 굽이에 들어선 순간의 빠르기(m/s) */
 export interface Entry { corner: Corner; speed: number }

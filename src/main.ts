@@ -218,6 +218,7 @@ function applySettings(): void {
   world.shake = settings.hasShake ? 1 : 0;
   world.setLens(settings.hasLens);
   drive.assist = settings.assist;
+  get('helpNote').textContent = { off: 'ABS, TC 꺼짐', normal: 'ABS, TC, 약한 코너 감속', high: 'ABS, TC, 강한 코너 감속' }[settings.assist];
   drive.damageMode = settings.damage;
   if (settings.damage === 'off') drive.damage = INTACT;
   document.documentElement.classList.toggle('autoGas', settings.hasAutoGas);

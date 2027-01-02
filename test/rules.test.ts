@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Course, Drive, gazeAlong, steerAlong, turnHead } from '../src/sim/drive.ts';
-import { Caller, findFast, findNext, isCornerOf, paceOf, wasTooFast } from '../src/sim/notes.ts';
+import { Caller, findFast, findNext, isCornerOf, paceOf, wasTooFast, type Corner } from '../src/sim/notes.ts';
 import { CELL } from '../src/sim/forest.ts';
 import { coverHeight, type Note, type Road } from '../src/sim/road.ts';
 import { botInput } from './bot.ts';
@@ -80,8 +80,8 @@ test('운전 보조를 끄면 같은 조작에 뒤가 더 크게 흐른다', () 
   assert.ok(off > on * 1.15, `켬 ${on.toFixed(2)}, 끔 ${off.toFixed(2)}`);
 });
 
-test('운전 보조를 높이면 가속을 늘 밟고 있어도 굽이 앞에서 차가 줄여 정상까지 간다', () => {
-  const run = (code: number, assist: 'normal' | 'high') => {
+test('운전 보조가 켜져 있으면 가속을 늘 밟고 있어도 굽이 앞에서 차가 줄여 정상까지 간다', () => {
+  const run = (code: number, assist: 'off' | 'normal' | 'high') => {
     const drive = new Drive('sprint', new Course(code));
     drive.assist = assist;
     for (let i = 0; i < 60 * 260 && !drive.outcome; i++) drive.step({ steer: steerAlong(drive.road, drive.car, drive.spot.s), throttle: 1, brake: 0 }, TICK);
@@ -89,7 +89,8 @@ test('운전 보조를 높이면 가속을 늘 밟고 있어도 굽이 앞에서
   };
   const codes = [1234, 77, 4242, 5150, 8080, 42];
   assert.deepEqual(codes.map((code) => run(code, 'high')), codes.map(() => 'finish'));
-  assert.ok(codes.filter((code) => run(code, 'normal') === 'finish').length <= 2, '보통에서는 직접 줄여야 해요');
+  assert.ok(codes.filter((code) => run(code, 'normal') === 'finish').length >= 5, '보통도 못 돌 빠르기에서는 거들어요');
+  assert.ok(codes.filter((code) => run(code, 'off') === 'finish').length <= 2, '끄면 직접 줄여야 해요');
 });
 
 test('대신 줄일 때도 직접 더 세게 밟은 브레이크가 이기고, 굽이가 멀면 가속을 그대로 둔다', () => {
@@ -107,6 +108,54 @@ test('대신 줄일 때도 직접 더 세게 밟은 브레이크가 이기고, �
   assert.equal(press(bend.s - 10, 110, 1).brake, 1);
   assert.equal(press(bend.s - 10, 20, 0).brake, 0);
   assert.ok(press(bend.s - 10, 20, 0).throttle > 0);
+});
+
+test('늦게 보고 키를 켜고 끄기만 하며 가속을 늘 밟는 사람도 "보통"으로 정상까지 간다', () => {
+  let arrived = 0;
+  for (let code = 1; code <= 8; code++) {
+    const drive = new Drive('sprint', new Course(code * 911)), late: number[] = [];
+    let steer = 0, held = 1;
+    while (!drive.outcome && drive.time < 240) {
+      const { car, spot, speed, road } = drive, look = road.at(spot.s + 7 + speed * 0.8), aim = Math.atan2(look.x - car.x, car.z - look.z) - car.psi, off = Math.atan2(Math.sin(aim), Math.cos(aim));
+      const want = Math.abs(off) < 0.07 ? 0 : Math.sign(off);
+      held += TICK;
+      if (want !== steer && held > 0.2) { steer = want; held = 0; }
+      late.push(steer);
+      // 0.3초 전에 정한 대로 꺾어요.
+      drive.step({ steer: late.length > 18 ? late.shift()! : 0, throttle: 1, brake: 0, isKey: true }, TICK);
+    }
+    arrived += Number(drive.outcome?.kind === 'finish');
+  }
+  assert.ok(arrived >= 7, `길 8개 가운데 ${arrived}개`);
+});
+
+test('헤어핀의 한가운데를 지나도 다 돌 때까지는 못 버틸 만큼 빨라지게 두지 않는다', () => {
+  const course = new Course(42);
+  course.road.extend(9000);
+  const bend = course.road.notes.find((note) => note.kind === 'corner' && note.grade === 0 && note.s > 300) as Corner;
+  for (const assist of ['normal', 'high'] as const) {
+    const drive = placeAt(course, (bend.s + bend.end) / 2 + 4, 0, 11);
+    drive.assist = assist;
+    for (let i = 0; i < 12; i++) drive.step({ steer: bend.side, throttle: 1, brake: 0 }, TICK);
+    assert.ok(drive.car.throttle === 0 && drive.car.brake > 0.1, `${assist}: 가속 ${drive.car.throttle}, 브레이크 ${drive.car.brake}`);
+  }
+});
+
+test('"보통"은 표지보다 조금 빠른 만큼은 그냥 두고, 못 돌 만큼 빠를 때만 살짝 줄인다', () => {
+  const course = new Course(42);
+  course.road.extend(9000);
+  const bend = course.road.notes.find((note) => note.kind === 'corner' && note.grade === 5 && note.s > 300) as Corner;
+  const press = (assist: 'normal' | 'high', over: number) => {
+    const drive = placeAt(course, bend.s - 1, 0, (paceOf(bend) * over) / 3.6);
+    drive.assist = assist;
+    for (let i = 0; i < 5; i++) drive.step({ steer: 0, throttle: 1, brake: 0 }, TICK);
+    return { throttle: drive.car.throttle, brake: drive.car.brake, pressed: drive.pressed };
+  };
+  const calm = press('normal', 1.12), fast = press('normal', 1.5), high = press('high', 1.12);
+  assert.ok(calm.throttle > 0.3 && calm.brake === 0, `조금 빠름 ${JSON.stringify(calm)}`);
+  assert.ok(high.throttle < calm.throttle && high.brake > 0, `높음 ${JSON.stringify(high)}`);
+  assert.ok(fast.brake > 0.2 && fast.brake < 0.35, `많이 빠름 ${JSON.stringify(fast)}`);
+  assert.equal(fast.pressed, 0, '차가 밟은 것은 발로 밟은 것이 아니에요');
 });
 
 test('터널을 나온 쪽에서 돌아와도 입구 옆의 벽은 뚫고 지나갈 수 없다', () => {
@@ -146,6 +195,7 @@ test('브레이크 없이 달리다 난 사고는 굽이 탓으로 알리고, �
   /** limit(m/s)이 있으면 그 굽이 앞에서 그만큼 줄여요. */
   const run = (code: number, slow?: { from: number; to: number; limit: number }): Drive => {
     const drive = new Drive('sprint', new Course(code));
+    drive.assist = 'off';
     for (let t = 0; t < 240 && !drive.outcome && !(slow && drive.spot.s > slow.to); t += 1 / 60) {
       const isHeld = slow !== undefined && drive.spot.s > slow.from - 90 && drive.speed ** 2 > slow.limit ** 2 + 6 * Math.max(0, slow.from - drive.spot.s);
       drive.step({ steer: steerAlong(drive.road, drive.car, drive.spot.s), throttle: isHeld ? 0 : 1, brake: isHeld ? 1 : 0 }, 1 / 60);
@@ -170,12 +220,14 @@ test('사고 난 굽이를 연습하면 그때만큼 빠르게 들어갈 수 있
   let count = 0;
   for (let code = 4100; code < 4106; code++) {
     const course = new Course(code), run = new Drive('sprint', course);
+    run.assist = 'off';
     while (!run.outcome && run.time < 240) run.step({ steer: steerAlong(run.road, run.car, run.spot.s), throttle: 1, brake: 0 }, TICK);
     if (run.outcome?.kind !== 'crash' || !run.entry) continue;
     const { corner, speed } = run.entry;
     count++;
     const practise = (limit: number) => {
       const drive = Drive.practise(course, corner);
+      drive.assist = 'off';
       while (!drive.outcome && drive.time < 60) {
         const isHeld = drive.speed ** 2 > limit ** 2 + 6 * Math.max(0, corner.s - drive.spot.s);
         drive.step({ steer: steerAlong(drive.road, drive.car, drive.spot.s), throttle: isHeld ? 0 : 1, brake: isHeld ? 1 : 0 }, TICK);
@@ -218,6 +270,7 @@ test('출발할 때 엔진 소리가 한 음에 멈춰 있지 않고 차가 가�
 
 test('기어를 바꾸는 동안에는 엔진에 힘이 덜 실린다', () => {
   const drive = new Drive('sprint', new Course(42)), between: number[] = [];
+  drive.assist = 'off';
   for (let i = 0; i < 60 * 6; i++) { drive.step({ ...COAST, throttle: 1 }, TICK); if (drive.car.shift > 0) between.push(drive.load); }
   assert.ok(between.length > 5 && Math.max(...between) < 0.2 && drive.load > 0.95);
 });

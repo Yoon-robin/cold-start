@@ -47,6 +47,8 @@ export function describeFarthest(distance: number, before: number): [string, str
 const ZONES: readonly [Zone, string][] = [['front', '앞쪽'], ['rear', '뒤쪽'], ['left', '왼쪽'], ['right', '오른쪽']];
 /** 그보다 덜 망가졌으면 알리지 않는 정도와, 심하다고 하는 정도 */
 const HURT = { from: 0.08, badly: 0.55 } as const;
+/** ABS나 TC가 페달을 이만큼 덜면 그 등을 켜요. */
+const HELPED = 0.15;
 /** 심한 쪽을 앞에 놓고 정도가 같은 쪽끼리 묶어요. 네 쪽이 다 상했으면 뒤의 묶음은 "나머지"예요. 멀쩡하면 빈 글이에요. */
 export function describeDamage(damage: Damage): string {
   const hurt = ZONES.map(([zone, name]) => ({ name, wear: wearOf(damage, zone) })).filter(({ wear }) => wear > HURT.from).sort((a, b) => b.wear - a.wear);
@@ -178,6 +180,7 @@ export class Hud {
   private readonly bar = get('bar');
   private readonly kmh = get('kmh');
   private readonly gear = get('gear');
+  private readonly helps = get('helps');
   private readonly slide = get('slide');
   private readonly slideText = this.slide.querySelector('b')!;
   private readonly slideAngle = this.slide.querySelector('span')!;
@@ -312,6 +315,9 @@ export class Hud {
     this.showSlide(drive, best);
     write(this.gear, car.gear < 0 ? 'R' : String(car.gear + 1));
     this.showState(drive);
+    this.helps.hidden = drive.assist === 'off';
+    this.helps.children[0].classList.toggle('on', car.abs > HELPED);
+    this.helps.children[1].classList.toggle('on', car.tc > HELPED);
     // 값을 이름(--rev)으로 넘기면 바늘이 움직일 때마다 눈금 서른여섯의 모양까지 다시 셈해서, 느린 휴대폰이 눈에 띄게 느려져요.
     this.needle.style.transform = `rotate(${(Math.min(1, drive.rpm / 7000) * 250 - 135).toFixed(1)}deg)`;
 
@@ -374,7 +380,7 @@ export class Hud {
     const [press, back, slow] = classList.contains('pad') ? ['RT를 당기면', `LT를 길게 당기면 후진 · X는 ${afresh}`, 'LT를 당겨']
       : classList.contains('touch') ? ['가속을 누르면', '브레이크를 길게 누르면 후진', '브레이크를 눌러'] : ['W나 ↑를 누르면', `S를 길게 누르면 후진 · R은 ${afresh}`, 'S를 눌러'];
     const go = hasAutoGas ? '핸들을 꺾으면' : press;
-    const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: car.brake > 0.1, slide: drive.slide, side: car.vy, isCaught: isNewCatch, speed: drive.speed, isOff: drive.isOff, isOver: Boolean(drive.outcome), hasCorner: next?.kind === 'corner' && next.grade > 0 }, slow) : '';
+    const tip = this.isNew && drive.started ? this.coach.update({ time: drive.time, isTooFast: isFast, isBraking: drive.pressed > 0.1, slide: drive.slide, side: car.vy, isCaught: isNewCatch, speed: drive.speed, isOff: drive.isOff, isOver: Boolean(drive.outcome), hasCorner: next?.kind === 'corner' && next.grade > 0 }, slow) : '';
     const text = drive.wait ? (this.isNew ? `카운트다운이 끝나면 출발해요\n${hasAutoGas ? '가속은 저절로 돼요' : `${press} 달려요`}` : '') : race?.wait ? '' : race && drive.outcome?.kind === 'crash' ? '곧 길 위로 돌아가요' : !drive.started && drive.time ? `${go} 이어서 달려요` : !drive.started ? `${go} 출발해요${drive.practice ? `\n연습할 코너: ${callCorner(drive.practice).replace(' 코너', '')}, 권장 속도 ${paceOf(drive.practice)} km/h` : isFree ? `\n부딪혀도 끝나지 않아요${this.isNew || drive.assist !== 'normal' ? '' : `\n코너 앞에서 반대로 꺾었다가\n${hasAutoGas ? '브레이크를 밟으며' : '가속을 떼며'} 되꺾으면 크게 미끄러져요`}` : ''}${mode === 'endless' ? '\n눈보라에 따라잡히면 끝나요' : ''}${mode === 'endless' && best.endless ? `\n최고 기록 ${formatDistance(best.endless)}` : ''}${mode === 'sprint' ? describeRival(target, goal, this.isNew) : ''}`
       : this.stuck <= 1.6 ? (drive.outcome ? '' : tip) : drive.spot.s < 5 && drive.distance < 5 ? `${go} 출발해요` : isResting ? `${go} 이어서 달려요` : race ? back.split(' · ')[0] : back;
     // 걷히는 동안에는 하던 말이 그대로 옅어져요.

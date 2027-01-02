@@ -1,7 +1,7 @@
 import { CAR, clutchSlip, createCar, hit, stepCar, type Assist, type Car, type Controls, type Wheels } from './car.ts';
 import { addDent, addRub, crushOf, fitnessOf, INTACT, type Damage, type DamageMode, type Fitness } from './damage.ts';
 import { CELL, Forest } from './forest.ts';
-import { findExcess, findNext, type Corner, type Entry } from './notes.ts';
+import { findExcess, type Corner, type Entry } from './notes.ts';
 import { clamp, lerp, smoothstep } from './random.ts';
 import { LAMP_GAP, lampSide, POLE_LAT, POST_GAP, POST_LAT, RAIL_LAT, railAt, Road, START, STEP, TUNNEL_WALL, YARD, type Sample, type Spot } from './road.ts';
 import { STOP, STOP_POSTS, stopAt, type StopKind } from './stops.ts';
@@ -116,10 +116,11 @@ const BANK = { from: 3.9, to: 4.9, stiff: 4, most: 5, scrape: 1.6, slip: 0.35, h
 const SCRAPE = { slow: 0.3, fade: 0.1 } as const;
 
 /**
- * 운전 보조가 "높음"이면 굽이에 너무 빨리 다가갈 때 대신 줄여요. 표지가 빨개지기 lift(m/s) 전부터 가속을 빼고, 빨개진 뒤에는 넘친 빠르기가 full(m/s)까지 느는 동안 brake까지 밟아요.
+ * 운전 보조는 굽이에 너무 빨리 다가갈 때 대신 줄여요. 표지가 빨개지기 lift(m/s) 전부터 가속을 빼고, 빨개진 뒤에는 넘친 빠르기가 full(m/s)까지 느는 동안 brake까지 밟아요.
+ * "보통"은 어느 굽이든 least(g)까지는 그냥 두고, 넘으면 살짝만 거들어요. 표지대로 줄이면 완만한 굽이마다 차가 안 나가고, 안 거들면 늘 밟고 달리는 사람은 300 m를 못 가요.
  * 한 번에 다 떼고 밟으면 브레이크등이 1분에 70번 깜빡여요. 이보다 일찍 줄이면 느려지기만 하고 완주는 그대로예요.
  */
-const EASE = { lift: 0.5, full: 1.5, brake: 0.6 } as const;
+const EASE = { lift: 0.5, full: 1.5, normal: { least: 0.55, brake: 0.3 }, high: { least: 0, brake: 0.6 } } as const;
 
 /** 징 박은 타이어가 다져진 눈을 무는 마찰. 일반 징 타이어로 잰 값은 0.38~0.51이고, 징이 더 긴 랠리 타이어라 그보다 조금 높게 잡아요. */
 const PACKED = 0.6;
@@ -161,6 +162,8 @@ export class Drive {
   readonly practice: Corner | null;
   readonly car: Car;
   assist: Assist = 'normal';
+  /** 발로 직접 밟은 브레이크 0..1. 차가 대신 밟은 것은 빼요. */
+  pressed = 0;
   damageMode: DamageMode = 'looks';
   /** 이 판에서 망가진 정도. 이어 달려도 남아요. */
   damage: Damage = INTACT;
@@ -372,14 +375,15 @@ export class Drive {
 
   /** 굽이에 너무 빨리 다가가면 대신 줄인 페달. 직접 더 세게 밟은 브레이크는 그대로 둬요. */
   private calm(input: Controls): Controls {
-    if (this.assist !== 'high' || !this.started) return input;
-    const excess = findExcess(findNext(this.road, this.spot.s, 2, this.end), this.spot.s, this.speed);
-    return { ...input, throttle: input.throttle * clamp(-excess / EASE.lift, 0, 1), brake: Math.max(input.brake, EASE.brake * clamp(excess / EASE.full, 0, 1)) };
+    if (this.assist === 'off' || !this.started) return input;
+    const { least, brake } = EASE[this.assist], excess = findExcess(this.road, this.spot.s, this.speed, this.end, least);
+    return { ...input, throttle: input.throttle * clamp(-excess / EASE.lift, 0, 1), brake: Math.max(input.brake, brake * clamp(excess / EASE.full, 0, 1)) };
   }
 
   private advance(input: Controls): void {
     const { car, road } = this;
     const from = this.spot.s;
+    this.pressed = input.brake;
     this.move(this.calm(input));
     if (this.started) this.time += TICK;
     if (this.started && this.mode === 'sprint' && this.time >= (this.trace.length / 3) * TRACE_STEP) addMark(this.trace, road, this.spot, car.psi);

@@ -7,6 +7,8 @@ import { findFast, findNext } from '../src/sim/notes.ts';
 /** 늘 끝까지 밟다가 표지판이 빨개질 때만 브레이크를 밟는 초보. 키보드로, 0.25초 늦게 반응해요. usesBrake가 false면 가속만 떼요. */
 function driveByWarning(seed: number, usesBrake = true): Drive {
   const drive = new Drive('sprint', new Course(seed));
+  // 표지가 맞는지만 재려고, 차가 굽이 앞에서 대신 줄이는 것은 꺼요.
+  Object.assign(drive, { calm: (input: Controls) => input });
   const late: Controls[] = [];
   while (!drive.outcome && drive.time < 300) {
     const { car, spot, speed, road } = drive;
