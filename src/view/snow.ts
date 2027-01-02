@@ -50,9 +50,15 @@ const COMMON = /* glsl */ `
     return (crystal(at*120.,eye,0.,.975,(1. - smoothstep(1.5, 9.,far))) + crystal(at*46.,eye,71.,.991,(1. - smoothstep(1.5, 26.,far)))) / (1. + uTravel / (far * .015));
   }`;
 const GLINT = /* glsl */ `
-  // 코앞의 눈둑에 전조등이 쏟아지면 화면이 하얗게 타서 결이 사라져요. 넘치는 빛만 눌러요.
+  // 전조등이 쏟아지는 눈은 화면에 담을 수 있는 것보다 수십 배 밝아요. 밝을수록 더 누르되 끝까지 밝아지게 둬야, 등이 만든 얼룩과 먼 길의 어스름이 남아요.
   vec3 flood = reflectedLight.directDiffuse;
-  outgoingLight -= flood * (1. - 1. / (1. + max(0., max(flood.r, flood.g) / max(diffuseColor.g, .04) - .9) * .6));
+  float held = pow(min(1., .25 * max(diffuseColor.g, .04) / max(flood.r, max(flood.g, 1e-5))), .42);
+  #if NUM_SPOT_LIGHTS > 0
+    // 빛만 누르고 결은 남겨요. 결까지 같이 눌리면 눈벽이 밋밋한 흰 종이가 돼요.
+    vec3 toLamp = normalize(spotLights[0].position + vViewPosition);
+    held *= mix(clamp(max(0., dot(normal, toLamp)) / max(.2, dot(nonPerturbedNormal, toLamp)), .3, 1.1), 1., held);
+  #endif
+  outgoingLight -= flood * (1. - held);
   outgoingLight += reflectedLight.directDiffuse * glint(vGround.xz, normalize(vViewPosition), length(vViewPosition)) * 11. * snowy;
   #include <opaque_fragment>`;
 
@@ -200,6 +206,11 @@ const CRUST = /* glsl */ `
     granite += vec3(.16,.145,.086)*smoothstep(.19,.37,stoneGrain+.22*(grit.g-.5))*fine;
     return mix(snow,granite,rock);
   }
+  // 제설차가 비탈까지 던진 눈과 굴러 내린 덩어리가 부서져 쌓인 자리 0..1. 매끈한 비탈은 크림을 바른 것 같고, 전조등을 받으면 흰 종이가 돼요.
+  float thrown(vec3 p, vec3 n) {
+    vec2 q = p.xz + p.y * vec2(.37, .29);
+    return (1. - smoothstep(.9, .985, n.y)) * smoothstep(.36, .66, soft(q * .31) * .6 + soft(q * 1.3 + 9.) * .4);
+  }
   vec3 bounce(vec3 n, float frost, float water) {
     float sky = saturate(.38+.62*dot(n,viewMatrix[1].xyz));
     return vec3(.0044,.0048,.0053)*(sky*(1.-frost)+water*.58);
@@ -214,6 +225,7 @@ export function createSlope(): THREE.MeshStandardMaterial {
         // 눈둑에서 떨어져 나온 덩어리는 uv의 x가 -1이에요. 겉이 눈둑과 똑같이 부서져 있어요.
         vec4 bits = texture2D(uRubble, (vGround.xz + vGround.y * vec2(.74, -.58)) * .83);
         float clod = smoothstep(.5, .9, -vMapUv.x);
+        clod = max(clod, .6 * thrown(vGround, normalize(vNormal) * mat3(viewMatrix)) * snowy);
         relief += clod * .07 * bits.a;
         diffuseColor.rgb *= mix(1., .28 + 1.2 * bits.b, clod);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -463,7 +475,7 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
         if (verge > 0.) {
           float powder;
           float hill = smoothstep(5.45,7.03,abs(lat)+vSurface.x*.96*(1.-smoothstep(6.7,7.95,abs(lat)))+min(0.,vSurface.x+2.));
-          vec3 outside = crust(vGround, normalize(vNormal)*mat3(viewMatrix), vec2(hill*smoothstep(5.5,5.91,abs(lat)),0.), relief, powder, glaze);
+          vec3 lie = normalize(vNormal)*mat3(viewMatrix), outside = crust(vGround, lie, vec2(hill*smoothstep(5.5,5.91,abs(lat)),0.), relief, powder, glaze);
           vec4 soil = texture2D(uCrust, vec2(lat*.61,along*.16));
           vec2 at = vec2(along,abs(lat)) + sign(lat)*12.;
           vec4 chip = texture2D(uCrust, at*.28 + soil.rg*.07);
@@ -488,7 +500,9 @@ export function createSurface(ruts: Ruts): THREE.MeshStandardMaterial {
           heaped = smoothstep(4.28,4.72,a+.5*(chip.g-.5))*(1.-smoothstep(5.75,6.75,a+1.1*(breakage.g-.5)+.5*(soil.r-.5)))*(.45+.55*smoothstep(.2,.7,fresh+.9*(breakage.r-.5)));
           // 비탈에서 굴러 내려온 부스러기는 발치에 군데군데 모여요.
           heaped = max(heaped,.55*smoothstep(.5,.68,breakage.r*.7+soil.g*.3)*smoothstep(5.6,6.2,a)*(1.-smoothstep(7.2,9.2,a)));
-          vec2 on = vec2(lat*1.16,along);
+          heaped = max(heaped,.6*thrown(vGround,lie)*hill*powder);
+          // 비탈에서는 위로 오른 만큼도 더해요. 옆으로 잰 거리만 쓰면 덩어리가 물결처럼 늘어나요.
+          vec2 on = vec2(a*1.16+vGround.y*.8,along);
           vec4 blocks = texture2D(uRubble,on*.19+soil.rg*.02), bits = texture2D(uRubble,on.yx*.61+.37);
           tumble = ((blocks.xy*2.-1.)*.8+(bits.yx*2.-1.)*.6)*heaped;
           outside *= mix(1.,(.2+1.02*blocks.b)*(.36+.83*bits.b)*(.88+.34*blocks.a),heaped);

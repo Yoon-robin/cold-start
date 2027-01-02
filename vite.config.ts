@@ -154,12 +154,16 @@ function visitNodes(node: unknown, see: (node: Node) => void): void {
 /** 다른 덩이 안에 든 것은 바깥 덩이와 함께 걷히니 빼요. */
 const cutOut = (code: string, cuts: Cut[]) => cuts.filter(([start, end]) => !cuts.some(([from, to]) => from <= start && end <= to && to - from > end - start)).sort((a, b) => b[0] - a[0]).reduce((text, [start, end, put]) => text.slice(0, start) + put + text.slice(end), code);
 
-/** three에서 안 부르는 메서드: 장면을 JSON으로 담고 꺼내기(33 KB), 광선으로 물건 집기(11 KB), 그 밖의 셈(13 KB) */
+/** three에서 안 부르는 메서드: 장면을 JSON으로 담고 꺼내기(33 KB), 광선으로 물건 집기(11 KB), 그 밖의 셈(18 KB) */
 const JSON_AND_RAYS = '(?:to|from)JSON|raycast|_computeIntersections';
 const MATHS = `computeTangents|computeFrenetFrames|toNonIndexed|fromEquirectangularTexture|setAxisAngleFrom(?:RotationMatrix|Quaternion)|closestPointToPoint|slerpFlat|multiplyQuaternionsFlat|determinant
   |transformUv|[sg]etMorphAt|intersectLine|intersectsLine|extractBasis|copyAt|clampLength|getInterpolatedAttribute|roundToZero|getStyle|lerpHSL|lerpColors|manhattan(?:Length|DistanceTo)|setFromMatrixScale
   |rotateAround|randomDirection|setFromAttributeAndIndices|setFromCenterAndSize|setFocalLength|loadAsync|attach
-  |copyTextureToTexture|copyFramebufferToTexture|readRenderTargetPixels(?:Async)?|setRenderTarget(?:Textures|Framebuffer)|init(?:Texture|RenderTarget)|resetState|forceContext(?:Loss|Restore)|setDrawingBufferSize|setNodesHandler`.replace(/\s/g, '');
+  |copyTextureToTexture|copyFramebufferToTexture|readRenderTargetPixels(?:Async)?|setRenderTarget(?:Textures|Framebuffer)|init(?:Texture|RenderTarget)|resetState|forceContext(?:Loss|Restore)|setDrawingBufferSize|setNodesHandler
+  |intersectsTriangle|makeRotationAxis|setScissor|transposeIntoArray|getBounding(?:Sphere|Box)|containsBox|setFromCoplanarPoints|clampScalar|rotateTowards|makeBasis|setFromArray|getColorAt
+  |setFromMatrix3(?:Column)?|getSpacedPoints|getWorld(?:Quaternion|Scale)|insertPass|getViewSize|addColors|getFocalLength|setIndirect|getDrawingBufferSize|rotateOnWorldAxis|projectPoint
+  |makeShear|getTangentAt|getHexString|unproject|setFromObject|applyAxisAngle|multiplyVectors|offsetHSL|getEffectiveFOV|setRotationFrom(?:AxisAngle|Euler|Matrix|Quaternion)|distanceToSphere
+  |setFromCylindrical|setFromSpherical|expandByVector|getCurrentViewport|applyEuler|subScalar|getObjectByName|convert(?:SRGBToLinear|LinearToSRGB)`.replace(/\s/g, '');
 /** three.module.js에서 게임을 처음부터 끝까지 돌려도 한 번도 안 불리는 함수(묶은 것의 안쪽 이름). 속을 비워요. */
 const IDLE: Record<string, RegExp> = {
   WebGLRenderer: /^(renderTransmissionPass|getReadableState)$/,

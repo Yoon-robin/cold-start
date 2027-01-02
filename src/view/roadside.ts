@@ -125,7 +125,9 @@ function crusted(material: THREE.MeshStandardMaterial): THREE.MeshStandardMateri
         float caked = stuck(vAt * vec3(.6, 1.6, .6), -.04 + .2 * max(trough, foot) + .22 * (lump(vAt * .37) - .5));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.6, .62, .65) * (.7 + .5 * lump(vAt * 60.)), caked);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .95, caked);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1. - caked;');
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1. - caked;')
+      // 코앞의 등이 비치면 한 점이 별처럼 타요. 얼고 때가 앉은 철판에는 길고 흐린 윤만 남아요.
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.directSpecular /= 1. + 5. * reflectedLight.directSpecular;');
   };
   return material;
 }
@@ -164,7 +166,7 @@ export class Roadside {
       fence: catchFence(),
       soft: yieldTo(metal.clone(), this.uCar),
       snow: new THREE.MeshStandardMaterial({ ...shared, map: wear, roughness: 0.92 }),
-      zinc: crusted(new THREE.MeshStandardMaterial({ ...shared, map: zinc(), roughness: 0.46, metalness: 0.39 })),
+      zinc: crusted(new THREE.MeshStandardMaterial({ ...shared, map: zinc(), roughness: 0.56, metalness: 0.34 })),
       concrete: new THREE.MeshStandardMaterial({ ...shared, map: castWall(), roughness: 0.92 }),
       wall: createWall(wear),
       tunnel: lining(wallLight),

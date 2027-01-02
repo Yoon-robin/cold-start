@@ -262,7 +262,7 @@ function keepSharp<T extends THREE.Material>(material: T, kind: 'coat' | 'glass'
       if(position.z<0.) {
         float facing=max(0.,dot(normalize(normalMatrix*normal),normalize(-(modelViewMatrix*vec4(position,1.)).xyz)));
         // 보닛 위 안쪽 둘은 멀리 쏘는 좁은 등, 바깥 둘은 길가를 비추는 넓은 등이라, 비켜서 보면 안쪽부터 어두워져요.
-        float side=abs(position.x), narrow=side<.19?5.:side<.4?2.5:2.;
+        float side=abs(position.x), narrow=side<.19?22.:side<.4?5.:2.;
         // 렌즈 가장자리로 새는 빛은 광축에서 멀어져도 가늘게 남아요.
         vColor.rgb*=.07+.35*step(1.,vColor.r)+1.7*pow(facing,narrow);
       }`);

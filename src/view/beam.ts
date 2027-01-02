@@ -27,9 +27,10 @@ const PODS = [
 export function beamAt(across: number, up: number): number {
   // 반사경 밖으로 새는 빛. 없으면 뒤에서 볼 때 길에 무대 조명 같은 동그라미가 떨어져요.
   let light = 0.07 * Math.exp(-((across / 1.35) ** 2) - ((up + 0.12) / 0.32) ** 2);
-  for (const [x, y, wide, tall, power] of PODS) light += power * Math.exp(-(((across - x) / wide) ** 2) - ((up - y) / tall) ** 2);
+  // 가운데를 벗어나도 칼같이 끊기지 않고 길게 스러져요. 끊기면 옆에서 볼 때 눈벽에 흰 네모가 붙은 것 같아요.
+  for (const [x, y, wide, tall, power] of PODS) light += power * (1 + (((across - x) / wide) ** 2 + ((up - y) / tall) ** 2) / 2) ** -2.6;
   // 보닛이 발밑을 가려요.
-  return Math.min(1, light) * smoothstep(1.94, 1.25, Math.hypot(across, up * 1.6)) * smoothstep(-0.84, -0.3, up);
+  return Math.min(1, light) * smoothstep(1.94, 0.6, Math.hypot(across, up * 1.6)) * smoothstep(-0.84, -0.12, up);
 }
 
 export function paintBeam(): THREE.CanvasTexture {
